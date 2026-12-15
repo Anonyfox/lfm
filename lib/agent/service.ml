@@ -1,6 +1,5 @@
-(* The compile service (sections 8 and 9): every compile of a whole project records its verdict for
-   the digest of the sources it read, and the hook (and lfm dev) reuse a verdict stored for the same
-   digest instead of compiling again. *)
+(* The hook and lfm compile share verdicts by source digest. Dev has the changes themselves. *)
+open Lfm_base
 module C = Lfm_compile.Compile
 
 (* Only a compile of every page is the verdict of the sources: one of part of a site is not. *)
@@ -18,36 +17,37 @@ let environmental (s : C.summary) =
 
 (* The verdict of a compile just made. Stored only when the sources did not change while it ran, so
    a stored verdict is always the verdict of its digest. *)
-let record project ~digest ~ms (s : C.summary) =
-  let v =
-    {
-      Verdict.digest;
-      pages = s.pages;
-      ms;
-      findings = s.findings;
-      published = s.published <> [];
-      time = Unix.gettimeofday ();
-      next = (C.next s).text;
-      progress = C.progress s;
-      unfinished =
-        (match C.pending s with
-        | Some (`Page b) -> Lfm_compile.Brief.phase_name b.phase
-        | Some (`Deliverable kind) -> kind
-        | None -> "");
-      scores =
-        List.map
-          (fun (p : Lfm_compile.Build.scored) ->
-            {
-              Verdict.path = p.path;
-              intensity = p.intensity;
-              performance = p.scores.performance;
-              accessibility = p.scores.accessibility;
-              best_practices = p.scores.best_practices;
-              seo = p.scores.seo;
-            })
-          s.scored;
-    }
-  in
+let summary ~digest ~ms (s : C.summary) =
+  {
+    Verdict.digest;
+    pages = s.pages;
+    ms;
+    findings = s.findings;
+    published = s.published <> [];
+    time = Unix.gettimeofday ();
+    next = (C.next s).text;
+    progress = C.progress s;
+    unfinished =
+      (match C.pending s with
+      | Some (`Page b) -> Lfm_compile.Brief.phase_name b.phase
+      | Some (`Deliverable kind) -> kind
+      | None -> "");
+    scores =
+      List.map
+        (fun (p : Lfm_compile.Build.scored) ->
+          {
+            Verdict.path = p.path;
+            intensity = p.intensity;
+            performance = p.scores.performance;
+            accessibility = p.scores.accessibility;
+            best_practices = p.scores.best_practices;
+            seo = p.scores.seo;
+          })
+        s.scored;
+  }
+
+let record project ~digest ~ms s =
+  let v = summary ~digest ~ms s in
   let root = State.root project in
   (try
      if
@@ -74,11 +74,10 @@ let around project run =
 (* The verdict of the sources as they are: stored, or compiled now under the site's lock. Waiting
    for another compile usually means it compiled these very sources: after a wait the digest is
    taken again and a verdict it stored is reused, so parallel hooks of one edit compile once. *)
-let resolve ?scanned ?(par = Lfm_par.sequential) ?(on_wait = ignore) ?(wait = 60.) ?(fresh = false)
-    project =
+let verdict ?(par = Lfm_par.sequential) ?(on_wait = ignore) ?(wait = 60.) project =
   let root = State.root project in
-  let digest = match scanned with Some d -> d | None -> Sources.snapshot project in
-  match if fresh then None else Verdict.find root digest with
+  let digest = Sources.snapshot project in
+  match Verdict.find root digest with
   | Some v -> Ok (v, `Stored)
   | None -> (
       let waited = ref false in
@@ -88,7 +87,7 @@ let resolve ?scanned ?(par = Lfm_par.sequential) ?(on_wait = ignore) ?(wait = 60
       in
       let locked () =
         let digest = if !waited then Sources.snapshot project else digest in
-        match if !waited && not fresh then Verdict.find root digest else None with
+        match if !waited then Verdict.find root digest else None with
         | Some v -> (v, `Stored)
         | None ->
             let t0 = Unix.gettimeofday () in
@@ -99,28 +98,13 @@ let resolve ?scanned ?(par = Lfm_par.sequential) ?(on_wait = ignore) ?(wait = 60
       | Ok r -> Ok r
       | Error (Busy m | Cannot_open m) -> Error m)
 
-let verdict ?par ?on_wait ?wait ?fresh project = resolve ?par ?on_wait ?wait ?fresh project
-
-(* The verdict of whatever is at [root] now, discovered afresh: a page added or removed since the
-   last call is in it. A folder lfm cannot read as a site is a verdict of its structure findings,
-   reported like any other and never stored. *)
-let judge ?par ?on_wait ?wait ?fresh ?previous root =
-  Lfm_base.Stage.run ~scope:root ~ambient:(Lfm_compile.Build.ambient (Lfm_research.Day.today ()))
+(* Structural findings have no project and never go to disk. *)
+let discover ?snapshot root compile =
+  Stage.run ~scope:root ~ambient:(Lfm_compile.Build.ambient (Lfm_research.Day.today ()))
   @@ fun () ->
-  (* The walk needed for the digest also validates discovery on a running site. If the
-     project changed type or root, its output exclusions differ: take the digest again. *)
-  let before =
-    Option.map (fun p -> (Lfm_compile.Build.output_dir p, Sources.snapshot p)) previous
-  in
-  match Lfm_base.Prof.stage "discover" (fun () -> Lfm_compile.Project.discover root) with
-  | Ok project ->
-      Result.map
-        (fun (v, how) -> (Some project, v, how))
-        (let scanned =
-           Option.bind before (fun (out, d) ->
-               if out = Lfm_compile.Build.output_dir project then Some d else None)
-         in
-         resolve ?scanned ?par ?on_wait ?wait ?fresh project)
+  Option.iter Stage.snapshot snapshot;
+  match Prof.stage "discover" (fun () -> Lfm_compile.Project.discover root) with
+  | Ok project -> Result.map (fun (v, how) -> (Some project, v, how)) (compile project)
   | Error ds ->
       Ok
         ( None,
@@ -140,6 +124,19 @@ let judge ?par ?on_wait ?wait ?fresh ?previous root =
             scores = [];
           },
           `Compiled )
+
+let judge ?par ?on_wait ?wait root = discover root (verdict ?par ?on_wait ?wait)
+
+let live ~par ~snapshot ~on_publish root =
+  let start = Unix.gettimeofday () in
+  Result.map (fun (project, v, _) -> (project, v))
+  @@ discover ~snapshot root
+  @@ fun project ->
+  match
+    Lfm_compile.Lock.with_lock ~root:(C.root_of project) (fun () -> C.held ~par ~on_publish project)
+  with
+  | Error (Busy m | Cannot_open m) -> Error m
+  | Ok s -> Ok (summary ~digest:"" ~ms:((Unix.gettimeofday () -. start) *. 1000.) s, `Compiled)
 
 (* ── Tests ── *)
 
@@ -191,3 +188,28 @@ let%test
           && List.for_all (fun (p : Verdict.score) -> p.seo <> None) v.scores
       | _ -> false)
   | Error _ -> false
+
+let%test
+    "live publishes from memory without a source scan or a stored verdict [budget 500ms: three \
+     compiles]" =
+  site @@ fun project ->
+  let root = State.root project in
+  let published = ref [] in
+  let run paths =
+    let snapshot = Snapshot.events ~root ~skip:[] paths in
+    live ~par:Lfm_par.sequential ~snapshot ~on_publish:(fun files -> published := files) root
+  in
+  let first = run [] in
+  let outputs = !published in
+  published := [];
+  let quiet = run [] in
+  let stayed = !published = [] in
+  Testsite.write root "index/page.html" "{{";
+  let second = run [ Filename.concat root "index/page.html" ] in
+  match (first, quiet, second) with
+  | Ok (_, v), Ok (_, same), Ok (_, bad) ->
+      stayed && v.findings = same.findings && v.published && (not bad.published) && outputs <> []
+      && !published = []
+      && (not (Sys.file_exists (State.file root "sources")))
+      && Verdict.latest root = None
+  | _ -> false

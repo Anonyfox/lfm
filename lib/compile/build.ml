@@ -273,6 +273,8 @@ let printable_look (briefs : Brief.page list) (p : Discover.page) id =
       else None)
     briefs
 
+let schema_stage = Stage.create ()
+let public = Stage.create ()
 let model_stage = Stage.create ()
 let serialization = Stage.create ()
 let products_stage = Stage.create ()
@@ -538,6 +540,8 @@ let pipeline ~par ~today (project : Discover.project) =
   (* ── The schema: types and required keys, limits that only tighten, keys nothing reads ── *)
   let schema =
     Prof.stage "schema" (fun () ->
+        let fields = List.of_seq (Hashtbl.to_seq_keys read_fields) in
+        Stage.get schema_stage "" (scope, root_cfg, own, loaded, fields) @@ fun () ->
         schema_findings ~site:(root <> None) ~root_cfg ~own ~read:(Hashtbl.mem read_fields)
           ~in_scope loaded)
   in
@@ -577,9 +581,9 @@ let pipeline ~par ~today (project : Discover.project) =
   in
   (* ── Every file that ships besides the pages ── *)
   let files, public_findings =
-    other_files project ~slash
-      (List.map (fun ((p : Discover.page), _, _) -> p) shipped)
-      (generated @ assets.files)
+    let pages = List.map (fun ((p : Discover.page), _, _) -> p) shipped in
+    Stage.get public "" (project, slash, pages, generated, assets.files) @@ fun () ->
+    other_files project ~slash pages (generated @ assets.files)
   in
   (* ── Verify: each page as a browser reads it, styled, and checked at its config's levels ── *)
   let served =
@@ -615,7 +619,7 @@ let pipeline ~par ~today (project : Discover.project) =
              url = page_url f;
              tree;
              bytes;
-             inputs = (settings f).text ^ "\000" ^ Marshal.to_string (concepts f) [];
+             inputs = ((settings f).text, concepts f);
            })
          shipped)
   in
@@ -1920,7 +1924,12 @@ let%test
 let%fixture edit_sequence seed par =
   Lfm_testkit.with_temp_dir "lfm-edits" @@ fun root ->
   let file = Filename.concat root in
-  let write rel s = Fs.write_atomic (file rel) s in
+  let changes = ref [] in
+  let changed rel = changes := file rel :: !changes in
+  let write rel s =
+    changed rel;
+    Fs.write_atomic (file rel) s
+  in
   let day = ref (Lfm_research.Day.carry 2026 12 15) in
   let html text =
     {|<!doctype html><html lang="en"><head><title>{{ page.title }}</title></head><body><main><h1>{{ page.title }}</h1>|}
@@ -1941,9 +1950,8 @@ let%fixture edit_sequence seed par =
   write "c/ink.css" "p{color:red}";
   let warm () =
     Stage.run ~scope:root ~ambient:(ambient !day) @@ fun () ->
-    let t = Snapshot.create root in
-    ignore (Fs.walk ~visit:(Snapshot.visit t) ~follow:true root);
-    Stage.snapshot t;
+    Stage.snapshot (Snapshot.events ~root ~skip:[] !changes);
+    changes := [];
     compile ~par ~today:!day (Result.get_ok (Project.discover root))
   in
   let answer (r : result) =
@@ -1989,8 +1997,11 @@ let%fixture edit_sequence seed par =
         add "new";
         check "added";
         Sys.rename (file "new") (file "moved");
+        changed "new";
+        changed "moved";
         check "renamed";
         Fs.rm_rf (file "moved");
+        changed "moved";
         check "removed");
       (fun () ->
         day := Lfm_research.Day.add !day 1;

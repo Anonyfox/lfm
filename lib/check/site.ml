@@ -309,6 +309,7 @@ let report (s : summary) rule at m ~fix =
 (* Keep the estimate with its page. Only the missing pages go through the engines, in one batch.
    Locations and levels are applied below from this run's summaries. *)
 let estimates = Stage.create ()
+let passages = Stage.create ()
 
 let analyze model pages =
   let inputs = List.map (fun s -> (s.file, (fst s.prose, List.map fst (snd s.prose)))) pages in
@@ -411,7 +412,8 @@ let check ?(model = Lfm_lang.Machine_model.fitted) summaries =
          (fun s r ->
            Option.iter
              (fun (where, message, fix) -> add (report s machine where message ~fix))
-             (machine_finding ~justify:true r (Array.of_list (snd s.prose))))
+             (Stage.get passages s.file (s.prose, r) (fun () ->
+                  machine_finding ~justify:true r (Array.of_list (snd s.prose)))))
          pages results);
   (* Triplet endings past ten per page, each occurrence where it is. *)
   let pages = List.length summaries in
@@ -482,7 +484,7 @@ let check ?(model = Lfm_lang.Machine_model.fitted) summaries =
       List.iter
         (fun (h, heading, at) ->
           (match
-             List.find_opt (fun (s', h', _) -> s'.name <> s.name && Pixels.distance h h' <= 6) !seen
+             List.find_opt (fun (s', h', _) -> Pixels.distance h h' <= 6 && s'.name <> s.name) !seen
            with
           | Some (first, _, heading') ->
               add

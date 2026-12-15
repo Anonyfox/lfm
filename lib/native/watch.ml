@@ -44,13 +44,17 @@ let%test
   Lfm_base.Fs.write_atomic (Filename.concat d "a.html") "1";
   match start ~root:d ~skip:[ out ] with
   | Error _ -> false
-  | Ok t ->
+  | Ok t -> (
       Unix.sleepf 0.1;
       Lfm_base.Fs.write_atomic (Filename.concat out "x.html") "skipped";
       Lfm_base.Fs.write_atomic (Filename.concat d "a.html") "2";
       Lfm_base.Fs.write_atomic (Filename.concat d "b.css") "3";
       let first = next ~timeout:1.0 t in
+      ignore (Lfm_base.Fs.read (Filename.concat d "a.html"));
       let quiet = next ~timeout:0.1 t in
+      (* The rename replaced the inode. The next in-place write must still be watched. *)
+      Out_channel.with_open_bin (Filename.concat d "a.html") (fun oc -> output_string oc "4");
+      let again = next ~timeout:0.5 t in
       stop t;
       let has f =
         match first with
@@ -62,3 +66,4 @@ let%test
         | Ok l -> not (List.exists (fun p -> Lfm_base.Fs.is_under ~dir:out p) l)
         | Error _ -> false)
       && quiet = Ok []
+      && match again with Ok paths -> List.mem (Filename.concat d "a.html") paths | _ -> false)

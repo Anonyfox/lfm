@@ -110,18 +110,29 @@ let run ?only project =
 (* What compile tells about formatting: each file fmt would change, one finding each, the same
    message so the report collapses them. *)
 let known = Stage.create ()
+let lists = Stage.create ()
 
 let unformatted ?(par = Lfm_par.sequential) project =
+  let files = Stage.get lists "" project (fun () -> candidates project) in
+  let checks = List.map (fun file -> (file, Stage.find known file ())) files in
+  (* Only a batch of misses pays for waking the worker domains. *)
+  let missing = List.fold_left (fun n (_, v) -> if Option.is_none v then n + 1 else n) 0 checks in
+  let par = if missing < 2 then Lfm_par.sequential else par in
   Lfm_par.map ~light:true par
-    (fun file ->
-      match Stage.get known file () (fun () -> Option.map (formatted file) (Fs.read file)) with
+    (fun (file, answer) ->
+      let checked =
+        match answer with
+        | Some v -> v
+        | None -> Stage.compute known file () (fun () -> Option.map (formatted file) (Fs.read file))
+      in
+      match checked with
       | Some false ->
           Some
             (Rule.at Compile_rules.unformatted file "This file is not in lfm fmt's canonical form."
                ~fix:
                  "Run lfm fmt on the site or page; it changes only how tags and config are written.")
       | _ -> None)
-    (candidates project)
+    checks
   |> List.filter_map Fun.id
 
 (* ── Tests ── *)

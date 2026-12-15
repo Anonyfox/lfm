@@ -59,9 +59,11 @@ let load file =
     (match String.split_on_char '\n' old with h :: lines when h = header -> lines | _ -> []);
   { file; old; known }
 
-let find t abs =
+let find ?stamp:known t abs =
   match Hashtbl.find_opt t.known abs with
-  | Some (s, e) when Option.map stamp_text (stamp abs) = Some s -> Some e
+  | Some (s, e)
+    when Option.map stamp_text (match known with Some s -> s | None -> stamp abs) = Some s ->
+      Some e
   | _ -> None
 
 let save ?(now = Unix.gettimeofday ()) t entries =

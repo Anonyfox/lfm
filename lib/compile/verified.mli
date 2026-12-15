@@ -12,7 +12,7 @@ type t = {
   findings : Lfm_base.Diagnostic.t list;  (** The page's rules. *)
   summary : Lfm_check.Site.summary;  (** What the site rules need of it. *)
   style_error : Lfm_base.Diagnostic.t list;
-  deps : (dep * Digest.t) list;
+  deps : dep list;  (** What scripts and checks read that the page bytes do not already pin. *)
   hinted : int;  (** Images given loading hints ({!Hints}), written into [bytes]. *)
   sized : int;  (** Images given their width and height ({!Sizes}), written into [bytes]. *)
   critical : bool;
@@ -24,7 +24,8 @@ type page = {
   url : string option;  (** Where it is served; the style engine resolves against it. *)
   tree : Lfm_html.Html.node list;  (** What the rules check. *)
   bytes : string;  (** What ships: the tree compacted. *)
-  inputs : string;  (** Everything else its checks are computed from (its config, its concept). *)
+  inputs : string * Lfm_check.Page.concept option;
+      (** Everything else its checks are computed from (its config, its concept). *)
 }
 
 val pages :

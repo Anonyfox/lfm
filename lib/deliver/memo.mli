@@ -4,6 +4,7 @@
 type 'a t
 
 val create : unit -> 'a t
+(** An empty memory for one kind of deliverable. *)
 
 val find_or_make :
   'a t -> ?also:string -> path:('a -> string option) -> Context.input -> (unit -> 'a) -> 'a

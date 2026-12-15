@@ -37,7 +37,8 @@ let plans = Stage.create ()
 let run ?(par = Lfm_par.sequential) ?now ?(model = Lfm_tmpl.Value.Map []) ?(note = ignore)
     ~(mode : Bundling.mode) ~root ~outdir ~site ~comp_dir ~render_svg (pages : page list) css_urls =
   let refs =
-    Prof.stage "    collect" (fun () -> Media_resolve.collect ~par ~comp_dir ~model pages)
+    Prof.stage "    collect" (fun () ->
+        Media_resolve.collect ~par ~comp_dir ~root ~outdir ~model pages)
   in
   let fresh = ref false in
   let st, res, plan, fields, used =

@@ -27,3 +27,5 @@ val config :
 (** One page's effective config, its root loaded too: for a single page, as [lfm config] asks. *)
 
 val discover : string -> (Lfm_site.Discover.project, Lfm_base.Diagnostic.t list) result
+(** The page or site at this path, or its structure findings. A run records the lookups and
+    listings. *)

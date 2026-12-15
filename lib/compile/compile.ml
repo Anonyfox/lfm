@@ -75,8 +75,23 @@ let projects targets =
 
 let root_of = function Discover.Site { root; _ } -> root | Discover.Standalone p -> p.dir
 
+(* Dev can leave the last swap in place while all three sets of files agree.
+   A failed or partial publication never answers another run. *)
+let swaps = Stage.create ()
+
+let same_files (a, b, c) (x, y, z) =
+  let same (a : Output.t) (b : Output.t) =
+    a.path = b.path
+    &&
+    match (a.body, b.body) with
+    | Link f, Link g ->
+        f.src = g.src (* Immutable. The swap itself changes its link count and ctime. *)
+    | l, r -> compare l r = 0
+  in
+  List.equal same a x && List.equal same b y && List.equal same c z
+
 (* The compile itself, for a caller that holds the site's lock. *)
-let held ~par project =
+let held ?on_publish ~par project =
   let root = root_of project in
   (* Listing images are kept beside the page images, by their content (design 6.6). *)
   Lfm_deliver.Painted.at (Filename.concat root ".lfm/listing");
@@ -101,63 +116,76 @@ let held ~par project =
   if List.exists (fun (d : Diagnostic.t) -> d.severity = Severity.Error) r.findings then summary
   else
     let dir = Build.output_dir project in
-    match
-      Prof.stage "publish" (fun () ->
-          Publish.publish ~par ~keep_rest:r.partial
-            ~spare:(Filename.concat root ".lfm/output")
-            ~dir r.outputs)
-    with
-    | Ok warnings ->
-        (* After a full build, the cache keeps only what this site uses (6.3). *)
-        if not r.partial then (
-          Media.sweep ~cache:r.images.cache ~used:r.images.used;
-          Lfm_deliver.Painted.sweep ());
-        (* Store packages (6.6), published the same way beside the output; a folder left from an
+    let live = Option.is_some on_publish && not r.partial in
+    let files = (r.outputs, r.distribution, r.previews) in
+    match if live then Stage.find ~equal:same_files swaps dir files else None with
+    | Some published -> { summary with published }
+    | None -> (
+        match
+          Prof.stage "publish" (fun () ->
+              Publish.publish ~par ~keep_rest:r.partial
+                ~spare:(Filename.concat root ".lfm/output")
+                ~dir r.outputs)
+        with
+        | Ok warnings ->
+            Option.iter (fun send -> send r.outputs) on_publish;
+            (* After a full build, the cache keeps only what this site uses (6.3). *)
+            if not r.partial then (
+              Media.sweep ~cache:r.images.cache ~used:r.images.used;
+              Lfm_deliver.Painted.sweep ());
+            (* Store packages (6.6), published the same way beside the output; a folder left from an
            earlier build is brought up to date too, emptied when nothing sells in shops now. *)
-        let shelf = Build.distribution_dir project in
-        let shelf_published, shelf_warnings =
-          if r.distribution = [] && not (Sys.file_exists shelf) then ([], [])
-          else
-            match Publish.publish ~par ~keep_rest:r.partial ~dir:shelf r.distribution with
-            | Ok w -> ([ shelf ], w)
-            | Error (Publish.Changed f | Publish.Failed f) ->
-                ([], [ Printf.sprintf "The store packages were not written: %s." f ])
-        in
-        (* Previews for lfm dev, in the project's own state folder: never deployed. *)
-        let previews = Build.preview_dir project in
-        let preview_warnings =
-          if r.previews = [] && not (Sys.file_exists previews) then []
-          else
-            match Publish.publish ~par ~keep_rest:r.partial ~dir:previews r.previews with
-            | Ok w -> w
-            | Error (Publish.Changed f | Publish.Failed f) ->
-                [ Printf.sprintf "The previews were not written: %s." f ]
-        in
-        let warnings = warnings @ shelf_warnings @ preview_warnings in
-        {
-          summary with
-          published = dir :: shelf_published;
-          findings =
-            summary.findings
-            @ List.map
-                (fun w ->
-                  Rule.report Compile_rules.leftover w
-                    ~fix:"Remove it by hand; the next compile also tries again.")
-                warnings;
-        }
-    | Error failure ->
-        let message, fix =
-          match failure with
-          | Publish.Changed file ->
-              ( Printf.sprintf "%s changed while lfm compiled; the output is the last good one." file,
-                "Compile again: it ships what the checks then read." )
-          | Publish.Failed e ->
-              ("Could not write the output: " ^ e, "Check that the folder is writable.")
-        in
-        {
-          summary with
-          findings = summary.findings @ [ Rule.report Compile_rules.failed message ~fix ];
-        }
+            let shelf = Build.distribution_dir project in
+            let shelf_published, shelf_warnings =
+              if r.distribution = [] && not (Sys.file_exists shelf) then ([], [])
+              else
+                match Publish.publish ~par ~keep_rest:r.partial ~dir:shelf r.distribution with
+                | Ok w -> ([ shelf ], w)
+                | Error (Publish.Changed f | Publish.Failed f) ->
+                    ([], [ Printf.sprintf "The store packages were not written: %s." f ])
+            in
+            (* Previews for lfm dev, in the project's own state folder: never deployed. *)
+            let previews = Build.preview_dir project in
+            let preview_warnings =
+              if r.previews = [] && not (Sys.file_exists previews) then []
+              else
+                match Publish.publish ~par ~keep_rest:r.partial ~dir:previews r.previews with
+                | Ok w -> w
+                | Error (Publish.Changed f | Publish.Failed f) ->
+                    [ Printf.sprintf "The previews were not written: %s." f ]
+            in
+            let warnings = warnings @ shelf_warnings @ preview_warnings in
+            let published = dir :: shelf_published in
+            if live && warnings = [] then
+              ignore
+                (Stage.compute swaps dir files (fun () ->
+                     List.iter (fun path -> ignore (Fs.identity path)) [ dir; shelf; previews ];
+                     published));
+            {
+              summary with
+              published;
+              findings =
+                summary.findings
+                @ List.map
+                    (fun w ->
+                      Rule.report Compile_rules.leftover w
+                        ~fix:"Remove it by hand; the next compile also tries again.")
+                    warnings;
+            }
+        | Error failure ->
+            let message, fix =
+              match failure with
+              | Publish.Changed file ->
+                  ( Printf.sprintf "%s changed while lfm compiled; the output is the last good one."
+                      file,
+                    "Compile again: it ships what the checks then read." )
+              | Publish.Failed e ->
+                  ("Could not write the output: " ^ e, "Check that the folder is writable.")
+            in
+            {
+              summary with
+              findings = summary.findings @ [ Rule.report Compile_rules.failed message ~fix ];
+            })
 
 (* A lock that could not be taken, as the finding lfm compile reports. *)
 let locked_out failure =

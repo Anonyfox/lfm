@@ -24,6 +24,7 @@ type page = {
 }
 
 val phase_name : phase -> string
+(** The name of the phase in reports and stored verdicts. *)
 
 val check :
   ?par:Lfm_par.t ->
@@ -35,12 +36,11 @@ val check :
   * Lfm_site.Config.t)
   list ->
   Lfm_base.Diagnostic.t list * page list
+(** The research and concept findings, shared findings included once, and each page’s phase. *)
 
 val stores_only : config:Lfm_site.Config.t -> string -> bool
 (** Whether every product a page (its folder) sells goes to shops or stores: a book always, any
     other kind with [sell: shops] in its config. *)
 
-(** Each page with its effective intensity and rule levels, and whether it is {!stores_only}: the
-    findings of its research and concept (the site's files reported once) and its state. *)
-
 val to_json : page -> Lfm_base.Json.t
+(** The page’s phase and the research and concept summaries for [--json]. *)

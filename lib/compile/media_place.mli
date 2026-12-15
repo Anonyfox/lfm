@@ -26,3 +26,4 @@ val run :
   site:Lfm_site.Url.base option ->
   Media_state.page list ->
   t
+(** Rewrite each page from the plan and combine the files, previews and findings it contributes. *)

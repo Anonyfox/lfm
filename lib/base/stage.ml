@@ -7,7 +7,7 @@ type run = {
   ambient : Digest.t;
 }
 
-type read = string * Fs.observation * Digest.t option
+type read = string * Fs.observation * Digest.t option * string option
 type ('a, 'b) entry = { ambient : Digest.t; input : 'a; reads : read list; value : 'b }
 type ('a, 'b) t = ('a, 'b) entry Memo.t
 
@@ -66,36 +66,48 @@ let run ~scope ~ambient f =
 let snapshot s = Option.iter (fun r -> r.snapshot <- Some s) (Domain.DLS.get current)
 let hash file = try Some (Digest.file file) with Sys_error _ -> None
 
-let valid run (file, event, digest) =
-  let same =
-    match Option.bind run.snapshot (fun t -> Snapshot.check t file event) with
-    | Some answer -> answer
-    | None -> (
-        match event with
-        | Fs.Lookup was -> Fs.stamp file = was
-        | Identity was -> Fs.identity file = was
-        | Contents _ -> assert false
-        | Names was -> Fs.entries file = was
-        | Listing (follow, was) -> Fs.list ~follow file |> Fs.listing = was
-        | Real was -> (try Some (Fs.realpath file) with Unix.Unix_error _ -> None) = was)
-  in
-  same && (digest = None || hash file = digest)
+let valid run (file, event, digest, watched) =
+  match (run.snapshot, watched) with
+  | Some t, Some key when Snapshot.quiet t key event -> true
+  | snapshot, _ -> (
+      let same =
+        match Option.bind snapshot (fun t -> Snapshot.check t file event) with
+        | Some answer -> answer
+        | None -> (
+            match event with
+            | Fs.Lookup was -> Fs.stamp file = was
+            | Identity was -> Fs.identity file = was
+            | Contents _ -> assert false
+            | Names was -> Fs.entries file = was
+            | Listing (follow, was) -> Fs.list ~follow file |> Fs.listing = was
+            | Real was -> (try Some (Fs.realpath file) with Unix.Unix_error _ -> None) = was)
+      in
+      same
+      && (digest = None || hash file = digest)
+      (* A path can become a link while still giving the same answer, for instance
+         a dangling link replacing a missing file. Recheck coverage before keeping it. *)
+      &&
+      match (snapshot, watched) with
+      | Some t, Some _ -> Snapshot.watched t file event = watched
+      | _ -> true)
 
 let find ?(equal = fun a b -> compare a b = 0) ?(valid_value = fun _ -> true) memo page input =
   match Domain.DLS.get current with
   | None -> None
-  | Some run ->
+  | Some run -> (
       let valid e =
         e.ambient = run.ambient && equal input e.input && valid_value e.value
         && List.for_all (valid run) e.reads
       in
-      Option.map
-        (fun e ->
-          Option.iter
-            (fun record -> List.iter (fun (f, event, _) -> record f event) e.reads)
-            (Fs.observing ());
-          e.value)
-        (Fs.observing_with None (fun () -> Memo.find memo ~scope:run.scope page ~valid))
+      let lookup () = Memo.find memo ~scope:run.scope page ~valid in
+      match Fs.observing () with
+      | None -> Option.map (fun e -> e.value) (lookup ())
+      | Some record ->
+          Option.map
+            (fun e ->
+              List.iter (fun (f, event, _, _) -> record f event) e.reads;
+              e.value)
+            (Fs.observing_with None lookup))
 
 let compute ?(keep = fun _ -> true) memo page input make =
   match Domain.DLS.get current with
@@ -128,9 +140,13 @@ let compute ?(keep = fun _ -> true) memo page input make =
                       | d -> d))
           | _ -> None
         in
+        let watched =
+          match run.snapshot with None -> None | Some t -> Snapshot.watched t file event
+        in
         let rec push () =
           let old = Atomic.get reads in
-          if not (Atomic.compare_and_set reads old ((file, event, digest) :: old)) then push ()
+          if not (Atomic.compare_and_set reads old ((file, event, digest, watched) :: old)) then
+            push ()
         in
         push ()
       in

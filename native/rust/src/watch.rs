@@ -4,7 +4,8 @@
 //! changes and then waits until the changes stop for a moment, so an editor's write-and-rename save
 //! or a formatter run is one change.
 use crate::util::{answer, lock, Frame};
-use notify::{RecursiveMode, Watcher};
+use notify::event::{AccessKind, AccessMode, ModifyKind};
+use notify::{EventKind, RecursiveMode, Watcher};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeSet, HashMap};
 use std::path::PathBuf;
@@ -13,8 +14,10 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 struct Watch {
-    _watcher: notify::RecommendedWatcher,
+    watcher: notify::RecommendedWatcher,
     events: Receiver<notify::Result<notify::Event>>,
+    root: PathBuf,
+    children: BTreeSet<PathBuf>,
     skip: Vec<PathBuf>,
 }
 
@@ -45,6 +48,15 @@ struct Start { root: String, skip: Vec<String> }
 #[derive(Serialize)]
 struct Started { id: u64 }
 
+// A swap of the output changes its parent's directory on kqueue. Report the names
+// added or removed there, leaving out the output as for a named event. A rescan
+// always goes through as the root, even if its immediate children stayed the same.
+fn children(root: &std::path::Path) -> Result<BTreeSet<PathBuf>, String> {
+    std::fs::read_dir(root)
+        .and_then(|entries| entries.map(|e| e.map(|e| e.path())).collect())
+        .map_err(|e| e.to_string())
+}
+
 pub fn start(frame: &Frame) -> Result<Vec<u8>, String> {
     let req: Start = serde_json::from_slice(frame.header).map_err(|e| format!("bad request: {e}"))?;
     raise_file_limit();
@@ -53,7 +65,15 @@ pub fn start(frame: &Frame) -> Result<Vec<u8>, String> {
     watcher.watch(std::path::Path::new(&req.root), RecursiveMode::Recursive).map_err(|e| e.to_string())?;
     static NEXT: OnceLock<Mutex<u64>> = OnceLock::new();
     let id = { let mut n = lock(NEXT.get_or_init(Default::default)); *n += 1; *n };
-    lock(watches()).insert(id, Arc::new(Mutex::new(Watch { _watcher: watcher, events: rx, skip: req.skip.into_iter().map(PathBuf::from).collect() })));
+    let root = PathBuf::from(req.root);
+    let watch = Watch {
+        watcher,
+        events: rx,
+        children: children(&root)?,
+        root,
+        skip: req.skip.into_iter().map(PathBuf::from).collect(),
+    };
+    lock(watches()).insert(id, Arc::new(Mutex::new(watch)));
     answer(&Started { id })
 }
 
@@ -68,31 +88,68 @@ struct Changed { paths: Vec<String> }
 pub fn next(frame: &Frame) -> Result<Vec<u8>, String> {
     let req: Next = serde_json::from_slice(frame.header).map_err(|e| format!("bad request: {e}"))?;
     let w = lock(watches()).get(&req.id).cloned().ok_or("no such watch")?;
-    let w = lock(&w);
+    let mut w = lock(&w);
     let mut paths = BTreeSet::new();
     let skip = &w.skip;
-    let take = |paths: &mut BTreeSet<String>, e: notify::Result<notify::Event>| {
-        if let Ok(e) = e {
-            for p in e.paths {
-                if !skip.iter().any(|s| p.starts_with(s)) {
-                    paths.insert(p.to_string_lossy().into_owned());
+    let mut replaced = BTreeSet::new();
+    let mut directory = false;
+    let mut take = |paths: &mut BTreeSet<String>, directory: &mut bool, e: notify::Result<notify::Event>| {
+        // An overflow or an event without a path breaks the chain of evidence. A change to
+        // the root asks dev to check the whole tree again.
+        let e = match e {
+            Ok(e) if !e.need_rescan() && !e.paths.is_empty() => e,
+            _ => {
+                paths.insert(w.root.to_string_lossy().into_owned());
+                return;
+            }
+        };
+        // inotify reports the compiler opening its own inputs. Only the closing
+        // of a writer can represent a save among access events.
+        if matches!(e.kind, EventKind::Access(kind) if kind != AccessKind::Close(AccessMode::Write)) {
+            return;
+        }
+        for p in e.paths {
+            if p == w.root && matches!(e.kind, EventKind::Modify(ModifyKind::Data(_) | ModifyKind::Any)) {
+                *directory = true;
+            } else if !skip.iter().any(|s| p.starts_with(s)) {
+                // kqueue watches the inode. notify drops that watch on rename or
+                // deletion, even when the editor already put a new file at the path.
+                if cfg!(target_os = "macos")
+                    && matches!(e.kind, EventKind::Remove(_) | EventKind::Modify(ModifyKind::Name(_)))
+                {
+                    replaced.insert(p.clone());
                 }
+                paths.insert(p.to_string_lossy().into_owned());
             }
         }
     };
     let deadline = Instant::now() + Duration::from_millis(req.timeout_ms);
     // The first relevant event, or the timeout.
-    while paths.is_empty() {
+    while paths.is_empty() && !directory {
         let left = deadline.saturating_duration_since(Instant::now());
         match w.events.recv_timeout(left) {
-            Ok(e) => take(&mut paths, e),
+            Ok(e) => take(&mut paths, &mut directory, e),
             Err(RecvTimeoutError::Timeout) => return answer(&Changed { paths: vec![] }),
             Err(RecvTimeoutError::Disconnected) => return Err("the watch ended".into()),
         }
     }
     // Then everything until it is quiet.
     while let Ok(e) = w.events.recv_timeout(Duration::from_millis(req.quiet_ms)) {
-        take(&mut paths, e);
+        take(&mut paths, &mut directory, e);
+    }
+    if directory {
+        let now = children(&w.root)?;
+        for p in w.children.symmetric_difference(&now) {
+            if !skip.iter().any(|s| p.starts_with(s)) {
+                paths.insert(p.to_string_lossy().into_owned());
+            }
+        }
+        w.children = now;
+    }
+    for path in replaced {
+        if path.exists() {
+            w.watcher.watch(&path, RecursiveMode::Recursive).map_err(|e| e.to_string())?;
+        }
     }
     answer(&Changed { paths: paths.into_iter().collect() })
 }

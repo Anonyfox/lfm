@@ -11,7 +11,7 @@ type result = {
   code : string;
   errors : Engine.problem list;
   warnings : Engine.problem list;
-  inputs : string list;
+  inputs : string list;  (** Files the bundler read while resolving imports for this sheet. *)
   urls : url list;
 }
 (** [warnings]: invalid declarations CSS would drop silently. [urls]: every [url()], to be replaced

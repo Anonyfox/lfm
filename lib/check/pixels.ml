@@ -132,13 +132,20 @@ let phash t ~x ~y ~w ~h =
     !h
   end
 
+(* Count differing bits in pairs, nibbles, then bytes. Multiplication adds the eight
+   byte counts into the high byte without a carry. Site rules compare every pair. *)
 let distance a b =
-  let x = ref (Int64.logxor a b) and n = ref 0 in
-  while !x <> 0L do
-    x := Int64.logand !x (Int64.sub !x 1L);
-    incr n
-  done;
-  !n
+  let open Int64 in
+  let x = logxor a b in
+  let x = sub x (logand (shift_right_logical x 1) 0x5555555555555555L) in
+  let x =
+    add (logand x 0x3333333333333333L) (logand (shift_right_logical x 2) 0x3333333333333333L)
+  in
+  let x = logand (add x (shift_right_logical x 4)) 0x0f0f0f0f0f0f0f0fL in
+  to_int (shift_right_logical (mul x 0x0101010101010101L) 56)
+
+let%test "the distance includes the high bit and all eight bytes" =
+  distance 0L (-1L) = 64 && distance 0L Int64.min_int = 1 && distance (-1L) (-1L) = 0
 
 (* ── Tests ── *)
 

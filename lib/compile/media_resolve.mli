@@ -16,9 +16,12 @@ type collected
 val collect :
   par:Lfm_par.t ->
   model:Lfm_tmpl.Value.t ->
+  root:string ->
+  outdir:string ->
   comp_dir:(string -> string) ->
   Media_state.page list ->
   collected list
+(** Each page’s local references, config folders and lookup results, in page order. *)
 
 val run :
   Media_state.t ->
@@ -30,6 +33,7 @@ val run :
   collected list ->
   Lfm_native.Css.url list ->
   t
+(** Resolve the collected page and stylesheet references, render SVG templates and choose icons. *)
 
 val lookup :
   t ->
@@ -40,6 +44,9 @@ val lookup :
   string ->
   (string * string, unit) Stdlib.result
 (** What a reference resolved to (its source and fragment), read-only: safe from every domain. *)
+
+val dimensions : Lfm_html.Html.Attr.t -> Lfm_html.Html.Attr.t
+(** The image attributes that affect the choice of variants and size findings. *)
 
 val imgs : t -> img_use list
 (** Every [<img>] that resolved, in page order. *)
@@ -54,12 +61,13 @@ val home_first : Media_state.page list -> Media_state.page list
 (** The pages, the home page first: who names the site's icon and manifest. *)
 
 val site_icon : t -> string option
+(** The site’s chosen or generated icon, [None] if no page or no usable icon exists. *)
 
 val own_icon : t -> Media_state.page -> bool
 (** The page names an icon itself. *)
 
 val icon_of : t -> Media_state.page -> string option
-(** The page's icon, or the site's. *)
+(** The page's icon, or the site's. [None] when neither exists. *)
 
 val dir_of : t -> Media_state.page -> string -> string
 (** The folder a reference in [origin] (a component's name, or [""] for the page) resolves from. *)

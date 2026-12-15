@@ -58,6 +58,8 @@ let pixels (s : S.source) =
 let provenance (s : S.source) =
   match s.info with Some (Ok i) -> i.provenance | _ -> Lfm_native.Provenance.Unknown
 
+let prepared = Stage.create ()
+
 let placer st res plan ~mode ~site pages =
   let titles = Hashtbl.create 4 in
   List.iter
@@ -67,19 +69,23 @@ let placer st res plan ~mode ~site pages =
           Option.iter (Hashtbl.add titles src) (Head.title p.html)
       | _ -> ())
     (R.home_first pages);
-  let source_pixels = Hashtbl.create 32 and source_made = Hashtbl.create 32 in
-  List.iter
-    (fun (s : S.source) ->
-      Hashtbl.replace source_pixels s.abs (pixels s);
-      Hashtbl.replace source_made s.abs (provenance s))
-    (S.all st);
-  let ships = Hashtbl.create 64 in
-  List.iter
-    (fun (abs, (kind : Refs.kind)) ->
-      match kind with
-      | Img | Candidates -> ()
-      | _ -> if not (Hashtbl.mem ships abs) then Hashtbl.replace ships abs kind)
-    (R.others res);
+  let source_pixels, source_made, ships =
+    Stage.get ~equal:( == ) prepared "" (P.generation plan) @@ fun () ->
+    let source_pixels = Hashtbl.create 32 and source_made = Hashtbl.create 32 in
+    List.iter
+      (fun (s : S.source) ->
+        Hashtbl.replace source_pixels s.abs (pixels s);
+        Hashtbl.replace source_made s.abs (provenance s))
+      (S.all st);
+    let ships = Hashtbl.create 64 in
+    List.iter
+      (fun (abs, (kind : Refs.kind)) ->
+        match kind with
+        | Img | Candidates -> ()
+        | _ -> if not (Hashtbl.mem ships abs) then Hashtbl.replace ships abs kind)
+      (R.others res);
+    (source_pixels, source_made, ships)
+  in
   {
     st;
     warnings = ref [];
@@ -428,13 +434,17 @@ let css_urls pl =
     (R.css pl.res)
 
 let rewritten = Stage.create ()
+let collected = Stage.create ()
 
 (* A page contributes its tree and its own files. Replaying a contribution must also account
    for every variant used to choose the smallest preview, and for removed references. *)
 let contribution pl ~site (p : S.page) =
-  let valid_value (_, checks) = List.for_all (fun check -> check pl p) checks in
+  let title = Option.map (manifest_name pl) (R.icon_of pl.res p) in
+  let valid_value (_, (generation, checks)) =
+    generation == P.generation pl.plan || List.for_all (fun check -> check pl p) checks
+  in
   fst
-    (Stage.get ~valid_value rewritten p.path (site, pl.mode, p.dir, p.html) (fun () ->
+    (Stage.get ~valid_value rewritten p.path (site, pl.mode, p.dir, p.html, title) (fun () ->
          let local =
            {
              pl with
@@ -457,21 +467,25 @@ let contribution pl ~site (p : S.page) =
              local.by_source,
              local.of_variant,
              List.rev !(local.warnings) ),
-           List.rev local.checks )))
+           (P.generation pl.plan, List.rev local.checks) )))
 
 let run ?(par = Lfm_par.sequential) st (res : R.t) (plan : P.t) ~(mode : Bundling.mode) ~site
     (pages : S.page list) =
   let pl = placer st res plan ~mode ~site pages in
-  (* /favicon.ico at the output's root, where crawlers look: the site's icon. *)
-  (match Option.bind (R.site_icon res) (P.icons plan) with
-  | Some set when Variant.ok set.Icons.ico ->
-      Hashtbl.replace pl.files "favicon.ico" (Output.Link (Output.file set.ico.cache_file))
-  | _ -> ());
   let parts = Prof.stage "    rewrite" (fun () -> Lfm_par.map par (contribution pl ~site) pages) in
-  let merge dst src = Hashtbl.iter (Hashtbl.replace dst) src in
-  let pages =
-    List.map
-      (fun (page, files, shipped, made, by_source, of_variant, _) ->
+  let pages = List.map (fun (page, _, _, _, _, _, _) -> page) parts in
+  let contributions = List.map (fun (_, a, b, c, d, e, _) -> (a, b, c, d, e)) parts in
+  let equal (g, m, x) (g', m', y) = g == g' && m = m' && compare x y = 0 in
+  let assets =
+    Stage.get ~equal collected "" (P.generation plan, mode, contributions) @@ fun () ->
+    (* /favicon.ico at the output's root, where crawlers look: the site's icon. *)
+    (match Option.bind (R.site_icon res) (P.icons plan) with
+    | Some set when Variant.ok set.Icons.ico ->
+        Hashtbl.replace pl.files "favicon.ico" (Output.Link (Output.file set.ico.cache_file))
+    | _ -> ());
+    let merge dst src = Hashtbl.iter (Hashtbl.replace dst) src in
+    List.iter
+      (fun (files, shipped, made, by_source, of_variant) ->
         merge pl.files files;
         merge pl.shipped shipped;
         merge pl.made made;
@@ -480,9 +494,28 @@ let run ?(par = Lfm_par.sequential) st (res : R.t) (plan : P.t) ~(mode : Bundlin
           (fun src variants ->
             Hashtbl.replace pl.by_source src
               (variants @ Option.value ~default:[] (Hashtbl.find_opt pl.by_source src)))
-          by_source;
-        page)
-      parts
+          by_source)
+      contributions;
+    let css = css_urls pl in
+    {
+      pages = [];
+      findings = [];
+      css;
+      files =
+        Hashtbl.fold (fun path body acc -> { Output.path; body } :: acc) pl.files []
+        |> List.sort compare;
+      shipped = Hashtbl.fold (fun k v acc -> (k, v) :: acc) pl.shipped [];
+      made = Hashtbl.fold (fun k v acc -> (k, v) :: acc) pl.made [];
+      previews =
+        Hashtbl.fold
+          (fun path src acc ->
+            match
+              List.sort compare (Option.value ~default:[] (Hashtbl.find_opt pl.by_source src))
+            with
+            | (_, file) :: _ -> (path, file) :: acc
+            | [] -> acc)
+          pl.of_variant [];
+    }
   in
   let seen = Hashtbl.create 4 in
   let findings =
@@ -493,23 +526,4 @@ let run ?(par = Lfm_par.sequential) st (res : R.t) (plan : P.t) ~(mode : Bundlin
           Hashtbl.add seen d ();
           true))
   in
-  let css = css_urls pl in
-  {
-    pages;
-    findings;
-    css;
-    files =
-      Hashtbl.fold (fun path body acc -> { Output.path; body } :: acc) pl.files []
-      |> List.sort compare;
-    shipped = Hashtbl.fold (fun k v acc -> (k, v) :: acc) pl.shipped [];
-    made = Hashtbl.fold (fun k v acc -> (k, v) :: acc) pl.made [];
-    previews =
-      Hashtbl.fold
-        (fun path src acc ->
-          match
-            List.sort compare (Option.value ~default:[] (Hashtbl.find_opt pl.by_source src))
-          with
-          | (_, file) :: _ -> (path, file) :: acc
-          | [] -> acc)
-        pl.of_variant [];
-  }
+  { assets with pages; findings }

@@ -80,19 +80,27 @@ let inside ~root ~file target =
   | _ -> false
 
 (* [pages]: each page in scope with its effective intensity and rule levels. *)
+let starters = Stage.create ()
+let research = Stage.create ()
 let checked = Stage.create ()
+let unique = Stage.create ()
+let shared = Stage.create ()
 
 let check ?(par = Lfm_par.sequential) ~today ~root
     (pages :
       (D.page * Intensity.t * (Rule_id.t -> Lfm_check.Page.level option) * Lfm_site.Config.t) list)
     =
-  let site_layer =
-    Option.map (fun r -> read_layer ~today ~layer:R.Site (Filename.concat r "_research")) root
-  in
-  let site_concept =
-    Option.bind root (fun r ->
-        let f = Filename.concat r Lfm_concept.Concept.file in
-        Option.map (fun t -> (f, t)) (Fs.read f))
+  let site_layer, site_concept =
+    Stage.get shared "" (root, today) @@ fun () ->
+    let site_layer =
+      Option.map (fun r -> read_layer ~today ~layer:R.Site (Filename.concat r "_research")) root
+    in
+    let site_concept =
+      Option.bind root (fun r ->
+          let f = Filename.concat r Lfm_concept.Concept.file in
+          Option.map (fun t -> (f, t)) (Fs.read f))
+    in
+    (site_layer, site_concept)
   in
   let boundary = function Some r -> r | None -> "" in
   let seen = Hashtbl.create 64 in
@@ -109,53 +117,60 @@ let check ?(par = Lfm_par.sequential) ~today ~root
   let results =
     Lfm_par.map par
       (fun ((p : D.page), intensity, level, config) ->
-        Stage.get checked p.dir (p, intensity, config, site_layer, site_concept) @@ fun () ->
-        let stores_only = stores_only ~config p.dir in
+        let starter = Stage.get starters p.dir () (fun () -> starter p.dir) in
         let own, own_findings =
-          read_layer ~today ~layer:R.Page (Filename.concat p.dir "research")
+          Stage.get research p.dir today (fun () ->
+              read_layer ~today ~layer:R.Page (Filename.concat p.dir "research"))
         in
-        let layers = { RC.site = Option.map fst site_layer; page = own } in
-        let site_findings = match site_layer with Some (_, ds) -> ds | None -> [] in
-        let research_ds = site_findings @ own_findings @ RC.stands_on layers in
-        let concept_file = Filename.concat p.dir Lfm_concept.Concept.file in
-        let concept, concept_ds =
-          match Fs.read concept_file with
-          | None -> (None, [])
-          | Some text ->
-              let root = match root with Some _ -> boundary root | None -> p.dir in
-              let ds, s =
-                CC.run ~research:layers ~intensity ~deliverables:(deliverables p.dir)
-                  ~page_optional:stores_only
-                  ~source:(fun ~file t -> inside ~root ~file t)
-                  ~page:(concept_file, text) ?site:site_concept ()
-              in
-              (Some s, ds)
+        let ds, brief =
+          Stage.get checked p.dir (p, intensity, config, site_layer, site_concept, own, own_findings)
+          @@ fun () ->
+          let stores_only = stores_only ~config p.dir in
+          let layers = { RC.site = Option.map fst site_layer; page = own } in
+          let site_findings = match site_layer with Some (_, ds) -> ds | None -> [] in
+          let research_ds = site_findings @ own_findings @ RC.stands_on layers in
+          let concept_file = Filename.concat p.dir Lfm_concept.Concept.file in
+          let concept, concept_ds =
+            match Fs.read concept_file with
+            | None -> (None, [])
+            | Some text ->
+                let root = match root with Some _ -> boundary root | None -> p.dir in
+                let ds, s =
+                  CC.run ~research:layers ~intensity ~deliverables:(deliverables p.dir)
+                    ~page_optional:stores_only
+                    ~source:(fun ~file t -> inside ~root ~file t)
+                    ~page:(concept_file, text) ?site:site_concept ()
+                in
+                (Some s, ds)
+          in
+          let research = RC.summary layers in
+          let research_ds = Lfm_check.Page.leveled level research_ds
+          and concept_ds = Lfm_check.Page.leveled level concept_ds in
+
+          let phase =
+            if RC.empty research || research_ds <> [] then Research
+            else if concept = None then Design
+            else Built
+          in
+          ( research_ds @ concept_ds,
+            {
+              path = p.path;
+              dir = p.dir;
+              research;
+              research_findings = List.length research_ds;
+              concept;
+              starter = false;
+              in_site = root <> None;
+              stores_only;
+              phase;
+            } )
         in
-        let research = RC.summary layers in
-        let research_ds = Lfm_check.Page.leveled level research_ds
-        and concept_ds = Lfm_check.Page.leveled level concept_ds in
-        let starter = starter p.dir in
-        let phase =
-          if RC.empty research || research_ds <> [] then Research
-          else if concept = None then Design
-          else if starter then Implementation
-          else Built
-        in
-        ( research_ds @ concept_ds,
-          {
-            path = p.path;
-            dir = p.dir;
-            research;
-            research_findings = List.length research_ds;
-            concept;
-            starter;
-            in_site = root <> None;
-            stores_only;
-            phase;
-          } ))
+        let phase = if starter && brief.phase = Built then Implementation else brief.phase in
+        (ds, { brief with starter; phase }))
       pages
   in
-  (List.concat_map (fun (ds, _) -> once ds) results, List.map snd results)
+  let findings = List.map fst results in
+  (Stage.get unique "" findings (fun () -> List.concat_map once findings), List.map snd results)
 
 (* ── For the report ── *)
 

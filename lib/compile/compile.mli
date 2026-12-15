@@ -37,6 +37,7 @@ val next : summary -> next
     starter); then warnings; then deploying. *)
 
 val next_json : next -> Lfm_base.Json.t
+(** The next step, including the phase, skill and pages, for [--json]. *)
 
 val progress : summary -> string
 (** Where the research of the first page in the research phase stands against its minimums, or [""]:
@@ -51,9 +52,10 @@ val targets :
 (** [on_wait] is called once when another compile holds a site's lock; [around] wraps each project's
     compile (the agent service records its verdict there). *)
 
-val held : par:Lfm_par.t -> Lfm_site.Discover.project -> summary
+val held :
+  ?on_publish:(Output.t list -> unit) -> par:Lfm_par.t -> Lfm_site.Discover.project -> summary
 (** One project compiled, published when it has no errors, for a caller that already holds the
-    project's {!Lock}. *)
+    project's {!Lock}. [on_publish] receives the files after the output is swapped in. *)
 
 val root_of : Lfm_site.Discover.project -> string
 (** The folder a project's lock, state and output belong to. *)

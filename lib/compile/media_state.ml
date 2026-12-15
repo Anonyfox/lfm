@@ -106,7 +106,7 @@ let probe t =
       (fun (s : source) ->
         if not (Ext.image s.abs) then None
         else
-          match Index.find t.index s.abs with
+          match Index.find ~stamp:s.stamp t.index s.abs with
           | Some { probed = Some i; _ } ->
               s.info <- Some (Ok i);
               None
@@ -138,7 +138,7 @@ let digest t (s : source) =
   | Some d -> d
   | None ->
       let d =
-        match Index.find t.index s.abs with
+        match Index.find ~stamp:s.stamp t.index s.abs with
         | Some { digest = Some d; _ } -> d
         | _ ->
             Atomic.incr t.read;

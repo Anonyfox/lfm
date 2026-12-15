@@ -332,6 +332,8 @@ let svg_renderer ~note ~site ~site_shape pages =
 
 (* Each sheet's final code, by owner: its url() placeholders replaced. A sheet with errors does not
    ship. *)
+let sheets = Stage.create ()
+
 let sheet_codes css (media_css : (string * string) list) =
   let urls = Hashtbl.create 64 in
   List.iter (fun (k, v) -> Hashtbl.replace urls k v) media_css;
@@ -345,9 +347,13 @@ let sheet_codes css (media_css : (string * string) list) =
               Option.map (fun x -> (u.placeholder, x)) (Hashtbl.find_opt urls u.placeholder))
             r.urls
         in
-        Hashtbl.replace sheet_code owner (replace_all mine r.code))
+        let key = match owner with Component name -> "component:" ^ name | Page path -> path in
+        let code = Stage.get sheets key (mine, r.code) (fun () -> replace_all mine r.code) in
+        Hashtbl.replace sheet_code owner code)
     css;
   sheet_code
+
+let js_entries = Stage.create ()
 
 (* One esbuild call: an entry per page importing its components' scripts and its own. *)
 let bundle_js ~mode ~outdir ~bounds comp_js per_page =
@@ -358,13 +364,15 @@ let bundle_js ~mode ~outdir ~bounds comp_js per_page =
         let comps = List.filter (fun (n, _, _) -> List.mem n p.used) comp_js in
         if comps = [] && own = None then None
         else
+          let files =
+            List.map (fun (_, file, _) -> file) comps
+            @ match own with Some (file, _, _) -> [ file ] | None -> []
+          in
+          Stage.get js_entries path (p.page.dir, files) @@ fun () ->
           (* A JSON string is a JS string literal for any path, non-ASCII included; OCaml's %S
              would write decimal escapes, which a module rejects. *)
           let import file = "import " ^ Json.to_string (`String file) ^ ";" in
-          let imports =
-            List.map (fun (_, file, _) -> import file) comps
-            @ match own with Some (file, _, _) -> [ import file ] | None -> []
-          in
+          let imports = List.map import files in
           Some
             {
               N.Js.id = path;

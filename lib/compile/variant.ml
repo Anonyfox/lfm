@@ -159,7 +159,16 @@ let size f =
 let encode r =
   let all = all r in
   (* A cache entry is whole or absent (written atomically); an empty one is not trusted. *)
-  let todo = List.filter (fun v -> size v.cache_file = None) all in
+  let todo =
+    List.filter
+      (fun v ->
+        match size v.cache_file with
+        | None -> true
+        | Some n ->
+            v.bytes <- n;
+            false)
+      all
+  in
   (* One job per source as decoded: the same file with other fonts (an SVG as share card and as
      icon) or from another folder (its images) decodes differently. *)
   let key v = (v.src, v.fonts, Filename.dirname v.display) in
@@ -211,7 +220,7 @@ let encode r =
             match size v.cache_file with
             | Some n -> v.bytes <- n
             | None -> v.failed <- Some (I.Not_written "it is missing from the cache"))
-        all;
+        todo;
       Ok (List.length todo, seconds)
 
 let mime v =

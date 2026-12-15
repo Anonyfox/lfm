@@ -63,11 +63,73 @@ let own_icon t (p : page) = Hashtbl.mem t.page_icon p.path
 let icon_of t (p : page) =
   match Hashtbl.find_opt t.page_icon p.path with Some a -> Some a | None -> t.site_icon
 
-type collected = string * string * reference list * string list list
+(* lfm's own folders: the output, the two beside it while publishing, and the cache; each by its
+     path and, so that no symlink leads around the check, by its real path. *)
+let generated ~root ~outdir =
+  let dirs = [ outdir; outdir ^ ".next"; outdir ^ ".old"; Filename.concat root ".lfm" ] in
+  let dirs =
+    dirs @ List.filter_map (fun d -> try Some (Fs.realpath d) with Unix.Unix_error _ -> None) dirs
+  in
+  dirs
 
+(* A value from config resolves from that config file's folder (5.4): when the reference is not
+     there from where it is printed, the folders of the config files that hold its text are tried. *)
+let locate (root, real_root, dirs) ~also ~file ?line ?column ~dir u =
+  let generated p = List.exists (fun d -> Fs.is_under ~dir:d p) dirs in
+  let path, frag = Refs.split u in
+  let at d = Fs.absolute (Filename.concat d (Lfm_base.Href.percent_decode path)) in
+  let abs =
+    match List.find_opt (fun d -> Fs.exists (at d)) (dir :: also) with
+    | Some d -> at d
+    | None -> at dir
+  in
+  let bad rule msg fix = Error (Rule.at rule ?line ?column file msg ~fix) in
+  if not (Fs.is_under ~dir:root abs) then
+    bad Compile_rules.outside
+      (Printf.sprintf "%s leads outside the site, to %s." u abs)
+      "Move the file into the site (a page's folder, or _shared/ when several pages use it) and \
+       reference it from there."
+  else if generated abs then
+    bad Compile_rules.outside
+      (Printf.sprintf "%s points into lfm's own output or cache." u)
+      "Reference the source file, not a compiled one."
+  else
+    match Fs.stat abs with
+    | exception Unix.Unix_error _ ->
+        bad Compile_rules.missing
+          (Printf.sprintf "%s does not exist (looked for %s)." u abs)
+          "Add the file there, or fix the path: it is relative to the file it is written in."
+    | { st_kind = S_DIR; _ } ->
+        bad Compile_rules.missing
+          (Printf.sprintf "%s is a folder, not a file." u)
+          "Name the file inside it."
+    | _ -> (
+        match Fs.realpath abs with
+        | real when not (Fs.is_under ~dir:real_root real) ->
+            bad Compile_rules.outside
+              (Printf.sprintf "%s is a symlink to %s, outside the site." u real)
+              "Copy the file into the site instead of linking to it."
+        | real when generated real ->
+            bad Compile_rules.outside
+              (Printf.sprintf "%s is a symlink into lfm's own output or cache." u)
+              "Reference the source file, not a compiled one."
+        | _ | (exception Unix.Unix_error _) -> Ok (abs, frag))
+
+type target = (string * string, Diagnostic.t) result
+type collected = string * string * (reference * target) list * string list list
+
+let locations = Stage.create ()
+let extracted = Stage.create ()
+
+(* These are the only attributes that choose a variant. Alt text and hints belong
+   to placement, which still sees the page's full tree. *)
+let dimensions attrs = List.filter (fun (n, _) -> n = "width" || n = "sizes" || n = "srcset") attrs
 let collected = Stage.create ()
 
-let collect ~par ~model ~comp_dir pages =
+let collect ~par ~model ~root ~outdir ~comp_dir pages =
+  let root = Fs.absolute root and outdir = Fs.absolute outdir in
+  let real = try Fs.realpath root with Unix.Unix_error _ -> root in
+  let boundary = (root, real, generated ~root ~outdir) in
   let extract (p : page) =
     let refs = ref [] in
     let el ~dir ~origin name attrs =
@@ -78,7 +140,7 @@ let collect ~par ~model ~comp_dir pages =
           | _ -> ())
       | "img" -> (
           match A.get attrs "src" with
-          | Some u when Refs.local u -> refs := Img (origin, dir, u, attrs) :: !refs
+          | Some u when Refs.local u -> refs := Img (origin, dir, u, dimensions attrs) :: !refs
           | _ -> ())
       | _ -> ()
     in
@@ -97,75 +159,28 @@ let collect ~par ~model ~comp_dir pages =
   in
   Lfm_par.map par
     (fun (p : page) ->
-      Stage.get collected p.dir (model, p.html) (fun () ->
-          let refs = extract p in
-          let folders =
+      let refs = Stage.get extracted p.dir p.html (fun () -> extract p) in
+      let folders =
+        Stage.get collected p.dir (model, refs) (fun () ->
             List.map
               (function
                 | Img (_, _, u, _) | Other (_, _, _, u) | Icon_link (_, _, u) -> p.config_dirs u)
-              refs
+              refs)
+      in
+      Stage.get locations p.dir (boundary, refs, folders) (fun () ->
+          let resolve r also =
+            let origin, dir, u =
+              match r with Img (o, d, u, _) | Other (o, d, _, u) | Icon_link (o, d, u) -> (o, d, u)
+            in
+            (r, locate boundary ~also ~file:(origin_file comp_dir p origin) ~dir u)
           in
-          (p.path, p.dir, refs, folders)))
+          (p.path, p.dir, List.map2 resolve refs folders, folders)))
     pages
 
 let run st ~site ~comp_dir ~render_svg (pages : page list) extracted css_urls =
   let root = S.root st and outdir = S.outdir st in
   let report = S.report st in
-  (* lfm's own folders: the output, the two beside it while publishing, and the cache; each by its
-     path and, so that no symlink leads around the check, by its real path. *)
-  let generated =
-    let dirs = [ outdir; outdir ^ ".next"; outdir ^ ".old"; Filename.concat root ".lfm" ] in
-    let dirs =
-      dirs
-      @ List.filter_map (fun d -> try Some (Fs.realpath d) with Unix.Unix_error _ -> None) dirs
-    in
-    fun p -> List.exists (fun d -> Fs.is_under ~dir:d p) dirs
-  in
-  (* A value from config resolves from that config file's folder (5.4): when the reference is not
-     there from where it is printed, the folders of the config files that hold its text are tried. *)
-  let locate ~also ~file ?line ?column ~dir u =
-    let path, frag = Refs.split u in
-    let at d = Fs.absolute (Filename.concat d (Lfm_base.Href.percent_decode path)) in
-    let abs =
-      match List.find_opt (fun d -> Fs.exists (at d)) (dir :: also) with
-      | Some d -> at d
-      | None -> at dir
-    in
-    let bad rule msg fix =
-      report (Rule.at rule ?line ?column file msg ~fix);
-      Error ()
-    in
-    if not (Fs.is_under ~dir:root abs) then
-      bad Compile_rules.outside
-        (Printf.sprintf "%s leads outside the site, to %s." u abs)
-        "Move the file into the site (a page's folder, or _shared/ when several pages use it) and \
-         reference it from there."
-    else if generated abs then
-      bad Compile_rules.outside
-        (Printf.sprintf "%s points into lfm's own output or cache." u)
-        "Reference the source file, not a compiled one."
-    else
-      match Fs.stat abs with
-      | exception Unix.Unix_error _ ->
-          bad Compile_rules.missing
-            (Printf.sprintf "%s does not exist (looked for %s)." u abs)
-            "Add the file there, or fix the path: it is relative to the file it is written in."
-      | { st_kind = S_DIR; _ } ->
-          bad Compile_rules.missing
-            (Printf.sprintf "%s is a folder, not a file." u)
-            "Name the file inside it."
-      | _ -> (
-          match Fs.realpath abs with
-          | real when not (Fs.is_under ~dir:(S.real_root st) real) ->
-              bad Compile_rules.outside
-                (Printf.sprintf "%s is a symlink to %s, outside the site." u real)
-                "Copy the file into the site instead of linking to it."
-          | real when generated real ->
-              bad Compile_rules.outside
-                (Printf.sprintf "%s is a symlink into lfm's own output or cache." u)
-                "Reference the source file, not a compiled one."
-          | _ | (exception Unix.Unix_error _) -> Ok (abs, frag))
-  in
+  let boundary = (root, S.real_root st, generated ~root ~outdir) in
   (* The page whose folder holds a file: up the file's folders to the first page folder (pages never
      hold pages), O(depth) rather than O(pages). *)
   let page_dirs = Hashtbl.create 64 in
@@ -213,14 +228,13 @@ let run st ~site ~comp_dir ~render_svg (pages : page list) extracted css_urls =
   in
   (* Each reference resolves once, here, on one domain: the parallel rewrite only reads the memo. *)
   let memo = Hashtbl.create 256 in
-  let resolve ?social (p : page) ~origin ~dir raw =
+  let resolve ?social (p : page) ~origin ~dir raw target =
     let k = key comp_dir ?social p ~origin ~dir raw in
     match Hashtbl.find_opt memo k with
     | Some r -> r
     | None ->
-        let also = p.config_dirs raw and file = origin_file comp_dir p origin in
         let r =
-          Result.bind (locate ~also ~file ~dir raw) (fun (abs, frag) ->
+          Result.bind (Result.map_error report target) (fun (abs, frag) ->
               Result.map (fun a -> (a, frag)) (effective ?social abs))
         in
         Hashtbl.replace memo k r;
@@ -237,26 +251,27 @@ let run st ~site ~comp_dir ~render_svg (pages : page list) extracted css_urls =
         | _ -> s.pages <- p.path :: s.pages
       in
       List.iter
-        (function
+        (fun (reference, target) ->
+          match reference with
           | Icon_link (origin, dir, raw) ->
               if not (Hashtbl.mem page_icon p.path) then
                 Result.iter
                   (fun (abs, _) -> Hashtbl.replace page_icon p.path abs)
-                  (resolve p ~origin ~dir raw)
+                  (resolve p ~origin ~dir raw target)
           | Img (origin, dir, raw, attrs) ->
               Result.iter
                 (fun (abs, _) ->
                   use abs;
                   imgs :=
                     { page = p; file = origin_file comp_dir p origin; src = abs; attrs } :: !imgs)
-                (resolve p ~origin ~dir raw)
+                (resolve p ~origin ~dir raw target)
           | Other (origin, dir, kind, raw) ->
               let social = if kind = Refs.Social then Some p else None in
               Result.iter
                 (fun (abs, _) ->
                   use abs;
                   others := (abs, kind) :: !others)
-                (resolve ?social p ~origin ~dir raw))
+                (resolve ?social p ~origin ~dir raw target))
         refs)
     (List.map2 (fun p (_, _, refs, _) -> (p, refs)) pages extracted);
   let css =
@@ -266,14 +281,16 @@ let run st ~site ~comp_dir ~render_svg (pages : page list) extracted css_urls =
           if not (Refs.local u.url) then None
           else
             match
-              locate ~also:[] ~file:u.file ~line:u.line ~column:u.column
+              locate boundary ~also:[] ~file:u.file ~line:u.line ~column:u.column
                 ~dir:(Filename.dirname u.file) u.url
             with
             | Ok (abs, frag) ->
                 ignore (S.source st abs);
                 others := (abs, css_kind abs) :: !others;
                 Some (abs, frag)
-            | Error () -> None
+            | Error d ->
+                report d;
+                None
         in
         (u, target))
       css_urls

@@ -5,7 +5,10 @@
 open Lfm_base
 module Html = Lfm_html.Html
 
-type dep = Asset of string | Shipped of string | Made of string
+type dep =
+  | Asset of string * Digest.t
+  | Shipped of string * Lfm_check.Page.shipped option
+  | Made of string * Lfm_native.Provenance.t
 
 type t = {
   bytes : string;
@@ -14,7 +17,7 @@ type t = {
   findings : Diagnostic.t list;
   summary : Lfm_check.Site.summary;
   style_error : Diagnostic.t list;
-  deps : (dep * Digest.t) list;
+  deps : dep list;
   hinted : int;
   sized : int;
   critical : bool;
@@ -27,19 +30,20 @@ type page = {
   url : string option;
   tree : Html.node list;
   bytes : string;
-  inputs : string;
+  inputs : string * Lfm_check.Page.concept option;
 }
 
 let memo = Stage.create ()
 let digest v = Digest.string (Marshal.to_string v [])
 
-let fingerprint ~asset ~shipped ~made = function
-  | Asset url -> digest (asset url : string option)
-  | Made url -> digest (made url : Lfm_native.Provenance.t)
-  | Shipped url -> digest (shipped url : Lfm_check.Page.shipped option)
-
+(* Keep small answers as values. Only an unbounded body needs a digest. *)
 let valid ~asset ~shipped ~made v =
-  List.for_all (fun (d, fp) -> Digest.equal (fingerprint ~asset ~shipped ~made d) fp) v.deps
+  List.for_all
+    (function
+      | Asset (url, fp) -> Digest.equal fp (digest (asset url : string option))
+      | Shipped (url, was) -> shipped url = was
+      | Made (url, was) -> made url = was)
+    v.deps
 
 let located file (d : Diagnostic.t) =
   match d.location with Some l -> l.file = file | None -> false
@@ -118,17 +122,19 @@ let run ~par ~interact ~base ~files ~paths ~sizes ~asset ~shipped ~made ~page ~s
     let deps = List.map (fun (r : Oracle.read) -> (r.page.file, ref [])) reads in
     let recorder file =
       let deps = List.assoc file deps in
-      let record dep url v =
-        if
-          match dep with
-          | Made _ | Shipped _ -> true
-          | Asset _ -> not (String.starts_with ~prefix:assets_url url)
-        then deps := (dep, digest v) :: !deps;
-        v
-      in
-      ( (fun url -> record (Asset url) url (asset url)),
-        (fun url -> record (Shipped url) url (shipped url)),
-        fun url -> record (Made url) url (made url) )
+      let record dep = deps := dep :: !deps in
+      ( (fun url ->
+          let body = asset url in
+          if not (String.starts_with ~prefix:assets_url url) then record (Asset (url, digest body));
+          body),
+        (fun url ->
+          let v = shipped url in
+          record (Shipped (url, v));
+          v),
+        fun url ->
+          let v = made url in
+          record (Made (url, v));
+          v )
     in
     (* Image dimensions ({!Sizes}): decided from the page as styled, written, and the page styled
        again, so the load the metrics simulate is the one that ships. The layout is the same; a

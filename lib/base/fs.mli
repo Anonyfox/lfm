@@ -18,6 +18,7 @@ val stamp_text : stamp -> string
 (** An exact text of the stamp (hex floats), for comparing and saving. *)
 
 val stamp_of_text : string -> stamp option
+(** The saved stamp, or [None] for malformed text. *)
 
 val settled : now:float -> stamp -> bool
 (** The file last changed more than two seconds before [now]. One changed since may change again
@@ -80,12 +81,25 @@ val relative : base:string -> string -> string
 (** [p] relative to the folder [base] when it lies inside it, otherwise [p] unchanged. *)
 
 val read_exn : string -> string
+(** Read the whole file, raising [Sys_error] when it cannot be read. *)
+
 val identity : string -> (int * int) option
+(** The device and inode of the target, or [None] if the lookup failed. *)
+
 val stat : string -> Unix.stats
+(** The target’s metadata, recording the lookup even when it raises [Unix.Unix_error]. *)
+
 val exists : string -> bool
+(** Whether the path resolves to an entry, following links. *)
+
 val directory : string -> bool
+(** Whether the path resolves to a folder. A failed lookup gives [false]. *)
+
 val realpath : string -> string
+(** The absolute path with links resolved. Raises [Unix.Unix_error] on failure. *)
+
 val temporary : string -> bool
+(** Whether this name is an editor’s temporary or backup file. *)
 
 (** The inputs observed by a stage, including unsuccessful lookups. A directory listing depends on
     names and kinds. A consumer of an entry's contents also reads the entry itself. *)
@@ -98,5 +112,10 @@ type observation =
   | Real of string option
 
 val listing : entry list option -> (string * kind) list option
+(** The sorted names and kinds a listing depends on. [None] for an unreadable folder. *)
+
 val observing : unit -> (string -> observation -> unit) option
+(** This domain’s recorder, or [None] when reads are unobserved. *)
+
 val observing_with : (string -> observation -> unit) option -> (unit -> 'a) -> 'a
+(** Run with this recorder ([None] suspends recording), then restore the previous one. *)

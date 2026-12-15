@@ -11,7 +11,10 @@ type placed =
   | Copied of S.source
   | Broken
 
+type generation = unit ref
+
 type t = {
+  generation : generation;
   imgs : (string * string * A.t, placed) Hashtbl.t;
   others : (string * Refs.kind, placed) Hashtbl.t;
   icons : (string, Variant.t Icons.set option) Hashtbl.t;
@@ -20,6 +23,7 @@ type t = {
   seconds : float;
 }
 
+let generation t = t.generation
 let max_width = 2400
 let steps = [ 480; 640; 768; 960; 1200; 1440; 1920; 2400 ]
 
@@ -47,7 +51,7 @@ let fluid_widths ~source =
 
 let encoded t = t.encoded
 let seconds t = t.seconds
-let img t (p : S.page) src attrs = Hashtbl.find_opt t.imgs (p.path, src, attrs)
+let img t (p : S.page) src attrs = Hashtbl.find_opt t.imgs (p.path, src, R.dimensions attrs)
 let other t src kind = Hashtbl.find_opt t.others (src, kind)
 let icons t src = Option.join (Hashtbl.find_opt t.icons src)
 
@@ -244,4 +248,4 @@ let run st (res : R.t) (pages : S.page list) =
              ~fix:"Report this to lfm with the images that caused it.");
         (0, 0.)
   in
-  { imgs; others; icons; variants; encoded; seconds }
+  { generation = ref (); imgs; others; icons; variants; encoded; seconds }

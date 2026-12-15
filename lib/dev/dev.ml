@@ -11,14 +11,22 @@ module State = Lfm_agent.State
 (* ── What a change did to the pages ── *)
 
 (* Every page the output serves: its URL path and its HTML. *)
-let pages_of output =
+let page_at rel read =
+  if Filename.basename rel <> "index.html" then None
+  else
+    let dir = Filename.dirname rel in
+    let path = if dir = "." then "/" else "/" ^ dir ^ "/" in
+    Option.map (fun html -> (path, html)) (read ())
+
+let published outputs =
   List.filter_map
-    (fun rel ->
-      if Filename.basename rel = "index.html" then
-        let dir = Filename.dirname rel in
-        let path = if dir = "." then "/" else "/" ^ dir ^ "/" in
-        Option.map (fun html -> (path, html)) (Fs.read (Filename.concat output rel))
-      else None)
+    (fun (o : Lfm_compile.Output.t) -> page_at o.path (fun () -> Lfm_compile.Output.read o.body))
+    outputs
+
+(* A failed first compile may have a last good version from a previous process. *)
+let existing output =
+  List.filter_map
+    (fun rel -> page_at rel (fun () -> Fs.read (Filename.concat output rel)))
     (Fs.files_under output)
 
 (* A page without its stylesheets: what must stay equal for a change to be a stylesheet swap. *)
@@ -338,7 +346,7 @@ let answer t (r : Http.request) =
         | None -> Http.text 404 "No such frame: open the page's frames first.")
     | _ -> (
         let html = Http.respond ~headers:[ ("Content-Type", "text/html; charset=utf-8") ] in
-        let pages = List.map fst (pages_of t.output) in
+        let pages = List.map fst t.served in
         (* Painting takes a while on a long page: off the event loop, as compiles are. *)
         match
           Eio_unix.run_in_systhread (fun () -> Frames_view.view ~output:t.output ~pages page)
@@ -426,10 +434,10 @@ let what_changed root paths =
   | [ one ] -> shown one
   | first :: rest -> Printf.sprintf "%s and %d more" (shown first) (List.length rest)
 
-let line t ~root ~paths (c : change) (v : Verdict.t) how =
+let line t ~root ~paths (c : change) (v : Verdict.t) =
   let result =
     match (c.reload, c.css) with
-    | [], [] -> if how = `Stored then "unchanged" else "no page changed"
+    | [], [] -> "no page changed"
     | r, css ->
         String.concat " · "
           (List.filter (( <> ) "")
@@ -478,7 +486,6 @@ let skipped project =
     out;
     out ^ ".next";
     out ^ ".old";
-    Filename.concat root ".lfm";
     Filename.concat root ".git";
     Filename.concat root "node_modules";
     Filename.concat root "distribution";
@@ -592,88 +599,108 @@ let run ?(par = Lfm_par.sequential) ?(port = 8080) ?(open_ = false) ~log project
           Fun.protect ~finally:cleanup @@ fun () ->
           let day () = int_of_float (Unix.gettimeofday () /. 86400.) in
           let last = ref (day ()) in
-          match Lfm_agent.Service.judge ~par ~fresh:true ~previous:t.project root with
-          | Error why -> Failed ("cannot compile the site: " ^ why)
-          | Ok (current, v, _) -> (
-              Option.iter (fun project -> t.project <- project) current;
-              t.verdict <- Some v;
-              t.compiling <- false;
-              t.served <- pages_of t.output;
-              let pages =
-                match project with D.Standalone _ -> 1 | D.Site { pages; _ } -> List.length pages
+          let skip = skipped project in
+          match Lfm_native.Watch.start ~root:(real root) ~skip with
+          | Error e -> Failed ("cannot watch the site: " ^ e)
+          | Ok w -> (
+              Fun.protect ~finally:(fun () -> Lfm_native.Watch.stop w) @@ fun () ->
+              let compile paths =
+                let snapshot = Snapshot.events ~root ~skip paths in
+                let after = ref None in
+                let on_publish outputs = after := Some (published outputs) in
+                Result.map
+                  (fun (project, v) -> (project, v, !after))
+                  (Lfm_agent.Service.live ~par ~snapshot ~on_publish root)
               in
-              print
-                (Printf.sprintf "lfm dev  %s  ·  %d page%s  ·  compiled in %.0f ms%s" url pages
-                   (if pages = 1 then "" else "s")
-                   v.ms
-                   (match Verdict.errors v with
-                   | 0 -> ""
-                   | n -> Printf.sprintf "  ·  %d error%s" n (if n = 1 then "" else "s")));
-              pin url v;
-              (if open_ then
-                 let opener = if Sys.file_exists "/usr/bin/open" then "open" else "xdg-open" in
-                 try
-                   ignore
-                     (Unix.create_process opener [| opener; url |] Unix.stdin Unix.stdout
-                        Unix.stderr)
-                 with Unix.Unix_error _ -> ());
-              Eio.Fiber.fork_daemon ~sw (fun () ->
-                  Eio.Net.run_server listening ~on_error:ignore (fun flow _ ->
-                      try connection t flow with _ -> ()));
-              (* A comment line every few seconds: a browser gone (a reload, a closed tab) is noticed and
-             dropped, so the count of browsers is the count of pages open. *)
-              Eio.Fiber.fork_daemon ~sw (fun () ->
-                  let rec ping () =
-                    Eio.Time.sleep (Eio.Stdenv.clock env) 5.;
-                    List.iter
-                      (fun s -> if Eio.Stream.length s < 16 then Eio.Stream.add s ": ping\n\n")
-                      t.listeners;
-                    ping ()
+              match compile [] with
+              | Error why -> Failed ("cannot compile the site: " ^ why)
+              | Ok (current, v, after) ->
+                  Option.iter (fun project -> t.project <- project) current;
+                  t.verdict <- Some v;
+                  t.compiling <- false;
+                  t.served <- (match after with None -> existing t.output | Some pages -> pages);
+                  let pages =
+                    match project with
+                    | D.Standalone _ -> 1
+                    | D.Site { pages; _ } -> List.length pages
                   in
-                  ping ());
-              match Lfm_native.Watch.start ~root:(real root) ~skip:(skipped project) with
-              | Error e -> Failed ("cannot watch the site: " ^ e)
-              | Ok w ->
+                  print
+                    (Printf.sprintf "lfm dev  %s  ·  %d page%s  ·  compiled in %.0f ms%s" url pages
+                       (if pages = 1 then "" else "s")
+                       v.ms
+                       (match Verdict.errors v with
+                       | 0 -> ""
+                       | n -> Printf.sprintf "  ·  %d error%s" n (if n = 1 then "" else "s")));
+                  pin url v;
+                  (if open_ then
+                     let opener = if Sys.file_exists "/usr/bin/open" then "open" else "xdg-open" in
+                     try
+                       ignore
+                         (Unix.create_process opener [| opener; url |] Unix.stdin Unix.stdout
+                            Unix.stderr)
+                     with Unix.Unix_error _ -> ());
+                  Eio.Fiber.fork_daemon ~sw (fun () ->
+                      Eio.Net.run_server listening ~on_error:ignore (fun flow _ ->
+                          try connection t flow with _ -> ()));
+                  (* A comment line every few seconds: a browser gone (a reload, a closed tab) is noticed and
+             dropped, so the count of browsers is the count of pages open. *)
+                  Eio.Fiber.fork_daemon ~sw (fun () ->
+                      let rec ping () =
+                        Eio.Time.sleep (Eio.Stdenv.clock env) 5.;
+                        List.iter
+                          (fun s -> if Eio.Stream.length s < 16 then Eio.Stream.add s ": ping\n\n")
+                          t.listeners;
+                        ping ()
+                      in
+                      ping ());
+                  (* Writes into the cache invalidate readers on the next save. They must
+                     never schedule a compile of their own. *)
+                  let state = Filename.concat (real root) ".lfm" in
+                  let images = Filename.concat state "img" in
+                  let pending = ref [] in
                   let rec loop () =
                     match
-                      Eio_unix.run_in_systhread (fun () -> Lfm_native.Watch.next ~timeout:1.0 w)
+                      Eio_unix.run_in_systhread (fun () ->
+                          (* Including timer slack and dispatch this coalesces saves for
+                             about 16–20 ms on macOS. *)
+                          Lfm_native.Watch.next ~quiet:0.012 ~timeout:1.0 w)
                     with
-                    | Ok paths
-                      when List.for_all (fun p -> Fs.temporary (Filename.basename p)) paths
-                           && !last = day () ->
-                        loop ()
                     | Error e -> Failed ("the watch ended: " ^ e)
                     | Ok paths ->
-                        last := day ();
-                        t.compiling <- true;
-                        (* The site as it is now (a page added or removed since start included),
+                        let generated, paths = List.partition (Fs.is_under ~dir:state) paths in
+                        pending :=
+                          List.rev_append (List.filter (Fs.is_under ~dir:images) generated) !pending;
+                        if
+                          List.for_all (fun p -> Fs.temporary (Filename.basename p)) paths
+                          && !last = day ()
+                        then loop ()
+                        else
+                          let changes = List.rev_append paths !pending in
+                          pending := [];
+                          last := day ();
+                          t.compiling <- true;
+                          (* The site as it is now (a page added or removed since start included),
                            compiled off the event loop: pages, /_dev/ and the event stream keep
                            answering, and /_dev/ can show the compile running. *)
-                        let result =
-                          Eio_unix.run_in_systhread (fun () ->
-                              Lfm_agent.Service.judge ~par ~fresh:true ~previous:t.project root)
-                        in
-                        t.compiling <- false;
-                        (match result with
-                        | Error why -> print ("not compiled: " ^ why)
-                        | Ok (current, v, how) ->
-                            Option.iter (fun project -> t.project <- project) current;
-                            (* The same sources as the verdict shown last (a folder touched, a file saved
-                               unchanged): nothing to tell anyone. A stored verdict of other sources (an
-                               edit undone, a known error again) is news. *)
-                            let same =
-                              match t.verdict with Some p -> p.digest = v.digest | None -> false
-                            in
-                            t.verdict <- Some v;
-                            let after = pages_of t.output in
-                            let c = diff t.served after in
-                            t.served <- after;
-                            if not (same && c.reload = [] && c.css = []) then (
+                          let result = Eio_unix.run_in_systhread (fun () -> compile changes) in
+                          t.compiling <- false;
+                          (match result with
+                          | Error why -> print ("not compiled: " ^ why)
+                          | Ok (current, v, after) ->
+                              Option.iter (fun project -> t.project <- project) current;
+                              t.verdict <- Some v;
+                              let c =
+                                match after with
+                                | None -> { reload = []; css = [] }
+                                | Some pages ->
+                                    let c = diff t.served pages in
+                                    t.served <- pages;
+                                    c
+                              in
                               broadcast t c;
                               Lfm_tty.Log.line log ~pin:(problems url v)
-                                (line t ~root:(real root) ~paths:(files paths) c v how))
-                            else pin url v);
-                        loop ()
+                                (line t ~root:(real root) ~paths:(files paths) c v));
+                          loop ()
                   in
                   loop ())))
 

@@ -71,6 +71,7 @@ type result = {
 }
 
 val ambient : Lfm_research.Day.t -> Digest.t
+(** The non-file inputs shared by discovery and the compile for this day. *)
 
 val compile : ?par:Lfm_par.t -> ?today:Lfm_research.Day.t -> Lfm_site.Discover.project -> result
 (** [par] spreads per-page work over cores; the result is the same with or without it. *)

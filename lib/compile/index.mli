@@ -12,8 +12,9 @@ type t
 val load : string -> t
 (** The index in this file; empty when there is none. *)
 
-val find : t -> string -> entry option
-(** What is known about a source, when the file has not changed since. *)
+val find : ?stamp:Lfm_base.Fs.stamp option -> t -> string -> entry option
+(** The source’s index entry, [None] if absent or changed. [stamp] supplies a lookup already made.
+*)
 
 val save : ?now:float -> t -> (string * entry) list -> unit
 (** Keep exactly these entries, except files changed within two seconds of [now] (their next change

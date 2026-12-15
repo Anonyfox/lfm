@@ -2,12 +2,26 @@ type ('input, 'value) t
 (** A typed stage over the generational memo. Outside a compile the function always runs. *)
 
 val create : unit -> ('a, 'b) t
+(** A stage with no remembered results. Each project keeps its own generation. *)
+
 val ambient : date:string -> options:string list -> Digest.t
+(** The identity of a run’s non-file inputs, including the executable, date, environment and
+    options. *)
+
 val active : unit -> bool
+(** Whether the calling domain is inside a run. *)
+
 val sources : string -> unit
+(** Record the files and listings of a source folder read by a native engine. *)
+
 val run : scope:string -> ambient:Digest.t -> (unit -> 'a) -> 'a
+(** Run a compile for [scope]. Only results used in this run survive to the next. *)
+
 val snapshot : Snapshot.t -> unit
+(** Use these observations to validate earlier reads for the rest of the current run. *)
+
 val forget : string -> unit
+(** Discard every stage result for this project. *)
 
 val worker : unit -> (unit -> 'a) -> 'a
 (** Inherit the calling stage and its recorder in a parallel job. *)
@@ -25,6 +39,7 @@ val get :
 
 val find :
   ?equal:('a -> 'a -> bool) -> ?valid_value:('b -> bool) -> ('a, 'b) t -> string -> 'a -> 'b option
+(** The previous result if its inputs, reads and [valid_value] still agree, [None] otherwise. *)
 
 val compute : ?keep:('b -> bool) -> ('a, 'b) t -> string -> 'a -> (unit -> 'b) -> 'b
 (** Split lookup and recording for stages batching their misses into one native call. *)
