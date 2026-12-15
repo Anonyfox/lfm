@@ -125,8 +125,12 @@ const PAINT_SCALE: f64 = 0.25;
 #[derive(Serialize)]
 struct MetricsOut { fcp: f64, lcp: f64, si: f64, tbt: f64, tti: f64, cls: f64 }
 
+/// Where a page's own answer (its [DocOut] as JSON) lies.
 #[derive(Serialize)]
-struct Response { docs: Vec<DocOut>, variants: usize, props: Vec<String> }
+struct DocRef { doc_blob: Blob }
+
+#[derive(Serialize)]
+struct Response { docs: Vec<DocRef>, variants: usize, props: Vec<String> }
 
 /// The compiler's files for one page, served to Blitz from memory: nothing is fetched.
 pub(crate) struct MemNet {
@@ -1696,8 +1700,12 @@ pub fn compute(frame: &Frame) -> Result<Vec<u8>, String> {
         d.critical_blob = w.place(d.critical_css.len());
         d.paint_blob = w.place(d.paint_rgb.len());
     }
-    let response = Response { docs: out, variants: variants(req.viewports.len()), props: names };
-    w.finish(&response, response.docs.iter().flat_map(|d| [d.data.as_slice(), d.critical_css.as_slice(), d.paint_rgb.as_slice()]))
+    // Each page's own answer is JSON of its own, in a blob: the compiler reads the pages' answers on
+    // all its domains, rather than one header holding them all on one.
+    let headers = out.iter().map(|d| serde_json::to_vec(d).map_err(|e| e.to_string())).collect::<Result<Vec<_>, String>>()?;
+    let docs: Vec<DocRef> = headers.iter().map(|h| DocRef { doc_blob: w.place(h.len()) }).collect();
+    let response = Response { docs, variants: variants(req.viewports.len()), props: names };
+    w.finish(&response, out.iter().flat_map(|d| [d.data.as_slice(), d.critical_css.as_slice(), d.paint_rgb.as_slice()]).chain(headers.iter().map(Vec::as_slice)))
 }
 
 

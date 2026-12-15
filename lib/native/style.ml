@@ -439,8 +439,14 @@ let compute ?(par = Lfm_par.sequential) ?(files = []) ?(paths = []) ?(sizes = []
         in
         if (not expand) && Array.length asked <> List.length props then
           malformed "another number of properties than asked";
+        (* Each page's answer is JSON of its own: read on every domain. *)
         paired "docs" docs (list "docs" v)
-        |> List.map (fun ((k, (d : input)), x) ->
+        |> Lfm_par.map par (fun ((k, (d : input)), r) ->
+            let x =
+              match Lfm_base.Json.of_string (blob r "doc_blob") with
+              | Ok x -> x
+              | Error e -> malformed ("a page's answer is no JSON: " ^ e)
+            in
             ( (k, d.base, asked),
               match opt_str "error" x with
               | Some e -> Error e
