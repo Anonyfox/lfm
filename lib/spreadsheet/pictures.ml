@@ -363,6 +363,7 @@ let%test
     "every image is 3000 × 2250 and under the byte limit; the same plans paint once per process \
      and give the same bytes [budget 1500ms: seven 3000 × 2250 images laid out and painted twice]" =
   let ps = plans () in
+  Lfm_deliver.Painted.forget ();
   let before = Lfm_deliver.Painted.painted () in
   let first = paint ps in
   let again = paint ps in

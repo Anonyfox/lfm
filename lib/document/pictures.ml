@@ -230,6 +230,7 @@ let%test
             plan ~lang:"en" ~name:"Allotment Society Kit" ~theme:(theme ()) ~fonts:(fonts ())
               ~editions:(editions ()) shots
           in
+          Lfm_deliver.Painted.forget ();
           let before = Lfm_deliver.Painted.painted () in
           let a = paint ps and b = paint ps in
           let once = Lfm_deliver.Painted.painted () - before in

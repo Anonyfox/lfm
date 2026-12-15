@@ -183,6 +183,28 @@ fn nesting_stops_at_the_browser_limit() {
 }
 
 #[test]
+fn moving_an_ancestor_changes_the_next_insertion_depth() {
+    let sink = Sink::new();
+    let branch = node(Data::Document);
+    sink.append(&sink.document, NodeOrText::AppendNode(branch.clone()));
+    let mut parent = branch.clone();
+    for _ in 1..MAX_DEPTH {
+        let next = node(Data::Document);
+        sink.append(&parent, NodeOrText::AppendNode(next.clone()));
+        parent = next;
+    }
+    // At the limit a new child would become a sibling. Detaching the branch
+    // makes room for one more level, even though the last node hasn't changed.
+    sink.remove_from_parent(&branch);
+    let child = node(Data::Document);
+    sink.append(&parent, NodeOrText::AppendNode(child.clone()));
+    assert!(Rc::ptr_eq(&child.parent().unwrap(), &parent));
+    let sibling = node(Data::Document);
+    sink.append(&child, NodeOrText::AppendNode(sibling.clone()));
+    assert!(Rc::ptr_eq(&sibling.parent().unwrap(), &parent));
+}
+
+#[test]
 fn the_encoding_is_found_as_browsers_find_it() {
     let enc = |b: &[u8], hint: Option<&str>| decode(b, hint).0.name();
     // A byte-order mark wins over everything.

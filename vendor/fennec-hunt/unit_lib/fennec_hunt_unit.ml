@@ -150,7 +150,7 @@ let verbose = lazy (Array.exists (fun a -> a = "--verbose") Sys.argv)
 (* lfm: a per-library runner runs from _build/default/<library folder>, and its registry also holds
    every dependency's tests. Running only the library's own keeps each test run once and lets a test
    find fixtures beside its source. *)
-let own_roots () =
+let layout () =
   (* _build/default/<dir>, or _build/.sandbox/<hash>/default/<dir> when dune sandboxes the run; any
      build folder named _build... (dune's --build-dir, as CI's _build-release). *)
   let cwd = Sys.getcwd () in
@@ -159,11 +159,38 @@ let own_roots () =
     let m = String.length k in
     if from + m > n then None else if String.sub cwd from m = k then Some (from + m) else find k (from + 1)
   in
-  match Option.bind (find "/_build" 0) (find "/default/") with
-  | Some i -> [ String.sub cwd i (n - i) ^ "/" ]
-  | None -> []
+  match find "/_build" 0 with
+  | None -> None
+  | Some k ->
+    match String.index_from_opt cwd k '/', find "/default/" k with
+    | Some stop, Some i -> Some (String.sub cwd 0 stop, String.sub cwd i (n - i) ^ "/")
+    | _ -> None
+
+let own_roots () = match layout () with Some (_, dir) -> [dir] | None -> []
+
+(* lfm: runnable wait misses contention while actually running (in particular, a test moved to
+   an efficiency core). Keep the first samples parallel but take the existing second sample
+   alone. The runners in all dune sandboxes share one file in the build directory.
+   Byte zero admits new tests. A retry closes it before waiting for the current tests to finish,
+   so a stream of new readers cannot starve the writer. Waiting happens outside the timer. *)
+let with_timing_lock f =
+  match layout () with
+  | None -> f (fun _ test -> test ())
+  | Some (build, _) ->
+    let file = Filename.concat build ".fennec-timing" in
+    let fd = Unix.openfile file [Unix.O_CREAT; Unix.O_RDWR; Unix.O_CLOEXEC] 0o600 in
+    Fun.protect ~finally:(fun () -> Unix.close fd) @@ fun () ->
+    let lock = Unix.lockf fd in
+    let sample mode test =
+      (match mode with
+       | `First -> lock Unix.F_RLOCK 0; lock Unix.F_ULOCK 1
+       | `Retry -> lock Unix.F_LOCK 1; lock Unix.F_LOCK 0);
+      Fun.protect ~finally:(fun () -> lock Unix.F_ULOCK 0) test
+    in
+    f sample
 
 let run ?(roots = []) () =
+  with_timing_lock @@ fun sample ->
   let tests = List.rev !registered |> List.filter (fun (e : entry) -> in_roots roots e.file) in
   let passed = ref 0 and failed = ref 0 and skipped = ref 0 in
   let timings = ref [] in
@@ -173,6 +200,24 @@ let run ?(roots = []) () =
       (color "2" (Printf.sprintf "(%.1fms)" ms)) (loc_str e);
     String.split_on_char '\n' detail |> List.iter (fun line -> Printf.printf "     %s\n%!" line)
   in
+  let record e (outcome, ms) =
+    timings := (ms, e) :: !timings;
+    match outcome with
+    | Error m -> fail e ms m
+    | Ok () ->
+      let budget = budget_of e.name in
+      if ms > budget then
+        fail e ms (Printf.sprintf "over its time budget: %.1f ms > %.0f ms. Make it fast, or give it its own budget with a reason: \"... [budget <n>ms: <why>]\"." ms budget)
+      else begin
+        incr passed;
+        if Lazy.force verbose then
+          Printf.printf "  %s  %s %s%s\n%!" (color "32" (glyph "✓" "ok")) e.name
+            (color "2" (Printf.sprintf "(%.1fms)" ms)) (loc_str e)
+      end
+  in
+  (* Do the rest of the library first. Two back-to-back samples can both land in
+     the same burst of disk activity, even with no other test running. *)
+  let retries = Queue.create () in
   List.iter (fun (e : entry) ->
     if not (selected e.name) then incr skipped
     else begin
@@ -190,30 +235,16 @@ let run ?(roots = []) () =
            sleeps still count. *)
         (outcome, Float.min wall (Float.max (wall -. waited) used))
       in
-      let outcome, ms = timed () in
-      let outcome, ms =
-        match outcome with
-        | Ok () when ms > budget_of e.name ->
-          (match timed () with
-           | Ok (), again -> (Ok (), Float.min ms again)
-           | failed -> failed)
-        | _ -> (outcome, ms)
-      in
-      timings := (ms, e) :: !timings;
-      match outcome with
-      | Error m -> fail e ms m
-      | Ok () ->
-        let budget = budget_of e.name in
-        if ms > budget then
-          fail e ms (Printf.sprintf "over its time budget: %.1f ms > %.0f ms. Make it fast, or give it its own budget with a reason: \"... [budget <n>ms: <why>]\"." ms budget)
-        else begin
-          incr passed;
-          if Lazy.force verbose then
-            Printf.printf "  %s  %s %s%s\n%!" (color "32" (glyph "✓" "ok")) e.name
-              (color "2" (Printf.sprintf "(%.1fms)" ms)) (loc_str e)
-        end
+      match sample `First timed with
+      | Ok (), ms when ms > budget_of e.name ->
+        Queue.add (fun () ->
+          match sample `Retry timed with
+          | Ok (), again -> record e (Ok (), Float.min ms again)
+          | failed -> record e failed) retries
+      | result -> record e result
     end)
     tests;
+  Queue.iter (fun retry -> retry ()) retries;
   let total = List.fold_left (fun a (ms, _) -> a +. ms) 0. !timings in
   let slowest = List.sort (fun (a, _) (b, _) -> compare b a) !timings |> List.filteri (fun i _ -> i < 3) in
   let slow_note = match slowest with

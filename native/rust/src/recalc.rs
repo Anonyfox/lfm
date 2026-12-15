@@ -95,6 +95,10 @@ fn value(v: LiteralValue) -> Value {
 
 fn options(now: i64) -> Result<XlsxRecalculateOptions, String> {
     let mut o = XlsxRecalculateOptions::default();
+    // par_map already distributes the files over the engine pool. Formualizer
+    // would otherwise start a second pool of one thread per core for *each*
+    // file, even for a handful of formulas and even with LFM_DOMAINS=1.
+    o.eval_config.enable_parallel = false;
     let at = chrono::DateTime::from_timestamp(now, 0).ok_or_else(|| format!("now {now} is out of range"))?;
     o.eval_config.deterministic_mode = DeterministicMode::Enabled { timestamp_utc: at, timezone: TimeZoneSpec::Utc };
     // Excel reads every formula of a file without dynamic-array metadata as a legacy formula; lfm

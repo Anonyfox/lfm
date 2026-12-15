@@ -23,12 +23,13 @@ let unzip archive =
   with_temp_dir "unzip" (fun d ->
       let z = Filename.concat d "a.zip" and out = Filename.concat d "x" in
       Out_channel.with_open_bin z (fun oc -> output_string oc archive);
-      if
-        Sys.command
-          (Printf.sprintf "unzip -qq %s -d %s >/dev/null 2>&1" (Filename.quote z)
-             (Filename.quote out))
-        <> 0
-      then None
+      let extracted =
+        try
+          let args = [| "unzip"; "-qq"; z; "-d"; out |] in
+          Unix.close_process_in (Unix.open_process_args_in "unzip" args) = Unix.WEXITED 0
+        with Unix.Unix_error _ -> false
+      in
+      if not extracted then None
       else
         let rec walk rel =
           let p = if rel = "" then out else Filename.concat out rel in

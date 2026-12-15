@@ -221,6 +221,9 @@ fn detach(n: &Handle) {
 
 struct Sink {
     document: Handle,
+    // On a descent the next parent is the node just appended. Carry its depth
+    // across that edge, discarding it whenever the tree builder moves nodes.
+    last: Cell<(Weak<Node>, usize)>,
     line: Cell<u32>,
     errors: RefCell<Vec<(u32, Cow<'static, str>)>>,
     error_count: Cell<usize>,
@@ -229,23 +232,27 @@ struct Sink {
 
 impl Sink {
     fn new() -> Self {
-        Sink { document: node(Data::Document), line: Cell::new(1), errors: RefCell::new(Vec::new()), error_count: Cell::new(0), quirks: Cell::new(QuirksMode::NoQuirks) }
+        Sink { document: node(Data::Document), last: Cell::default(), line: Cell::new(1), errors: RefCell::new(Vec::new()), error_count: Cell::new(0), quirks: Cell::new(QuirksMode::NoQuirks) }
     }
 
     /// Where a child of `parent` goes: `parent` itself, or, when that is already `MAX_DEPTH` deep,
     /// its ancestor one level above the limit, so the child lands at the limit.
-    fn capped(&self, parent: &Handle) -> Handle {
+    /// Also return the depth the child will have.
+    fn capped(&self, parent: &Handle) -> (Handle, usize) {
         // The parent's depth below its root (the document, or a node not attached yet).
-        let mut depth = 0;
-        let mut n = parent.clone();
-        while let Some(up) = n.up() { depth += 1; n = up; }
-        if depth < MAX_DEPTH { return parent.clone(); }
+        let (last, mut depth) = self.last.take();
+        if last.as_ptr() != Rc::as_ptr(parent) {
+            depth = 0;
+            let mut n = parent.clone();
+            while let Some(up) = n.up() { depth += 1; n = up; }
+        }
+        if depth < MAX_DEPTH { return (parent.clone(), depth + 1); }
         // The ancestor at depth MAX_DEPTH - 1: the child then lands at MAX_DEPTH.
         let mut n = parent.clone();
         for _ in 0..depth - (MAX_DEPTH - 1) {
             match n.up() { Some(up) => n = up, None => break }
         }
-        n
+        (n, MAX_DEPTH)
     }
 
     fn append_text(parent: &Handle, text: StrTendril) {
@@ -309,9 +316,12 @@ impl TreeSink for Sink {
     }
 
     fn append(&self, parent: &Handle, child: NodeOrText<Handle>) {
-        let parent = self.capped(parent);
+        let (parent, depth) = self.capped(parent);
         match child {
-            NodeOrText::AppendNode(n) => Self::append_node(&parent, n),
+            NodeOrText::AppendNode(n) => {
+                self.last.set((Rc::downgrade(&n), depth));
+                Self::append_node(&parent, n);
+            }
             NodeOrText::AppendText(t) => Self::append_text(&parent, t),
         }
     }
@@ -336,6 +346,7 @@ impl TreeSink for Sink {
     fn set_quirks_mode(&self, mode: QuirksMode) { self.quirks.set(mode) }
 
     fn append_before_sibling(&self, sibling: &Handle, new_node: NodeOrText<Handle>) {
+        self.last.take();
         let Some(parent) = sibling.parent() else { return };
         let mut kids = parent.children.borrow_mut();
         let Some(i) = kids.iter().position(|c| Rc::ptr_eq(c, sibling)) else { return };
@@ -371,9 +382,13 @@ impl TreeSink for Sink {
         }
     }
 
-    fn remove_from_parent(&self, target: &Handle) { detach(target) }
+    fn remove_from_parent(&self, target: &Handle) {
+        self.last.take();
+        detach(target);
+    }
 
     fn reparent_children(&self, node: &Handle, new_parent: &Handle) {
+        self.last.take();
         let moved: Vec<Handle> = std::mem::take(&mut *node.children.borrow_mut());
         let mut kids = new_parent.children.borrow_mut();
         for c in moved {
