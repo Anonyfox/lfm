@@ -510,7 +510,10 @@ let product ?par ?(id = "deck") ctx =
 
 (* ── Tests ── *)
 
+let%fixture in_tree f = Lfm_base.Fs.fixture_tree "testdata/briefing" f
+
 let%fixture briefing () =
+  in_tree @@ fun () ->
   let dir = "testdata/briefing" in
   let config = {|{"path": "s7m2x9q4w8e3r6t5y1u0"}|} in
   let config = Result.to_option (Lfm_site.Config.parse ~file:"lfm.json" config) in

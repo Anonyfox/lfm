@@ -231,9 +231,10 @@ let%fixture deck ?(lang = "en") body =
   read ~key:"briefing" ~lang ~file:"en/briefing.md" ("---\ntitle: Briefing\n---\n" ^ body)
 
 let%fixture messages body = List.map (fun (p : M.problem) -> p.message) (snd (deck body))
+let%fixture in_tree f = Lfm_base.Fs.fixture_tree "testdata/briefing" f
 
 let%fixture briefing lang =
-  match Lfm_base.Fs.read ("testdata/briefing/" ^ lang ^ "/briefing.md") with
+  match in_tree (fun () -> Lfm_base.Fs.read ("testdata/briefing/" ^ lang ^ "/briefing.md")) with
   | Some text -> read ~key:"briefing" ~lang ~file:(lang ^ "/briefing.md") text
   | None -> failwith "no briefing"
 

@@ -495,7 +495,7 @@ let%test "a Statement is refused: no description says how the product was made" 
   List.exists (fun (d : Diagnostic.t) -> Text.contains d.message "Statement") found
 
 let%test "every language reads its own listing, else listing.md's, said; a stray language too" =
-  Lfm_testkit.with_temp_dir "listings" @@ fun dir ->
+  Lfm_base.Fs.with_temp_tree "listings" @@ fun dir ->
   Lfm_base.Fs.write_atomic (Filename.concat dir "listing.md") (good ());
   Lfm_base.Fs.write_atomic (Filename.concat dir "listing.fr.md") (good ());
   let main, by_lang, fs =

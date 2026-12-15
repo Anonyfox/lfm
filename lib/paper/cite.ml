@@ -808,6 +808,7 @@ let run ?supply ?(locked = fun f -> f ()) ~fetch ~today ~dir given =
 
 (* ── Tests ── *)
 
+let%fixture in_tree f = Lfm_base.Fs.fixture_tree "testdata" f
 let%fixture fixture name = Option.get (Fs.read (Filename.concat "testdata" name))
 
 let%test "identifiers: DOIs, arXiv ids and their addresses; anything else says what lfm takes" =
@@ -891,6 +892,7 @@ let%fixture stub ?(fail = false) () : fetch =
 let%test
     "cite writes the entry and its record once; a second cite of the work returns its key [budget \
      100ms: temporary files]" =
+  in_tree @@ fun () ->
   let dir =
     Filename.concat (Filename.get_temp_dir_name ()) (Printf.sprintf "lfm-cite-%d" (Unix.getpid ()))
   in
@@ -1016,6 +1018,7 @@ let%test
     else if url = "https://x.org/a.pdf" then Ok (fixture "web_bare.pdf")
     else Error (`Status 404)
   in
+  in_tree @@ fun () ->
   let dir =
     Filename.concat (Filename.get_temp_dir_name ())
       (Printf.sprintf "lfm-cite-web-%d" (Unix.getpid ()))
@@ -1102,6 +1105,7 @@ let%test
 let%test
     "a cite reads and merges the files inside its lock, after fetching: another cite that wrote \
      meanwhile is kept [budget 100ms: temporary files]" =
+  in_tree @@ fun () ->
   let dir =
     Filename.concat (Filename.get_temp_dir_name ())
       (Printf.sprintf "lfm-cite-locked-%d" (Unix.getpid ()))

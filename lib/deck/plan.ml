@@ -115,8 +115,10 @@ let%test "Look lines a deck does not use are reported at their lines; the rest r
     ]
   && p.look.headings = "regular"
 
+let%fixture in_tree f = Lfm_base.Fs.fixture_tree "testdata/briefing" f
+
 let%test "the briefing's concept reads clean" =
-  match Lfm_base.Fs.read "testdata/briefing/concept.md" with
+  match in_tree (fun () -> Lfm_base.Fs.read "testdata/briefing/concept.md") with
   | None -> false
   | Some text ->
       let p, problems = read text in

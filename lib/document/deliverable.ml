@@ -452,8 +452,11 @@ let product ?par ?(id = "document") ctx =
 
 (* ── Tests ── *)
 
+let%fixture in_tree f = Lfm_base.Fs.fixture_tree "testdata" f
+
 let%fixture run ?(config = {|{"path": "s7m2x9q4w8e3r6t5y1u0"}|}) ?edit ?(extra = [])
     ?(seller = Some "Riverside Allotment Society") set =
+  in_tree @@ fun () ->
   let src = "testdata/" ^ set in
   let build dir =
     let config = Result.to_option (Lfm_site.Config.parse ~file:"lfm.json" config) in
@@ -469,7 +472,7 @@ let%fixture run ?(config = {|{"path": "s7m2x9q4w8e3r6t5y1u0"}|}) ?edit ?(extra =
   match (edit, extra) with
   | None, [] -> build src
   | _ ->
-      Lfm_testkit.with_temp_dir "document" @@ fun root ->
+      Fs.with_temp_tree "document" @@ fun root ->
       let dir = Filename.concat root folder in
       let write rel text =
         let p = Filename.concat dir rel in
@@ -562,7 +565,7 @@ let%test
        t.findings
 
 let%test "the plan orders primary and regional matches before extras and reports at their paths" =
-  Lfm_testkit.with_temp_dir "lfm-office-plan" @@ fun dir ->
+  Fs.with_temp_tree "lfm-office-plan" @@ fun dir ->
   let path = Filename.concat dir in
   let row key langs = { Plan.key; langs; job = "job"; line = 1 } in
   let rows = [ row "z" [ "pt" ]; row "a" [ "pt-br" ]; row "other" [ "pt-pt" ]; row "all" [] ] in
@@ -587,7 +590,7 @@ let%test "the plan orders primary and regional matches before extras and reports
   let quiet = load () in
   write "extra" "z";
   write "other" "other";
-  Sys.remove (path "pt-br/all.md");
+  Fs.rm_rf (path "pt-br/all.md");
   quiet = ([ "pt-br" ], [ "z"; "a"; "all" ], false, [])
   && load ()
      = ( [ "pt-br" ],

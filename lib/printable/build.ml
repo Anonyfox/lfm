@@ -434,7 +434,7 @@ let build ?(par = Lfm_par.sequential) ?(max_bytes = max_bytes) i =
 (* ── Tests ── *)
 
 let%fixture run ?(config = "{}") ?(files = []) ?max_bytes src =
-  Lfm_testkit.with_temp_dir "printable" (fun dir ->
+  Fs.with_temp_tree "printable" (fun dir ->
       List.iter
         (fun (f, body) ->
           Fs.mkdir_p (Filename.dirname (Filename.concat dir f));

@@ -123,3 +123,17 @@ val observing_with : (string -> observation -> unit) option -> (unit -> 'a) -> '
 
 val install : string -> string -> unit
 (** Install immutable bytes atomically before they can be hard-linked into output. *)
+
+val with_memory : (string * string) list -> (unit -> 'a) -> 'a
+(** Isolate this thread in a fresh filesystem seeded by the given names and bytes. A miss never
+    falls back to disk. Nested scopes restore their predecessor even on exceptions. *)
+
+val with_temp_tree : string -> (string -> 'a) -> 'a
+(** Run a test with an empty, unique folder in memory. *)
+
+val inherit_backend : unit -> (unit -> 'a) -> 'a
+(** Capture the calling filesystem for a worker. *)
+
+val fixture_tree : string -> (unit -> 'a) -> 'a
+(** [let run = fixture_tree dir] snapshots the files under [dir] once, on first use. Each [run f]
+    starts with those bytes in an independent in-memory tree. *)

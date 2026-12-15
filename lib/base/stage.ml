@@ -127,9 +127,11 @@ let with_cache dir make =
   (value, Names.elements names)
 
 let worker () =
+  let backend = Fs.inherit_backend () in
   let run = Thread_local.get current and observer = Fs.observing () in
   let files = Thread_local.get cache in
   fun f ->
+    backend @@ fun () ->
     with_run run (fun () ->
         Thread_local.with_value cache files (fun () -> Fs.observing_with observer f))
 
@@ -208,7 +210,7 @@ let produced file stamp =
     (Thread_local.get current)
 
 let snapshot s = Option.iter (fun r -> r.snapshot <- Some s) (Thread_local.get current)
-let hash file = try Some (Digest.file file) with Sys_error _ -> None
+let hash file = Fs.observing_with None (fun () -> Option.map Digest.string (Fs.read file))
 
 let valid snapshot (file, event, digest, watched) =
   match (snapshot, watched) with
@@ -292,7 +294,9 @@ let compute ?(keep = fun _ -> true) memo page input make =
                 match bytes with
                 | Some b -> Some (Digest.string b)
                 | None -> (
-                    if try (Unix.stat file).st_kind <> Unix.S_REG with Unix.Unix_error _ -> true
+                    if
+                      try (Fs.observing_with None (fun () -> Fs.stat file)).st_kind <> Unix.S_REG
+                      with Unix.Unix_error _ -> true
                     then None
                     else
                       match hash file with

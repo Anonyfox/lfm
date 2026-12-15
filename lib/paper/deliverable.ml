@@ -561,8 +561,11 @@ let product ?par ?(id = "paper") ctx =
 
 (* ── Tests ── *)
 
+let%fixture in_tree f = Lfm_base.Fs.fixture_tree "testdata" f
+
 let%fixture run ?(config = {|{"path": "p4k8qz2vbx7kw9rn3hcd", "version": "1.0"}|})
     ?(seller = Some "Riverside Systems Lab") () =
+  in_tree @@ fun () ->
   let dir = "testdata/example" in
   let config = Result.to_option (Lfm_site.Config.parse ~file:"lfm.json" config) in
   make_fresh

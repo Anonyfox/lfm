@@ -757,13 +757,11 @@ let product ?par ?(id = "book") (c : Lfm_deliver.Context.t) =
 (* ── Tests ── *)
 
 let%fixture in_book files f =
-  Lfm_testkit.with_temp_dir "lfm-book" (fun dir ->
+  Fs.with_temp_tree "lfm-book" (fun dir ->
       List.iter
         (fun (name, body) ->
           let p = Filename.concat dir name in
-          (try Unix.mkdir (Filename.dirname p) 0o755
-           with Unix.Unix_error (Unix.EEXIST, _, _) -> ());
-          Out_channel.with_open_bin p (fun oc -> output_string oc body))
+          Fs.write_atomic p body)
         files;
       f dir)
 
@@ -993,7 +991,7 @@ let%test
                    images = None;
                  };
                ]);
-        Sys.remove (Filename.concat img "cover.svg");
+        Fs.rm_rf (Filename.concat img "cover.svg");
         check ~lang:"de" ~dir ~shown:"deliverables/book" ~stores:[ "kdp"; "lulu"; "apple" ] ())
   in
   let errors (s : state) =

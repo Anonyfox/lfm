@@ -224,8 +224,12 @@ let paint plans =
 
 (* ── Tests ── *)
 
+let%fixture in_tree f = Lfm_base.Fs.fixture_tree "testdata" f
+
 let%fixture example () =
-  match Option.map Workbook.read (Lfm_base.Fs.read "testdata/budget/workbook.json") with
+  match
+    Option.map Workbook.read (in_tree (fun () -> Lfm_base.Fs.read "testdata/budget/workbook.json"))
+  with
   | Some (Ok (w, _)) ->
       let ed, _ = Layout.make ~now:46000 w (List.hd w.editions) in
       (w, fst (Fill.fill ed w Workbook.example))

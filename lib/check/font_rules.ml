@@ -423,11 +423,13 @@ let%test "preloads: as, crossorigin, type, use and count" =
        ^ "<p>x")
        "3 font preloads"
 
+let%fixture in_tree f = Lfm_base.Fs.fixture_tree "testdata" f
+
 let%test
     "glyphs: a character the first family lacks is named with its elements; a covered one, and an \
      invisible one (a bidi isolate), are quiet [budget 300ms: three pages styled with a real font]"
     =
-  let font = Option.get (Fs.read "testdata/atkinson-hyperlegible-next.woff2") in
+  let font = Option.get (in_tree (fun () -> Fs.read "testdata/atkinson-hyperlegible-next.woff2")) in
   let files = [ { Lfm_native.Style.url = "https://x.dev/p/a.woff2"; data = font } ] in
   let page range =
     Printf.sprintf

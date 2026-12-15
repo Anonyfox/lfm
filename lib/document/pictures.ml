@@ -125,8 +125,10 @@ let paint plans =
 (* ── Tests ── *)
 
 let%fixture dir = "testdata/deliver"
+let%fixture in_tree f = Lfm_base.Fs.fixture_tree "testdata" f
 
 let%fixture fonts () =
+  in_tree @@ fun () ->
   fst
     (Lfm_office.Fonts.load
        ~rules:{ Lfm_office.Fonts.fonts = Document_rules.fonts; faces = Document_rules.faces }

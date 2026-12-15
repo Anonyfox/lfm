@@ -19,8 +19,53 @@ let observing () = Thread_local.get observer
 let observing_with callback f = Thread_local.with_value observer callback f
 let observe file event = Option.iter (fun record -> record file event) (observing ())
 
+(* Lexically: "." and empty segments dropped, ".." taking the segment before it (never above "/"). *)
+let normalize p =
+  let parts =
+    List.fold_left
+      (fun acc seg ->
+        match (seg, acc) with
+        | ("" | "."), _ -> acc
+        | "..", _ :: r -> r
+        | "..", [] -> []
+        | s, _ -> s :: acc)
+      [] (String.split_on_char '/' p)
+  in
+  "/" ^ String.concat "/" (List.rev parts)
+
+let absolute ?cwd p =
+  normalize
+    (if Filename.is_relative p then
+       Filename.concat (match cwd with Some c -> c | None -> Sys.getcwd ()) p
+     else p)
+
+let backend = Thread_local.create ()
+
+let inherit_backend () =
+  let tree = Thread_local.get backend in
+  fun f -> Thread_local.with_value backend tree f
+
+let with_memory files f =
+  let tree = Memory_fs.create () in
+  Memory_fs.mkdir tree (absolute ".");
+  List.iter (fun (path, data) -> Memory_fs.write tree ~readonly:false (absolute path) data) files;
+  Thread_local.with_value backend (Some tree) f
+
+let raw_stat path =
+  match Thread_local.get backend with
+  | None -> Unix.stat path
+  | Some t -> Memory_fs.stat t (absolute path)
+
+let resolve path =
+  match Thread_local.get backend with
+  | None -> Unix.realpath path
+  | Some t ->
+      let name = absolute path in
+      ignore (Memory_fs.stat t name);
+      name
+
 let stat f =
-  match Unix.stat f with
+  match raw_stat f with
   | st ->
       observe f (Lookup (Some (stamp_of_stats st)));
       st
@@ -31,7 +76,7 @@ let stat f =
 let identity f =
   let id =
     try
-      let st = Unix.stat f in
+      let st = raw_stat f in
       Some (st.st_dev, st.st_ino)
     with Unix.Unix_error _ -> None
   in
@@ -47,7 +92,7 @@ let exists f =
 let directory f = try (stat f).st_kind = Unix.S_DIR with Unix.Unix_error _ -> false
 
 let realpath f =
-  match Unix.realpath f with
+  match resolve f with
   | path ->
       observe f (Real (Some path));
       path
@@ -59,22 +104,32 @@ let stamp f =
   match stat f with st -> Some (stamp_of_stats st) | exception Unix.Unix_error _ -> None
 
 let read_exn f =
-  match observing () with
-  | None -> In_channel.with_open_bin f In_channel.input_all
-  | Some record -> (
-      (* Stamp the open file: a rename between lookup and open must never pair one file's
+  match Thread_local.get backend with
+  | Some tree -> (
+      match Memory_fs.read tree (absolute f) with
+      | st, bytes ->
+          observe f (Contents (stamp_of_stats st, bytes));
+          bytes
+      | exception (Sys_error _ as exn) ->
+          observe f (Lookup None);
+          raise exn)
+  | None -> (
+      match observing () with
+      | None -> In_channel.with_open_bin f In_channel.input_all
+      | Some record -> (
+          (* Stamp the open file: a rename between lookup and open must never pair one file's
        stamp with another's bytes. The recorder hashes recent bytes before discarding them. *)
-      try
-        In_channel.with_open_bin f (fun ic ->
-            let st = Unix.fstat (Unix.descr_of_in_channel ic) in
-            let bytes = In_channel.input_all ic in
-            record f (Contents (stamp_of_stats st, bytes));
-            bytes)
-      with Sys_error _ as exn ->
-        (* When open raced creation, an absent read must be retried even if the file
+          try
+            In_channel.with_open_bin f (fun ic ->
+                let st = Unix.fstat (Unix.descr_of_in_channel ic) in
+                let bytes = In_channel.input_all ic in
+                record f (Contents (stamp_of_stats st, bytes));
+                bytes)
+          with Sys_error _ as exn ->
+            (* When open raced creation, an absent read must be retried even if the file
            is already there again. *)
-        record f (Lookup None);
-        raise exn)
+            record f (Lookup None);
+            raise exn))
 
 let read f = try Some (read_exn f) with Sys_error _ -> None
 
@@ -110,16 +165,20 @@ let%test "a stamp round-trips as text; a file changed just now is not settled" =
   && not (settled ~now:3. s)
 
 (* A component that exists as a file is an error here, where it is, not a confusing one later. *)
-let rec mkdir_p d =
+let rec disk_mkdir d =
   if d <> "" && d <> "." && d <> "/" && Sys.file_exists d && not (Sys.is_directory d) then
     raise (Sys_error (d ^ ": exists and is not a folder"))
   else if d <> "" && d <> "." && d <> "/" && not (Sys.file_exists d) then (
-    mkdir_p (Filename.dirname d);
+    disk_mkdir (Filename.dirname d);
     (* Another domain or process may have made it meanwhile. *)
     try Sys.mkdir d 0o755 with Sys_error _ when Sys.file_exists d && Sys.is_directory d -> ())
 
-(* Unique per process and domain, so parallel writers of the same target never share a temp file. *)
-(* Unique per write in this process: domains and system threads may write the same target at once. *)
+let mkdir_p d =
+  match Thread_local.get backend with
+  | None -> disk_mkdir d
+  | Some tree -> Memory_fs.mkdir tree (absolute d)
+
+(* Unique per write, including writers in other domains and system threads. *)
 let writes = Atomic.make 0
 
 let tmp_name target =
@@ -134,56 +193,67 @@ let sync_file f =
 let sync_folder d = try sync_file d with Unix.Unix_error _ -> ()
 
 let write_atomic ?(readonly = false) ?(through_link = false) ?(durable = false) f s =
-  (* Only where asked is a link written through: the user's own config, kept as a link by stow or
+  match Thread_local.get backend with
+  | Some tree -> Memory_fs.write tree ~readonly (absolute f) s
+  | None -> (
+      (* Only where asked is a link written through: the user's own config, kept as a link by stow or
      chezmoi. Anywhere else a link is replaced, so a link planted in a project (.lfm/index pointing
      at a shell profile) never makes lfm write outside it. A dangling link is replaced. *)
-  let f =
-    match Unix.lstat f with
-    | { st_kind = S_LNK; _ } when through_link -> (
-        try Unix.realpath f with Unix.Unix_error _ -> f)
-    | _ | (exception Unix.Unix_error _) -> f
-  in
-  mkdir_p (Filename.dirname f);
-  let tmp = tmp_name f in
-  (* A file that exists keeps its permissions: a config only its owner may read stays so. *)
-  let perm = match Unix.stat f with st -> Some st.st_perm | exception Unix.Unix_error _ -> None in
-  (* A failed write (a full disk) or rename leaves no temporary file behind. *)
-  try
-    Out_channel.with_open_bin tmp (fun oc -> Out_channel.output_string oc s);
-    if readonly then Unix.chmod tmp ((Unix.stat tmp).st_perm land 0o555)
-    else Option.iter (Unix.chmod tmp) perm;
-    if durable then sync_file tmp;
-    Sys.rename tmp f;
-    if durable then sync_folder (Filename.dirname f)
-  with e ->
-    let bt = Printexc.get_raw_backtrace () in
-    (try Sys.remove tmp with Sys_error _ -> ());
-    Printexc.raise_with_backtrace e bt
+      let f =
+        match Unix.lstat f with
+        | { st_kind = S_LNK; _ } when through_link -> (
+            try Unix.realpath f with Unix.Unix_error _ -> f)
+        | _ | (exception Unix.Unix_error _) -> f
+      in
+      mkdir_p (Filename.dirname f);
+      let tmp = tmp_name f in
+      (* A file that exists keeps its permissions: a config only its owner may read stays so. *)
+      let perm =
+        match Unix.stat f with st -> Some st.st_perm | exception Unix.Unix_error _ -> None
+      in
+      (* A failed write (a full disk) or rename leaves no temporary file behind. *)
+      try
+        Out_channel.with_open_bin tmp (fun oc -> Out_channel.output_string oc s);
+        if readonly then Unix.chmod tmp ((Unix.stat tmp).st_perm land 0o555)
+        else Option.iter (Unix.chmod tmp) perm;
+        if durable then sync_file tmp;
+        Sys.rename tmp f;
+        if durable then sync_folder (Filename.dirname f)
+      with e ->
+        let bt = Printexc.get_raw_backtrace () in
+        (try Sys.remove tmp with Sys_error _ -> ());
+        Printexc.raise_with_backtrace e bt)
 
 (* Something else may remove a part first (another cleanup, a user): what is gone is done. *)
 let install path data = write_atomic ~readonly:true path data
 
 let entries dir =
   let names =
-    match Sys.readdir dir with
-    | names ->
-        Array.sort compare names;
-        Array.to_list names
-    | exception Sys_error _ -> []
+    match Thread_local.get backend with
+    | Some tree -> Option.fold ~none:[] ~some:(List.map fst) (Memory_fs.list tree (absolute dir))
+    | None -> (
+        match Sys.readdir dir with
+        | names ->
+            Array.sort compare names;
+            Array.to_list names
+        | exception Sys_error _ -> [])
   in
   observe dir (Names names);
   names
 
 let rec rm_rf p =
-  let gone f = try f () with Unix.Unix_error (ENOENT, _, _) -> () in
-  match Unix.lstat p with
-  | { st_kind = S_DIR; _ } ->
-      (match Sys.readdir p with
-      | names -> Array.iter (fun n -> rm_rf (Filename.concat p n)) names
-      | exception Sys_error _ when not (Sys.file_exists p) -> ());
-      gone (fun () -> Unix.rmdir p)
-  | _ -> gone (fun () -> Unix.unlink p)
-  | exception Unix.Unix_error (ENOENT, _, _) -> ()
+  match Thread_local.get backend with
+  | Some tree -> Memory_fs.remove tree (absolute p)
+  | None -> (
+      let gone f = try f () with Unix.Unix_error (ENOENT, _, _) -> () in
+      match Unix.lstat p with
+      | { st_kind = S_DIR; _ } ->
+          (match Sys.readdir p with
+          | names -> Array.iter (fun n -> rm_rf (Filename.concat p n)) names
+          | exception Sys_error _ when not (Sys.file_exists p) -> ());
+          gone (fun () -> Unix.rmdir p)
+      | _ -> gone (fun () -> Unix.unlink p)
+      | exception Unix.Unix_error (ENOENT, _, _) -> ())
 
 external dir_list : string -> bool -> (string * int * int * float * float * int * int) array option
   = "lfm_dir_list"
@@ -192,14 +262,25 @@ let listing = Option.map (fun es -> List.map (fun e -> (e.name, e.kind)) es |> L
 
 let list ?(follow = true) dir =
   let result =
-    Option.map
-      (fun a ->
-        Array.fold_right
-          (fun (name, k, size, mtime, ctime, ino, dev) acc ->
-            let kind = match k with 0 -> File | 1 -> Dir | 2 -> Link | _ -> Other in
-            { name; kind; stamp = { size; mtime; ctime; ino; dev } } :: acc)
-          a [])
-      (dir_list dir follow)
+    match Thread_local.get backend with
+    | Some t ->
+        Option.map
+          (List.map (fun (name, st) ->
+               {
+                 name;
+                 kind = (if st.Unix.st_kind = S_DIR then Dir else File);
+                 stamp = stamp_of_stats st;
+               }))
+          (Memory_fs.list t (absolute dir))
+    | None ->
+        Option.map
+          (fun a ->
+            Array.fold_right
+              (fun (name, k, size, mtime, ctime, ino, dev) acc ->
+                let kind = match k with 0 -> File | 1 -> Dir | 2 -> Link | _ -> Other in
+                { name; kind; stamp = { size; mtime; ctime; ino; dev } } :: acc)
+              a [])
+          (dir_list dir follow)
   in
   Option.iter (fun record -> record dir (Listing (follow, listing result))) (observing ());
   result
@@ -255,25 +336,61 @@ let walk ?visit ?(follow = false) ?(enter = fun _ -> true) dir =
 
 let files_under ?follow ?enter dir = List.map fst (walk ?follow ?enter dir)
 
-(* Lexically: "." and empty segments dropped, ".." taking the segment before it (never above "/"). *)
-let normalize p =
-  let parts =
-    List.fold_left
-      (fun acc seg ->
-        match (seg, acc) with
-        | ("" | "."), _ -> acc
-        | "..", _ :: r -> r
-        | "..", [] -> []
-        | s, _ -> s :: acc)
-      [] (String.split_on_char '/' p)
+let with_temp_tree prefix f =
+  let root = Printf.sprintf "/%s-%d" prefix (Memory_fs.fresh ()) in
+  let run () =
+    mkdir_p root;
+    f root
   in
-  "/" ^ String.concat "/" (List.rev parts)
+  if Option.is_some (Thread_local.get backend) then run () else with_memory [] run
 
-let absolute ?cwd p =
-  normalize
-    (if Filename.is_relative p then
-       Filename.concat (match cwd with Some c -> c | None -> Sys.getcwd ()) p
-     else p)
+(* Snapshot a runner's declared inputs once. Each invocation gets its
+   own mutable tree and shares only immutable strings with other tests. *)
+let fixture_files =
+  let guard = Mutex.create () and snapshots = Hashtbl.create 4 in
+  fun dir ->
+    let dir = absolute dir in
+    let files =
+      Mutex.protect guard (fun () ->
+          match Hashtbl.find_opt snapshots dir with
+          | Some files -> files
+          | None ->
+              let files =
+                files_under ~follow:true dir
+                |> List.map (fun relative ->
+                    let path = Filename.concat dir relative in
+                    (path, read_exn path))
+              in
+              Hashtbl.add snapshots dir files;
+              files)
+    in
+    files
+
+let fixture_tree dir run = with_memory (fixture_files dir) run
+
+let%test "memory trees isolate missing reads, worker edits and exceptions" =
+  let file = "testdata/file" in
+  with_memory [ (file, "outer") ] @@ fun () ->
+  let before = stamp file in
+  let worker = inherit_backend () in
+  let job = Domain.spawn (fun () -> worker (fun () -> write_atomic file "inner")) in
+  Domain.join job;
+  let isolated =
+    try
+      with_memory [] (fun () ->
+          assert (not (exists file));
+          raise Exit)
+    with Exit -> true
+  in
+  let ok =
+    isolated
+    && before <> stamp file
+    && read file = Some "inner"
+    && files_under "testdata" = [ "file" ]
+    && realpath file = absolute file
+  in
+  rm_rf "testdata";
+  ok && (not (exists file)) && list "testdata" = None
 
 let%test "absolute" =
   absolute ~cwd:"/a/b" "." = "/a/b"

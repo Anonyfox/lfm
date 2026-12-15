@@ -1,4 +1,7 @@
+let%fixture in_tree f = Lfm_base.Fs.fixture_tree "../testdata/briefing" f
+
 let%fixture briefing () =
+  in_tree @@ fun () ->
   let dir = "../testdata/briefing" in
   let config = {|{"sell": "shops"}|} in
   let config = Result.to_option (Lfm_site.Config.parse ~file:"lfm.json" config) in

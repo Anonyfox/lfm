@@ -120,8 +120,10 @@ let package ~file ~name ~listing ~facts ~images ~slides by_lang downloads =
 (* ── Tests ── *)
 
 let%fixture dir = "testdata/briefing"
+let%fixture in_tree f = Lfm_base.Fs.fixture_tree "testdata/briefing" f
 
 let%fixture fonts () =
+  in_tree @@ fun () ->
   fst
     (Lfm_office.Fonts.load
        ~rules:{ Lfm_office.Fonts.fonts = Deck_rules.fonts; faces = Deck_rules.faces }

@@ -732,7 +732,8 @@ let render ?(theme = Lfm_office.Theme.base) ~lang ~width spec (csv : Csv.t) =
 
 (* ── Tests ── *)
 
-let%fixture read name = In_channel.with_open_bin ("testdata/charts/" ^ name) In_channel.input_all
+let%fixture in_tree f = Lfm_base.Fs.fixture_tree "testdata" f
+let%fixture read name = in_tree @@ fun () -> Lfm_base.Fs.read_exn ("testdata/charts/" ^ name)
 
 let%fixture spec_of text =
   match parse text with
@@ -826,11 +827,9 @@ let%test "every chart type draws the same bytes twice, as its golden manifest pi
   &&
   if Sys.getenv_opt "LFM_UPDATE_GOLDEN" = Some "1" then (
     let root = Option.value (Sys.getenv_opt "DUNE_SOURCEROOT") ~default:"../../../.." in
-    Out_channel.with_open_bin
-      (Filename.concat root ("lib/paper/" ^ golden))
-      (fun oc -> output_string oc manifest);
+    Lfm_base.Fs.write_atomic (Filename.concat root ("lib/paper/" ^ golden)) manifest;
     true)
-  else Sys.file_exists golden && read "golden.txt" = manifest
+  else Lfm_base.Fs.exists golden && read "golden.txt" = manifest
 
 let%test "each kind draws its marks" =
   let has name sub = Lfm_base.Text.contains (draw (List.assoc name gallery)) sub in

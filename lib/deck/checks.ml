@@ -234,19 +234,21 @@ let%fixture lora () =
   | Some b -> Result.to_option (Lfm_office.Sfnt.read b)
   | None -> None
 
+let%fixture in_tree f = Lfm_base.Fs.fixture_tree "testdata/briefing" f
+
 let%fixture briefing lang =
-  match Fs.read ("testdata/briefing/" ^ lang ^ "/briefing.md") with
+  match in_tree (fun () -> Fs.read ("testdata/briefing/" ^ lang ^ "/briefing.md")) with
   | Some text -> fst (Source.read ~key:"briefing" ~lang ~file:(lang ^ "/briefing.md") text)
   | None -> failwith "no briefing"
 
 let%fixture briefing_theme () =
-  match Fs.read "testdata/briefing/concept.md" with
+  match in_tree (fun () -> Fs.read "testdata/briefing/concept.md") with
   | Some text -> Lfm_office.Theme.resolve (fst (Plan.read text)).look
   | None -> failwith "no concept"
 
 let%fixture escape_plan () =
   let p =
-    match Fs.read "testdata/briefing/images/escape-plan.png" with
+    match in_tree (fun () -> Fs.read "testdata/briefing/images/escape-plan.png") with
     | Some bytes ->
         {
           Lfm_office.Images.src = "images/escape-plan.png";

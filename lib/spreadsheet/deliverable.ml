@@ -599,9 +599,12 @@ let product ?par ?(id = "spreadsheet") ctx =
 
 (* ── Tests ── *)
 
+let%fixture in_tree f = Lfm_base.Fs.fixture_tree "testdata" f
+
 let%fixture run ?verify ?(config = {|{"path": "s7m2x9q4w8e3r6t5y1u0", "sheets": {}}|})
     ?(edit = fun _ s -> s) ?(listings = []) ?(extra = []) set =
-  Lfm_testkit.with_temp_dir "spreadsheet" (fun root ->
+  in_tree @@ fun () ->
+  Fs.with_temp_tree "spreadsheet" (fun root ->
       let dir = Filename.concat root folder in
       Fs.mkdir_p dir;
       List.iter

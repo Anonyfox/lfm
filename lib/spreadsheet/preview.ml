@@ -347,8 +347,12 @@ section:target ~ section:last-of-type{display:none}
 
 (* ── Tests ── *)
 
+let%fixture in_tree f = Lfm_base.Fs.fixture_tree "testdata" f
+
 let%fixture budget ?(edition = 0) ?(dataset = Workbook.example) () =
-  match Option.map Workbook.read (Lfm_base.Fs.read "testdata/budget/workbook.json") with
+  match
+    Option.map Workbook.read (in_tree (fun () -> Lfm_base.Fs.read "testdata/budget/workbook.json"))
+  with
   | Some (Ok (w, _)) ->
       let ed, _ = Layout.make ~now:46000 w (List.nth w.editions edition) in
       fst (Fill.fill ed w dataset)
@@ -381,7 +385,10 @@ let%test "a table shows its filled rows and three more, never past its prepared 
   let f = budget () and blank = budget ~dataset:Workbook.empty () in
   let log = sheet_of f "log" in
   let seeded =
-    match Option.map Workbook.read (Lfm_base.Fs.read "testdata/budget/workbook.json") with
+    match
+      Option.map Workbook.read
+        (in_tree (fun () -> Lfm_base.Fs.read "testdata/budget/workbook.json"))
+    with
     | Some (Ok (w, _)) ->
         List.length (List.find (fun (s : Workbook.sheet) -> s.key = "log") w.sheets).seed
     | _ -> -1

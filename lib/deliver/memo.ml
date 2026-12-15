@@ -49,7 +49,7 @@ let find_or_make m ?also (i : Context.input) make =
          (result, !checks)))
 
 let%test "an unchanged folder answers from memory; a changed file or a taken path makes it again" =
-  Lfm_testkit.with_temp_dir "memo" @@ fun root ->
+  Fs.with_temp_tree "memo" @@ fun root ->
   Fs.write_atomic (Filename.concat root "a.md") "one";
   let m = create () and made = ref 0 in
   let taken = ref false in
@@ -70,7 +70,7 @@ let%test "an unchanged folder answers from memory; a changed file or a taken pat
   a = 1 && b = 1 && c = 2 && d = 3
 
 let%test "a public path follows its top folder through occupation and release" =
-  Lfm_testkit.with_temp_dir "memo-path" @@ fun root ->
+  Fs.with_temp_tree "memo-path" @@ fun root ->
   let occupied = ref false in
   let config =
     Result.get_ok
@@ -98,7 +98,7 @@ let%test "a public path follows its top folder through occupation and release" =
   && still_blocked == blocked && restored = available
 
 let%test "the compile stage owns reads without entering or overwriting standalone memory" =
-  Lfm_testkit.with_temp_dir "memo-active" @@ fun dir ->
+  Fs.with_temp_tree "memo-active" @@ fun dir ->
   let m = create () and calls = ref 0 in
   let get ~nested =
     standalone m ~dir
