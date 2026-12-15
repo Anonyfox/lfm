@@ -293,9 +293,10 @@ let pipeline ~par ~today (project : Discover.project) =
     fun (p : Discover.page) -> Hashtbl.mem t p.path
   in
   let whole_site = List.length scope = List.length pages in
-  let comps, comp_errs =
+  let components, comp_errs =
     match root with Some r -> Rendering.components r comp_names | None -> ([], [])
   in
+  let comps = List.map Rendering.definition components in
   let root_cfg, root_errs =
     match Project.root_config project with Ok c -> (c, []) | Error ds -> (None, ds)
   in
@@ -330,7 +331,7 @@ let pipeline ~par ~today (project : Discover.project) =
     Prof.stage "render" (fun () ->
         if root_errs <> [] || model.findings <> [] then Rendering.none
         else
-          Rendering.run ~par ~site:model.site ~site_shape ~comps
+          Rendering.run ~par ~site:model.site ~site_shape ~comps:components
             ~whole:
               (List.length model.pages = List.length pages
               && List.for_all (fun ((p : Discover.page), _) -> in_scope p) model.pages)

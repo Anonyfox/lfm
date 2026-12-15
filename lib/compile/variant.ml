@@ -217,9 +217,12 @@ let encode r =
       List.iter
         (fun v ->
           if v.failed = None then
-            match size v.cache_file with
-            | Some n -> v.bytes <- n
-            | None -> v.failed <- Some (I.Not_written "it is missing from the cache"))
+            match Unix.stat v.cache_file with
+            | st when st.st_size > 0 ->
+                Stage.produced v.cache_file (Fs.stamp_of_stats st);
+                v.bytes <- st.st_size
+            | _ | (exception Unix.Unix_error _) ->
+                v.failed <- Some (I.Not_written "it is missing from the cache"))
         todo;
       Ok (List.length todo, seconds)
 

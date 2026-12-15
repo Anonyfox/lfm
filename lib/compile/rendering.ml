@@ -18,6 +18,19 @@ type t = { pages : page list; fields : string list; unused : Diagnostic.t list }
 let none = { pages = []; fields = []; unused = [] }
 let parsed = Stage.create ()
 
+(* Rendered elements retain source lines. Only diagnostics retain columns. Compare the
+   lexer’s tokens (including trimmed text), so a comment moving tags along the same line
+   does not invalidate every clean caller. A page with diagnostics needs exact positions. *)
+let lines src =
+  Lfm_tmpl.Lexer.tokens (Text.strip_bom src)
+  |> List.map (function
+    | Lfm_tmpl.Lexer.Text (s, loc) -> (loc.line, None, s)
+    | Tag { kind; body; loc; _ } -> (loc.line, Some kind, body))
+
+type component = Lfm_tmpl.Component.t * (int * Lfm_tmpl.Lexer.kind option * string) list
+
+let definition ((c, _) : component) = c
+
 let components root names =
   List.fold_left
     (fun (acc, errs) name ->
@@ -39,7 +52,8 @@ let components root names =
             | Some src -> (
                 match Result.bind (Lfm_tmpl.Parser.parse ~file src) Lfm_tmpl.Structure.build with
                 | Error d -> Error [ d ]
-                | Ok nodes -> Lfm_tmpl.Check.infer ~name ~file nodes))
+                | Ok nodes ->
+                    Result.map (fun c -> (c, lines src)) (Lfm_tmpl.Check.infer ~name ~file nodes)))
       in
       match result with Ok c -> (c :: acc, errs) | Error ds -> (acc, List.rev_append ds errs))
     ([], []) names
@@ -138,8 +152,12 @@ let run ?(par = Lfm_par.sequential) ~site ~site_shape ~comps ~whole pages =
   (* Include calls in untaken branches and in the bodies of components, even when a missing
      component stopped the checker. A cycle is already a finding. *)
   let graph =
-    List.map (fun (c : Lfm_tmpl.Component.t) -> (c.name, (c, Lfm_tmpl.Check.calls c.nodes))) comps
+    List.map
+      (fun ((c : Lfm_tmpl.Component.t), tokens) ->
+        (c.name, ((c, tokens), Lfm_tmpl.Check.calls c.nodes)))
+      comps
   in
+  let comps = List.map fst comps in
   let reached calls =
     let rec visit seen name =
       if List.mem_assoc name seen then seen
@@ -155,7 +173,16 @@ let run ?(par = Lfm_par.sequential) ~site ~site_shape ~comps ~whole pages =
       (fun ((p, v) as args) ->
         let valid_value (page, used, model) =
           Option.fold ~none:true ~some:(fun seen -> compare site seen = 0) model
-          && compare used (reached page.calls) = 0
+          && List.equal
+               (fun (n, a) (m, b) ->
+                 n = m
+                 && Option.equal
+                      (fun (c, x) (d, y) ->
+                        c == d
+                        || compare c d = 0
+                        || (Result.is_ok page.result && page.warnings = [] && x = y))
+                      a b)
+               used (reached page.calls)
         in
         let page, _, _ =
           Stage.get ~valid_value rendered (Discover.template p) (p, v) (fun () ->
@@ -165,7 +192,7 @@ let run ?(par = Lfm_par.sequential) ~site ~site_shape ~comps ~whole pages =
                 sees_site
                 || List.exists
                      (function
-                       | _, Some (c : Lfm_tmpl.Component.t) -> reads_site c.nodes | _ -> false)
+                       | _, Some ((c : Lfm_tmpl.Component.t), _) -> reads_site c.nodes | _ -> false)
                      used
               in
               (page, used, if reads then Some site else None))
@@ -180,3 +207,9 @@ let run ?(par = Lfm_par.sequential) ~site ~site_shape ~comps ~whole pages =
       @ List.concat_map (fun (p : page) -> p.fields) pages;
     unused = (if whole then unused ~comps pages else []);
   }
+
+let%test "a comment moving columns retains render inputs, moving lines or trimming text does not" =
+  let before = lines "<i>{{ x }}</i>" in
+  before = lines "{# note #}<i>{{ x }}</i>"
+  && before <> lines "{# note\n #}<i>{{ x }}</i>"
+  && lines "a {#- x #}b" <> lines "a {# x #}b"

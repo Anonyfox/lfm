@@ -1,6 +1,9 @@
 (library
  (name lfm_par)
- (libraries lfm_base)
+ (libraries lfm_base threads)
+ (foreign_stubs
+  (language c)
+  (names lfm_priority_stubs))
  (inline_tests
   (backend fennec_hunt_runner))
  (preprocess

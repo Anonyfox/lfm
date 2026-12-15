@@ -2,6 +2,17 @@
     into one run; the site locked, compiled, and published only when it has no errors; the image
     cache swept after a full build. *)
 
+type brief = {
+  path : string;
+  phase : Brief.phase;
+  in_site : bool;
+  stores_only : bool;
+  empty : bool;
+  progress : string;
+  data : Lfm_base.Json.t;
+}
+(** A page’s part of the report. The parsed concept and research stay in the compiler. *)
+
 type summary = {
   pages : int;  (** Pages compiled: the ones in scope. *)
   deliverables : Build.deliverable list;
@@ -13,7 +24,7 @@ type summary = {
   hinted : int;  (** Images given loading hints ({!Build.result}). *)
   sized : int;  (** Images given their width and height ({!Build.result}). *)
   critical : int;  (** Pages given critical CSS ({!Build.result}). *)
-  briefs : Brief.page list;  (** Each page's research, concept and phase (section 12). *)
+  briefs : brief list;  (** Each page's research, concept and phase (section 12). *)
   pages_seen : Lfm_check.Site.page list;  (** Each page's Lighthouse scores (6.5). *)
   scored : Build.scored list;  (** Each page by its path, with its intensity and scores. *)
 }
@@ -25,7 +36,7 @@ type next = {
   text : string;  (** The step, as the report's next line says it. *)
 }
 
-val pending : summary -> [ `Deliverable of string | `Page of Brief.page ] option
+val pending : summary -> [ `Deliverable of string | `Page of brief ] option
 (** What stands between the project and done: a deliverable still being made (a book being written,
     by its kind), else the page in the earliest phase short of built (research, design and
     implementation come before a page is done, whatever its findings), unless a finished book is the
@@ -52,10 +63,21 @@ val targets :
 (** [on_wait] is called once when another compile holds a site's lock; [around] wraps each project's
     compile (the agent service records its verdict there). *)
 
+val add : summary -> summary -> summary
+(** Combine independent projects in command-line order. *)
+
+val no_work : summary
+(** An empty report, before any project ran. *)
+
 val held :
-  ?on_publish:(Output.t list -> unit) -> par:Lfm_par.t -> Lfm_site.Discover.project -> summary
+  ?publish:bool ->
+  ?on_publish:(Output.t list -> unit) ->
+  par:Lfm_par.t ->
+  Lfm_site.Discover.project ->
+  summary
 (** One project compiled, published when it has no errors, for a caller that already holds the
-    project's {!Lock}. [on_publish] receives the files after the output is swapped in. *)
+    project's {!Lock}. [publish=false] checks without replacing a running preview. [on_publish]
+    receives the files after the output is swapped in. *)
 
 val root_of : Lfm_site.Discover.project -> string
 (** The folder a project's lock, state and output belong to. *)

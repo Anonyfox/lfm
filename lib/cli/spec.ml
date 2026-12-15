@@ -191,7 +191,7 @@ let commands =
       ~doc:"A path inside a site's output is paired with its source automatically." (Some Check);
     cmd "dev" ~summary:"Serve a live preview of every page, rebuilt on every save"
       ~positionals:[ pos "path" "the site or page to serve (default: here)" ]
-      ~flags:[ port; open_ ]
+      ~flags:[ port; open_; flag "stop" "stop the running preview for this site" ]
       ~doc:"Listens on 127.0.0.1 only. /_dev/ shows every page with its findings." (Some Dev);
     cmd "fmt" ~summary:"Format templates, components and config"
       ~positionals:[ pos ~many:true "target" "folders or files (default: here)" ]
@@ -231,10 +231,13 @@ let commands =
           act "detach" "remove exactly lfm's hooks" (Agent Detach);
           act "status" "show what is installed, and test every adapter" (Agent Status);
           act "hook" "run as a harness hook (called by the harness)" (Agent Hook);
-          act "wait" "block until the next verdict" (Agent Wait);
+          act "wait"
+            ~args:[ pos "path" "the site or page (default: here)" ]
+            "block until the next verdict" (Agent Wait);
         ]
       ~flags:[ harness; stop ]
-      ~doc:"Hooks compile in process and report only what changed since the agent last looked."
+      ~doc:
+        "The first hook starts lfm dev. Hooks report only what changed since the agent last looked."
       None;
     cmd "book" ~summary:"Prepare a book's next chapter: its context packet"
       ~actions:
@@ -491,7 +494,9 @@ let%test "an action with arguments is its own form of the command" =
   | Some s, Some a ->
       usage s
       = "lfm skills [topic] | install [dir] [--agents] [--claude] [--global] [--force] [--json]"
-      && usage a = "lfm agent attach|detach|status|hook|wait [--harness ID] [--stop] [--json]"
+      && usage a
+         = "lfm agent attach | detach | status | hook | wait [path] [--harness ID] [--stop] \
+            [--json]"
   | _ -> false
 
 let%test "every command has a summary, names unique, flags unique per command, --json last" =

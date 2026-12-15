@@ -12,7 +12,12 @@ let claude =
     ~env:[ "CLAUDECODE"; "CLAUDE_CODE_ENTRYPOINT"; "CLAUDE_SESSION_ID" ]
     ~config:".claude/settings.json" ~live:true
     ~events:
-      [ after ~matcher:"Edit|Write|MultiEdit|NotebookEdit|Bash" "PostToolUse"; at_stop "Stop" ]
+      [
+        after "SessionStart";
+        after "SessionEnd";
+        after ~matcher:"Edit|Write|MultiEdit|NotebookEdit|Bash" "PostToolUse";
+        at_stop "Stop";
+      ]
     ~render_feedback:(render_camel ~event:"PostToolUse")
     ~render_block:render_stop_block ()
 
@@ -153,17 +158,32 @@ let gemini =
     ~shape:(Nested { timeout = timeout * 1000 })
     ~env:[ "GEMINI_CLI"; "GEMINI_CLI_VERSION" ]
     ~config:".gemini/settings.json" ~live:false
-    ~events:[ after ~matcher:"write_file|replace|run_shell_command" "AfterTool" ]
+    ~events:
+      [
+        after "SessionStart";
+        after "SessionEnd";
+        after ~matcher:"write_file|replace|run_shell_command" "AfterTool";
+      ]
     ~render_feedback:(render_camel ~event:"AfterTool") ()
 
-(* ── Cline: an executable PostToolUse script in ~/Documents/Cline/Hooks/, after every tool ── *)
-
+(* Cline identifies a session by taskId. A resumed task opens it again. *)
 let cline =
+  let scripts apply ~harness_id ~path =
+    let main = apply ~harness_id ~path in
+    List.fold_left
+      (fun r name ->
+        let path = Filename.concat (Filename.dirname path) name in
+        let extra = apply ~harness_id ~path in
+        if extra.changed && not r.changed then extra else r)
+      main
+      [ "TaskStart"; "TaskResume"; "TaskCancel"; "TaskComplete" ]
+  in
   adapter ~id:"cline" ~name:"Cline" ~env:[ "CLINE"; "CLINE_ACTIVE" ]
     ~config:"Documents/Cline/Hooks/PostToolUse" ~dirs:[ "Documents/Cline"; ".cline" ] ~live:false
-    ~install:(fun ~harness_id ~path -> install_script ~harness_id ~path ~command:(command ~harness_id ()))
-    ~uninstall:uninstall_script ~render_feedback:render_cline ()
-[@@ocamlformat "disable"]
+    ~install:
+      (scripts (fun ~harness_id ~path ->
+           install_script ~harness_id ~path ~command:(command ~harness_id ())))
+    ~uninstall:(scripts uninstall_script) ~render_feedback:render_cline ()
 
 (* ── Cursor: ~/.cursor/hooks.json, postToolUse on writes, deletes and shell, and stop ── *)
 
@@ -172,7 +192,13 @@ let cursor =
   json_adapter ~id:"cursor" ~name:"Cursor" ~shape:Flat
     ~env:[ "CURSOR_AGENT"; "CURSOR_CONVERSATION_ID"; "CURSOR_TRACE_ID" ]
     ~config:".cursor/hooks.json" ~live:false
-    ~events:[ after ~matcher:"Write|Delete|Shell" "postToolUse"; at_stop "stop" ]
+    ~events:
+      [
+        after "sessionStart";
+        after "sessionEnd";
+        after ~matcher:"Write|Delete|Shell" "postToolUse";
+        at_stop "stop";
+      ]
     ~render_feedback:render_cursor ~render_block:render_cursor_block ()
 
 (* ── Mistral Vibe: a flat [[hooks]] TOML array in ~/.vibe/hooks.toml, behind an experimental flag ── *)

@@ -4,6 +4,9 @@ type ('input, 'value) t
 val create : unit -> ('a, 'b) t
 (** A stage with no remembered results. Each project keeps its own generation. *)
 
+val build_id : string
+(** The executable’s identity at startup. Replacing the binary does not change it mid-run. *)
+
 val ambient : date:string -> options:string list -> Digest.t
 (** The identity of a run’s non-file inputs, including the executable, date, environment and
     options. *)
@@ -16,6 +19,9 @@ val sources : string -> unit
 
 val run : scope:string -> ambient:Digest.t -> (unit -> 'a) -> 'a
 (** Run a compile for [scope]. Only results used in this run survive to the next. *)
+
+val produced : string -> Fs.stamp -> unit
+(** Record the exact stamp of an immutable cache file just installed atomically by this run. *)
 
 val snapshot : Snapshot.t -> unit
 (** Use these observations to validate earlier reads for the rest of the current run. *)

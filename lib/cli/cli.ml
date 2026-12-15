@@ -23,39 +23,42 @@ let run (p : Args.parsed) =
   | Paper Cite -> Cmd_paper.run ~json p
   | Version -> Cmd_version.run ~json p
 
-let dispatch argv =
-  match Args.parse argv with
-  (* Help as JSON is a report like any other, its text as data. *)
-  | Guide { json = true } ->
-      quietly (fun () ->
-          emit ~json:true
-            (Report.make "lfm"
-               ~data:[ ("guide", `String (Render.guide T.plain)) ]
-               ~next:"run a command"));
-      0
-  | Guide { json = false } ->
-      quietly (fun () -> print_string (Render.guide (T.detect Unix.stdout)));
-      0
-  | Help { command = c; action; json = true } ->
-      let usage = match action with Some a -> Spec.action_usage c a | None -> Spec.usage c in
-      let name = match action with Some a -> c.name ^ " " ^ a.word | None -> c.name in
-      quietly (fun () ->
-          emit ~json:true
-            (Report.make name
-               ~data:[ ("usage", `String usage); ("help", `String (Render.help ?action T.plain c)) ]
-               ~next:("run " ^ usage)));
-      0
-  | Help { command = c; action; json = false } ->
-      quietly (fun () -> print_string (Render.help ?action (T.detect Unix.stdout) c));
-      0
-  | Run p -> run p
-  | Usage_error { command; json; finding } ->
-      quietly (fun () ->
-          emit ~stream:`Stderr ~json
-            (Report.make
-               (Option.fold ~none:"lfm" ~some:(fun (c : Spec.command) -> c.name) command)
-               ~findings:[ finding ] ~next:"fix the command line and run it again"));
-      2
+let dispatch = function
+  | [ "dev"; "--inherited-lock"; root ] -> Cmd_dev.detached root
+  | argv -> (
+      match Args.parse argv with
+      (* Help as JSON is a report like any other, its text as data. *)
+      | Guide { json = true } ->
+          quietly (fun () ->
+              emit ~json:true
+                (Report.make "lfm"
+                   ~data:[ ("guide", `String (Render.guide T.plain)) ]
+                   ~next:"run a command"));
+          0
+      | Guide { json = false } ->
+          quietly (fun () -> print_string (Render.guide (T.detect Unix.stdout)));
+          0
+      | Help { command = c; action; json = true } ->
+          let usage = match action with Some a -> Spec.action_usage c a | None -> Spec.usage c in
+          let name = match action with Some a -> c.name ^ " " ^ a.word | None -> c.name in
+          quietly (fun () ->
+              emit ~json:true
+                (Report.make name
+                   ~data:
+                     [ ("usage", `String usage); ("help", `String (Render.help ?action T.plain c)) ]
+                   ~next:("run " ^ usage)));
+          0
+      | Help { command = c; action; json = false } ->
+          quietly (fun () -> print_string (Render.help ?action (T.detect Unix.stdout) c));
+          0
+      | Run p -> run p
+      | Usage_error { command; json; finding } ->
+          quietly (fun () ->
+              emit ~stream:`Stderr ~json
+                (Report.make
+                   (Option.fold ~none:"lfm" ~some:(fun (c : Spec.command) -> c.name) command)
+                   ~findings:[ finding ] ~next:"fix the command line and run it again"));
+          2)
 
 (* Anything unexpected is a finding with exit code 3, in the command's own format, never an OCaml
    "Fatal error" that would read as a command-line mistake. *)

@@ -114,12 +114,19 @@ let findings project (v : Verdict.t option) =
   let all = match v with Some v -> v.findings | None -> [] in
   let is_error (d : Diagnostic.t) = d.severity = Severity.Error in
   let url (p : D.page) = if p.path = "/" then "/" else p.path ^ "/" in
+  (* The overview and the socket share the event loop. Resolve each finding's
+     page once, in report order, so a browser cannot stall waiting hooks. *)
+  let groups = Hashtbl.create 32 in
+  let group key = Option.value ~default:[] (Hashtbl.find_opt groups key) in
+  List.iter
+    (fun d ->
+      let key = Option.map (fun (p : D.page) -> p.dir) (page_of d) in
+      Hashtbl.replace groups key (d :: group key))
+    (List.rev all);
   let per =
     List.map
       (fun (p : D.page) ->
-        let mine =
-          List.filter (fun d -> match page_of d with Some q -> q.dir = p.dir | None -> false) all
-        in
+        let mine = group (Some p.dir) in
         ( url p,
           `Assoc
             [
@@ -130,7 +137,7 @@ let findings project (v : Verdict.t option) =
             ] ))
       pages
   in
-  let site = List.filter (fun d -> page_of d = None) all in
+  let site = group None in
   `Assoc
     [
       ("pages", `Assoc per);
@@ -374,7 +381,7 @@ let write_head flow status headers =
     flow
 
 (* One connection: one request, answered, closed; /_dev/events stays open for the change stream. *)
-let connection t flow =
+let connection t control flow =
   let r = Eio.Buf_read.of_flow ~max_size:65536 flow in
   let rec head acc = match Eio.Buf_read.line r with "" -> List.rev acc | l -> head (l :: acc) in
   match Http.parse_head (head []) with
@@ -385,15 +392,19 @@ let connection t flow =
       write_head flow 200 [ ("Content-Type", "text/event-stream"); ("Cache-Control", "no-store") ];
       let s = Eio.Stream.create 16 in
       t.listeners <- s :: t.listeners;
+      Control.browsers control (List.length t.listeners);
       Fun.protect
-        ~finally:(fun () -> t.listeners <- List.filter (fun x -> x != s) t.listeners)
+        ~finally:(fun () ->
+          t.listeners <- List.filter (fun x -> x != s) t.listeners;
+          Control.browsers control (List.length t.listeners))
         (fun () ->
           Eio.Flow.copy_string ": lfm dev\n\n" flow;
           let rec loop () =
             Eio.Flow.copy_string (Eio.Stream.take s) flow;
             loop ()
           in
-          loop ())
+          Eio.Fiber.first loop (fun () ->
+              try ignore (Eio.Buf_read.any_char r) with End_of_file -> ()))
   | Some req ->
       let resp = answer t req in
       write_head flow resp.status
@@ -459,21 +470,6 @@ let line t ~root ~paths (c : change) (v : Verdict.t) =
         Printf.sprintf " · %d error%s (pages keep their last good version)" n
           (if n = 1 then "" else "s"))
 
-(* ── The running server, for a second lfm dev ── *)
-
-let running_file root = State.file root "dev.json"
-
-let running root =
-  match
-    Option.bind (Fs.read (running_file root)) (fun s -> Result.to_option (Json.of_string s))
-  with
-  | Some (`Assoc l) -> (
-      match (List.assoc_opt "url" l, List.assoc_opt "pid" l) with
-      | Some (`String url), Some (`Int pid) when pid <> Unix.getpid () -> (
-          match Unix.kill pid 0 with () -> Some url | exception Unix.Unix_error _ -> None)
-      | _ -> None)
-  | _ -> None
-
 (* ── The loop ── *)
 
 (* Events name real paths (/private/var, not /var): the root and what is skipped are compared so. *)
@@ -514,7 +510,7 @@ let listen ~sw net port =
     in
     try_ port
 
-type outcome = Served | Already of string | Failed of string
+type outcome = Served of int | Failed of string
 
 (* ── The terminal: what is open now, pinned below the log ── *)
 
@@ -556,22 +552,165 @@ let pinned ~url caps root (v : Verdict.t) =
              ]);
       ]
 
-let run ?(par = Lfm_par.sequential) ?(port = 8080) ?(open_ = false) ~log project =
-  let print = Lfm_tty.Log.line log in
-  let problems url v = pinned ~url (Lfm_tty.Log.caps log) (real (State.root project)) v in
-  let pin url v = Lfm_tty.Log.pin log (problems url v) in
-  let root = State.root project in
-  match running root with
-  | Some url -> Already url
-  | None -> (
-      Eio_main.run @@ fun env ->
-      Eio.Switch.run @@ fun sw ->
-      match listen ~sw (Eio.Stdenv.net env) port with
-      | exception Eio.Io (e, _) ->
-          Failed (Fmt.str "cannot listen on 127.0.0.1:%d: %a" port Eio.Exn.pp_err e)
-      | listening -> (
-          let port = match Eio.Net.listening_addr listening with `Tcp (_, p) -> p | _ -> port in
-          let url = Printf.sprintf "http://127.0.0.1:%d" port in
+module Watch = Lfm_native.Watch
+module R = Lfm_agent.Rpc
+
+let open_browser url =
+  let opener = if Sys.file_exists "/usr/bin/open" then "open" else "xdg-open" in
+  try ignore (Unix.create_process opener [| opener; url |] Unix.stdin Unix.stdout Unix.stderr)
+  with Unix.Unix_error _ -> ()
+
+let header url (v : Verdict.t) =
+  Printf.sprintf "lfm dev  %s  ·  %d page%s  ·  compiled in %.0f ms%s" url v.pages
+    (if v.pages = 1 then "" else "s")
+    v.ms
+    (match Verdict.errors v with 0 -> "" | n -> Printf.sprintf "  ·  %s" (Human.plural n "error"))
+
+let session ~par ~root ~url ~log ~control ~open_ ~sw ~clock ~slots ~socket ~skip w t =
+  let identity = Fs.identity root in
+  let mutex = Eio.Mutex.create () in
+  let exclusive f = Eio.Mutex.use_rw ~protect:true mutex f in
+  let state = Filename.concat root ".lfm" in
+  let images = Filename.concat state "img" in
+  let pending = ref [] and current = ref None in
+  let day () = int_of_float (Unix.gettimeofday () /. 86400.) in
+  let last = ref (day ()) in
+  let changed = Hashtbl.create 32 in
+  let drain () =
+    match Watch.drain w with
+    | Error why ->
+        Control.stop control 1;
+        failwith why
+    | Ok paths ->
+        if Fs.identity root <> identity then (
+          Control.stop control 0;
+          raise End_of_file);
+        let generated, paths = List.partition (Fs.is_under ~dir:state) paths in
+        pending := List.rev_append (List.filter (Fs.is_under ~dir:images) generated) !pending;
+        List.filter (fun path -> not (Fs.temporary (Filename.basename path))) paths
+  in
+  let refresh file =
+    exclusive @@ fun () ->
+    let paths = drain () in
+    (* A named save can beat the native notification. Validate it directly. *)
+    let paths =
+      match file with
+      | Some f
+        when !current <> None && Fs.is_under ~dir:root f
+             && Hashtbl.find_opt changed f <> Some (Fs.stamp f) ->
+          List.sort_uniq compare (f :: paths)
+      | _ -> paths
+    in
+    if !current = None || paths <> [] || !last <> day () then (
+      let first = !current = None in
+      let changes = List.rev_append paths !pending in
+      pending := [];
+      last := day ();
+      Hashtbl.clear changed;
+      List.iter (fun f -> Hashtbl.replace changed f (Fs.stamp f)) paths;
+      let compile par =
+        let snapshot = Snapshot.events ~root ~skip changes in
+        let after = ref None in
+        let on_publish outputs = after := Some (published outputs) in
+        let project, v, s = Lfm_agent.Service.live ~par ~snapshot ~on_publish root in
+        let served = match !after with None when first -> Some (existing t.output) | a -> a in
+        (project, v, s, served)
+      in
+      t.compiling <- true;
+      let foreground = first || Control.foreground control in
+      let project, v, s, after =
+        Eio_unix.run_in_systhread (fun () ->
+            if foreground then compile par else Lfm_par.background par compile)
+      in
+      t.compiling <- false;
+      current := Some (project, v, s);
+      Option.iter (fun p -> t.project <- p) project;
+      t.verdict <- Some v;
+      let change =
+        match after with
+        | None -> { reload = []; css = [] }
+        | Some pages ->
+            let c = diff t.served pages in
+            t.served <- pages;
+            c
+      in
+      if not first then broadcast t change;
+      let line = if first then header url v else line t ~root ~paths:(files paths) change v in
+      let pins = pinned ~url Lfm_tty.Tty.plain root v in
+      Control.log control ~line ~pins;
+      Option.iter
+        (fun log -> Lfm_tty.Log.line log ~pin:(pinned ~url (Lfm_tty.Log.caps log) root v) line)
+        log;
+      if first && open_ then open_browser url)
+  in
+  let check (r : R.request) =
+    if r.file = None && !current <> None && r.action <> Check Wait then Eio.Time.sleep clock 0.02;
+    refresh r.file;
+    let project, v, s = Option.get !current in
+    {
+      R.place = (if r.action = Check Hook then Lfm_agent.Hook.place root project r.file else "");
+      verdict = v;
+      details = (if r.action = Check Compile then Lfm_agent.Details.encode s else `Null);
+    }
+  in
+  Control.serve control ~sw ~clock ~slots ~socket ~check ~exclusive;
+  Eio.Fiber.fork_daemon ~sw (fun () ->
+      let rec loop () =
+        Eio_unix.await_readable (Watch.ready w);
+        Eio.Time.sleep clock 0.012;
+        refresh None;
+        loop ()
+      in
+      try
+        refresh None;
+        loop ()
+      with End_of_file -> `Stop_daemon);
+  Eio.Fiber.fork_daemon ~sw (fun () ->
+      let rec midnight () =
+        Eio.Time.sleep_until clock (float (day () + 1) *. 86400.);
+        refresh None;
+        midnight ()
+      in
+      midnight ());
+  Served (Control.await control)
+
+(* A terminal and a detached child share this entry, already holding the site lock.
+   Staying in the root also lets cleanup find the socket after the site is renamed. *)
+let run ~par ~port ~open_ ~log root =
+  Unix.chdir root;
+  let root = Sys.getcwd () in
+  let project =
+    if Sys.file_exists "lfm-root.json" then D.Site { root; pages = []; scope = []; components = [] }
+    else D.Standalone { dir = root; path = "/" }
+  in
+  let skip = skipped project in
+  Eio_main.run @@ fun env ->
+  Eio.Switch.run @@ fun sw ->
+  match listen ~sw (Eio.Stdenv.net env) port with
+  | exception Eio.Io (e, _) ->
+      Failed (Fmt.str "cannot listen on 127.0.0.1:%d: %a" port Eio.Exn.pp_err e)
+  | listening -> (
+      let port = match Eio.Net.listening_addr listening with `Tcp (_, p) -> p | _ -> port in
+      let url = Printf.sprintf "http://127.0.0.1:%d" port in
+      let origin = match log with None -> Control.Hook | Some _ -> Terminal in
+      let control = Control.create ~root ~url origin in
+      let slots = Sockets.reserve ~sw in
+      Control.signals control ~sw;
+      (* kqueue cannot open a Unix socket during its recursive installation. *)
+      R.clear root;
+      match Watch.start ~root ~skip with
+      | Error e -> Failed ("cannot watch the site: " ^ e)
+      | Ok w ->
+          Fun.protect ~finally:(fun () -> Watch.stop w) @@ fun () ->
+          let socket = R.bind root in
+          let cleanup () =
+            Unix.close socket;
+            (try Unix.unlink ".lfm/dev.sock" with Unix.Unix_error _ -> ());
+            try Fs.rm_rf ".lfm/frames" with Unix.Unix_error _ | Sys_error _ -> ()
+          in
+          Fun.protect ~finally:cleanup @@ fun () ->
+          let unregister = State.register root in
+          Fun.protect ~finally:unregister @@ fun () ->
           let t =
             {
               project;
@@ -583,126 +722,11 @@ let run ?(par = Lfm_par.sequential) ?(port = 8080) ?(open_ = false) ~log project
               listeners = [];
             }
           in
-          let cleanup () = try Sys.remove (running_file root) with Sys_error _ -> () in
-          Fs.write_atomic (running_file root)
-            (Json.to_string (`Assoc [ ("url", `String url); ("pid", `Int (Unix.getpid ())) ]));
-          (* Interrupted as every lfm command is (section 7): 130 for Ctrl-C, 143 for SIGTERM. The
-             lock is the system's and goes with the process. *)
-          let stop code =
-            Sys.Signal_handle
-              (fun _ ->
-                cleanup ();
-                Unix._exit code)
-          in
-          Sys.set_signal Sys.sigint (stop 130);
-          Sys.set_signal Sys.sigterm (stop 143);
-          Fun.protect ~finally:cleanup @@ fun () ->
-          let day () = int_of_float (Unix.gettimeofday () /. 86400.) in
-          let last = ref (day ()) in
-          let skip = skipped project in
-          match Lfm_native.Watch.start ~root:(real root) ~skip with
-          | Error e -> Failed ("cannot watch the site: " ^ e)
-          | Ok w -> (
-              Fun.protect ~finally:(fun () -> Lfm_native.Watch.stop w) @@ fun () ->
-              let compile paths =
-                let snapshot = Snapshot.events ~root ~skip paths in
-                let after = ref None in
-                let on_publish outputs = after := Some (published outputs) in
-                Result.map
-                  (fun (project, v) -> (project, v, !after))
-                  (Lfm_agent.Service.live ~par ~snapshot ~on_publish root)
-              in
-              match compile [] with
-              | Error why -> Failed ("cannot compile the site: " ^ why)
-              | Ok (current, v, after) ->
-                  Option.iter (fun project -> t.project <- project) current;
-                  t.verdict <- Some v;
-                  t.compiling <- false;
-                  t.served <- (match after with None -> existing t.output | Some pages -> pages);
-                  let pages =
-                    match project with
-                    | D.Standalone _ -> 1
-                    | D.Site { pages; _ } -> List.length pages
-                  in
-                  print
-                    (Printf.sprintf "lfm dev  %s  ·  %d page%s  ·  compiled in %.0f ms%s" url pages
-                       (if pages = 1 then "" else "s")
-                       v.ms
-                       (match Verdict.errors v with
-                       | 0 -> ""
-                       | n -> Printf.sprintf "  ·  %d error%s" n (if n = 1 then "" else "s")));
-                  pin url v;
-                  (if open_ then
-                     let opener = if Sys.file_exists "/usr/bin/open" then "open" else "xdg-open" in
-                     try
-                       ignore
-                         (Unix.create_process opener [| opener; url |] Unix.stdin Unix.stdout
-                            Unix.stderr)
-                     with Unix.Unix_error _ -> ());
-                  Eio.Fiber.fork_daemon ~sw (fun () ->
-                      Eio.Net.run_server listening ~on_error:ignore (fun flow _ ->
-                          try connection t flow with _ -> ()));
-                  (* A comment line every few seconds: a browser gone (a reload, a closed tab) is noticed and
-             dropped, so the count of browsers is the count of pages open. *)
-                  Eio.Fiber.fork_daemon ~sw (fun () ->
-                      let rec ping () =
-                        Eio.Time.sleep (Eio.Stdenv.clock env) 5.;
-                        List.iter
-                          (fun s -> if Eio.Stream.length s < 16 then Eio.Stream.add s ": ping\n\n")
-                          t.listeners;
-                        ping ()
-                      in
-                      ping ());
-                  (* Writes into the cache invalidate readers on the next save. They must
-                     never schedule a compile of their own. *)
-                  let state = Filename.concat (real root) ".lfm" in
-                  let images = Filename.concat state "img" in
-                  let pending = ref [] in
-                  let rec loop () =
-                    match
-                      Eio_unix.run_in_systhread (fun () ->
-                          (* Including timer slack and dispatch this coalesces saves for
-                             about 16–20 ms on macOS. *)
-                          Lfm_native.Watch.next ~quiet:0.012 ~timeout:1.0 w)
-                    with
-                    | Error e -> Failed ("the watch ended: " ^ e)
-                    | Ok paths ->
-                        let generated, paths = List.partition (Fs.is_under ~dir:state) paths in
-                        pending :=
-                          List.rev_append (List.filter (Fs.is_under ~dir:images) generated) !pending;
-                        if
-                          List.for_all (fun p -> Fs.temporary (Filename.basename p)) paths
-                          && !last = day ()
-                        then loop ()
-                        else
-                          let changes = List.rev_append paths !pending in
-                          pending := [];
-                          last := day ();
-                          t.compiling <- true;
-                          (* The site as it is now (a page added or removed since start included),
-                           compiled off the event loop: pages, /_dev/ and the event stream keep
-                           answering, and /_dev/ can show the compile running. *)
-                          let result = Eio_unix.run_in_systhread (fun () -> compile changes) in
-                          t.compiling <- false;
-                          (match result with
-                          | Error why -> print ("not compiled: " ^ why)
-                          | Ok (current, v, after) ->
-                              Option.iter (fun project -> t.project <- project) current;
-                              t.verdict <- Some v;
-                              let c =
-                                match after with
-                                | None -> { reload = []; css = [] }
-                                | Some pages ->
-                                    let c = diff t.served pages in
-                                    t.served <- pages;
-                                    c
-                              in
-                              broadcast t c;
-                              Lfm_tty.Log.line log ~pin:(problems url v)
-                                (line t ~root:(real root) ~paths:(files paths) c v));
-                          loop ()
-                  in
-                  loop ())))
+          Eio.Fiber.fork_daemon ~sw (fun () ->
+              Sockets.serve slots listening (fun flow ->
+                  try connection t control flow with Eio.Io _ | End_of_file | Failure _ -> ()));
+          session ~par ~root ~url ~log ~control ~open_ ~sw ~clock:(Eio.Stdenv.clock env) ~slots
+            ~socket ~skip w t)
 
 (* ── Tests ── *)
 

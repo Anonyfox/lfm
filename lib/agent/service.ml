@@ -71,6 +71,13 @@ let around project run =
   if digest <> "" then ignore (record project ~digest ~ms:((Unix.gettimeofday () -. t0) *. 1000.) s);
   s
 
+(* A different terminal build lent us its slot, or the site cannot hold
+   a lock. Check without publishing or storing an unpublished verdict. *)
+let unpublished ~par ~digest project =
+  let start = Unix.gettimeofday () in
+  let s = C.held ~par ~publish:false project in
+  (summary ~digest ~ms:((Unix.gettimeofday () -. start) *. 1000.) s, `Compiled)
+
 (* The verdict of the sources as they are: stored, or compiled now under the site's lock. Waiting
    for another compile usually means it compiled these very sources: after a wait the digest is
    taken again and a verdict it stored is reused, so parallel hooks of one edit compile once. *)
@@ -96,47 +103,62 @@ let verdict ?(par = Lfm_par.sequential) ?(on_wait = ignore) ?(wait = 60.) projec
       in
       match Lfm_compile.Lock.with_lock ~root:(C.root_of project) ~on_wait ~timeout:wait locked with
       | Ok r -> Ok r
-      | Error (Busy m | Cannot_open m) -> Error m)
+      | Error (Busy m) -> Error m
+      | Error (Cannot_open _) -> Ok (unpublished ~par ~digest project))
 
-(* Structural findings have no project and never go to disk. *)
-let discover ?snapshot root compile =
+(* Discovery runs under the same ambient key as every stage of the build. *)
+let discover ?snapshot root f =
   Stage.run ~scope:root ~ambient:(Lfm_compile.Build.ambient (Lfm_research.Day.today ()))
   @@ fun () ->
   Option.iter Stage.snapshot snapshot;
-  match Prof.stage "discover" (fun () -> Lfm_compile.Project.discover root) with
-  | Ok project -> Result.map (fun (v, how) -> (Some project, v, how)) (compile project)
-  | Error ds ->
-      Ok
-        ( None,
-          {
-            Verdict.digest =
-              "structure-"
-              ^ Digest.to_hex
-                  (Digest.string (String.concat "\n" (List.map Lfm_base.Diagnostic.key ds)));
-            pages = 0;
-            ms = 0.;
-            findings = ds;
-            published = false;
-            time = Unix.gettimeofday ();
-            next = "fix the first error above and compile again";
-            progress = "";
-            unfinished = "";
-            scores = [];
-          },
-          `Compiled )
+  f (Prof.stage "discover" (fun () -> Lfm_compile.Project.discover root))
 
-let judge ?par ?on_wait ?wait root = discover root (verdict ?par ?on_wait ?wait)
+let judge ?(par = Lfm_par.sequential) ?on_wait ?wait ?(borrowed = false) root =
+  discover root @@ function
+  | Error findings ->
+      let digest =
+        "structure-"
+        ^ Digest.to_hex (Digest.string (String.concat "\n" (List.map Diagnostic.key findings)))
+      in
+      Ok (None, summary ~digest ~ms:0. { C.no_work with findings }, `Compiled)
+  | Ok project ->
+      let result =
+        if borrowed then Ok (unpublished ~par ~digest:(Sources.snapshot project) project)
+        else verdict ~par ?on_wait ?wait project
+      in
+      Result.map (fun (v, how) -> (Some project, v, how)) result
 
 let live ~par ~snapshot ~on_publish root =
   let start = Unix.gettimeofday () in
-  Result.map (fun (project, v, _) -> (project, v))
-  @@ discover ~snapshot root
-  @@ fun project ->
-  match
-    Lfm_compile.Lock.with_lock ~root:(C.root_of project) (fun () -> C.held ~par ~on_publish project)
-  with
-  | Error (Busy m | Cannot_open m) -> Error m
-  | Ok s -> Ok (summary ~digest:"" ~ms:((Unix.gettimeofday () -. start) *. 1000.) s, `Compiled)
+  discover ~snapshot root @@ fun found ->
+  let project, s =
+    match found with
+    | Error findings -> (None, { C.no_work with findings })
+    | Ok p -> (Some p, C.held ~par ~on_publish p)
+  in
+  let digest = Printf.sprintf "%s-%h" Stage.build_id start in
+  let v = summary ~digest ~ms:((Unix.gettimeofday () -. start) *. 1000.) s in
+  (try Verdict.append root v with Sys_error _ | Unix.Unix_error _ -> ());
+  (project, v, s)
+
+let remote root =
+  let deadline = Unix.gettimeofday () +. 3. in
+  let rec ask () =
+    match Rpc.call ~timeout:60. root (Rpc.request (Check Compile)) with
+    | Some (Answer (_, a)) -> Details.decode a.verdict a.details
+    | None
+      when Unix.gettimeofday () < deadline && Sys.file_exists (Filename.concat root ".lfm/lock")
+      -> (
+        (* A starter can own the lock before the socket is ready. Don't wait for
+           that lock as if it were held by a short-lived cold compile. *)
+        match Lfm_compile.Lock.try_start ~root ignore with
+        | Error (Busy _) ->
+            Unix.sleepf 0.01;
+            ask ()
+        | _ -> None)
+    | _ -> None
+  in
+  ask ()
 
 (* ── Tests ── *)
 
@@ -207,9 +229,17 @@ let%test
   Testsite.write root "index/page.html" "{{";
   let second = run [ Filename.concat root "index/page.html" ] in
   match (first, quiet, second) with
-  | Ok (_, v), Ok (_, same), Ok (_, bad) ->
+  | (_, v, _), (_, same, _), (_, bad, _) ->
       stayed && v.findings = same.findings && v.published && (not bad.published) && outputs <> []
       && !published = []
       && (not (Sys.file_exists (State.file root "sources")))
       && Verdict.latest root = None
+      && Sys.file_exists (Verdict.events root)
+
+let%test "when the site cannot hold a lock the hook still checks it without publishing" =
+  site @@ fun project ->
+  let root = C.root_of project in
+  Fs.write_atomic (Filename.concat root ".lfm") "occupied";
+  match verdict project with
+  | Ok (v, `Compiled) -> v.pages = 1 && (not v.published) && Verdict.find root v.digest = None
   | _ -> false

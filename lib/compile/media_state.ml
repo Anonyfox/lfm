@@ -89,7 +89,11 @@ let all t =
 
 let write_cached t ~file name text =
   let path = Filename.concat t.cache name in
-  match if not (Sys.file_exists path) then Fs.write_atomic path text with
+  match
+    if not (Sys.file_exists path) then (
+      Fs.write_atomic path text;
+      Option.iter (Stage.produced path) (Fs.observing_with None (fun () -> Fs.stamp path)))
+  with
   | () ->
       t.written <- name :: t.written;
       Some path

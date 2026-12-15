@@ -26,6 +26,10 @@ val unhooked : unit -> Harness.t list
 type status = { harness : Harness.t; on_machine : bool; hooked : bool; works : bool }
 
 val status : unit -> status list
+(** Installation and offline self-test results for every harness. *)
+
+val running : unit -> Rpc.status list
+(** The sites whose sockets answered, with their current memory use. *)
 
 val wait : ?timeout:float -> string -> Lfm_base.Json.t option
-(** Blocks until the event stream of the project at this root gets a line, and answers it. *)
+(** The next verdict event from dev or its fallback journal. [None] on timeout. *)

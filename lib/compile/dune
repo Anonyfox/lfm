@@ -23,6 +23,9 @@
   eio_main
   unix
   lfm_testkit)
+ (foreign_stubs
+  (language c)
+  (names lfm_lock_stubs))
  (inline_tests
   (backend fennec_hunt_runner)
   (deps

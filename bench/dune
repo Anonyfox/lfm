@@ -3,7 +3,7 @@
 
 (executable
  (name budgets)
- (modules budgets)
+ (modules budgets idle)
  (libraries unix))
 
 ; bennett.txt: Arnold Bennett, "How to Live on 24 Hours a Day" (1908, public domain, Project

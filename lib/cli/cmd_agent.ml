@@ -65,6 +65,12 @@ let run ~json (action : Spec.agent) (p : Args.parsed) =
            ~next:"run lfm agent attach to install them again")
   | Status ->
       let all = A.Agent.status () in
+      let devs = A.Agent.running () in
+      let date seconds =
+        let tm = Unix.localtime seconds in
+        Printf.sprintf "%04d-%02d-%02d %02d:%02d:%02d" (tm.tm_year + 1900) (tm.tm_mon + 1)
+          tm.tm_mday tm.tm_hour tm.tm_min tm.tm_sec
+      in
       let broken = List.filter (fun (s : A.Agent.status) -> not s.works) all in
       let body caps =
         String.concat ""
@@ -75,6 +81,14 @@ let run ~json (action : Spec.agent) (p : Args.parsed) =
                  (if s.hooked then T.styled caps T.Green "hooked" else "not hooked")
                  (if s.works then "self-test passed" else T.styled caps T.Red "self-test FAILED"))
              all)
+        ^ String.concat ""
+            (List.map
+               (fun (s : A.Rpc.status) ->
+                 Printf.sprintf
+                   "  lfm dev  %s  %s  ·  started %s  ·  last request %s  ·  %.1f MiB resident\n"
+                   (Render.printable s.site) (Render.printable s.url) (date s.started) (date s.last)
+                   (float s.resident /. 1048576.))
+               devs)
       in
       print_report ~json ~strict:false ~body
         (Report.make "agent"
@@ -91,6 +105,7 @@ let run ~json (action : Spec.agent) (p : Args.parsed) =
                 (List.length all))
            ~data:
              [
+               ("devs", `List (List.map A.Rpc.info devs));
                ( "harnesses",
                  `List
                    (List.map
@@ -107,7 +122,7 @@ let run ~json (action : Spec.agent) (p : Args.parsed) =
            ~next:"run lfm agent attach to hook the harnesses on this machine")
   | Wait -> (
       let dir = match p.positionals with d :: _ -> d | [] -> Sys.getcwd () in
-      match A.Hook.project_of (Fs.absolute dir) with
+      match A.Hook.root_of (Fs.absolute dir) with
       | None ->
           print_report ~json ~strict:false
             (Report.make "agent"
@@ -118,8 +133,8 @@ let run ~json (action : Spec.agent) (p : Args.parsed) =
                      ~fix:"Run it inside a site or page.";
                  ]
                ~next:"run lfm agent wait inside a site")
-      | Some project -> (
-          match A.Agent.wait (A.State.root project) with
+      | Some root -> (
+          match A.Agent.wait root with
           | Some event ->
               print_report ~json ~strict:false
                 (Report.make "agent" ~headline:"a new verdict"

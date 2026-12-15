@@ -4,6 +4,17 @@
 open Lfm_base
 open Lfm_site
 
+type brief = {
+  path : string;
+  phase : Brief.phase;
+  in_site : bool;
+  stores_only : bool;
+  empty : bool;
+  progress : string;
+  data : Lfm_base.Json.t;
+}
+(** A page’s part of the report. The parsed concept and research stay in the compiler. *)
+
 type summary = {
   pages : int;
   deliverables : Build.deliverable list;
@@ -14,7 +25,7 @@ type summary = {
   hinted : int;
   sized : int;
   critical : int;
-  briefs : Brief.page list;
+  briefs : brief list;
   pages_seen : Lfm_check.Site.page list;
   scored : Build.scored list;
 }
@@ -90,8 +101,31 @@ let same_files (a, b, c) (x, y, z) =
   in
   List.equal same a x && List.equal same b y && List.equal same c z
 
+let brief (b : Brief.page) =
+  let progress =
+    if b.phase <> Brief.Research then ""
+    else
+      let module R = Lfm_research.Research in
+      let r = b.research in
+      (* A named shortfall halves the minimums, never lower. *)
+      let need n = if r.shortfalls = [] then n else (n + 1) / 2 in
+      Printf.sprintf "research %d/%d voices \xc2\xb7 %d/%d platforms \xc2\xb7 %d/%d peers%s"
+        r.voices (need R.min_voices) (List.length r.platforms) (need R.min_platforms) r.peers
+        (need R.min_peers)
+        (if r.shortfalls = [] then "" else " (shortfall named: half the minimums)")
+  in
+  {
+    path = b.path;
+    phase = b.phase;
+    in_site = b.in_site;
+    stores_only = b.stores_only;
+    empty = Lfm_research.Research_check.empty b.research;
+    progress;
+    data = Brief.to_json b;
+  }
+
 (* The compile itself, for a caller that holds the site's lock. *)
-let held ?on_publish ~par project =
+let held ?(publish = true) ?on_publish ~par project =
   let root = root_of project in
   (* Listing images are kept beside the page images, by their content (design 6.6). *)
   Lfm_deliver.Painted.at (Filename.concat root ".lfm/listing");
@@ -108,12 +142,13 @@ let held ?on_publish ~par project =
       hinted = r.hinted;
       sized = r.sized;
       critical = r.critical;
-      briefs = r.briefs;
+      briefs = List.map brief r.briefs;
       pages_seen = r.pages_seen;
       scored = r.scored;
     }
   in
-  if List.exists (fun (d : Diagnostic.t) -> d.severity = Severity.Error) r.findings then summary
+  if (not publish) || List.exists (fun (d : Diagnostic.t) -> d.severity = Severity.Error) r.findings
+  then summary
   else
     let dir = Build.output_dir project in
     let live = Option.is_some on_publish && not r.partial in
@@ -214,7 +249,7 @@ let book_step (s : summary) =
 
 (* A page whose products all sell in shops or stores is optional once they are all built: a book
    in its stores, a printable or spreadsheet with [sell: shops]. Its deliverables, then. *)
-let optional_page (s : summary) (b : Brief.page) =
+let optional_page (s : summary) (b : brief) =
   let own = List.filter (fun (d : Build.deliverable) -> d.page = b.path) s.deliverables in
   if
     b.stores_only && own <> []
@@ -226,18 +261,16 @@ let optional_page (s : summary) (b : Brief.page) =
 
 let unfinished (s : summary) =
   List.fold_left
-    (fun acc (b : Brief.page) ->
+    (fun acc (b : brief) ->
       if b.phase = Brief.Built || optional_page s b <> None then acc
       else
-        match acc with
-        | Some (b' : Brief.page) when rank b'.phase <= rank b.phase -> acc
-        | _ -> Some b)
+        match acc with Some (b' : brief) when rank b'.phase <= rank b.phase -> acc | _ -> Some b)
     None s.briefs
 
 (* The products built for shops whose page is optional and not built. *)
 let shelved (s : summary) =
   List.concat_map
-    (fun (b : Brief.page) ->
+    (fun (b : brief) ->
       if b.phase = Brief.Built then [] else Option.value (optional_page s b) ~default:[])
     s.briefs
 
@@ -255,9 +288,7 @@ let next (s : summary) =
   (* A standalone page, or a site's only page, is the page; in a site the pages are named. *)
   let named phase =
     let paths =
-      List.filter_map
-        (fun (b : Brief.page) -> if b.phase = phase then Some b.path else None)
-        s.briefs
+      List.filter_map (fun (b : brief) -> if b.phase = phase then Some b.path else None) s.briefs
     in
     let who =
       if List.length s.briefs <= 1 then ""
@@ -355,7 +386,7 @@ let next (s : summary) =
         match earliest with
         | Some ({ phase = Brief.Research; _ } as b) ->
             step Brief.Research "lfm-research"
-              (if Lfm_research.Research_check.empty b.research then
+              (if b.empty then
                  if b.in_site then
                    "collect real buyer voices and competitor pages into research/, what every page \
                     shares into the site's _research/"
@@ -395,21 +426,14 @@ let next (s : summary) =
 (* Where the research of the first page still in the research phase stands, against its minimums:
    "research 42/60 voices · 4/5 platforms · 8/12 peers". *)
 let progress (s : summary) =
-  match List.find_opt (fun (b : Brief.page) -> b.phase = Brief.Research) s.briefs with
+  match List.find_opt (fun (b : brief) -> b.phase = Brief.Research) s.briefs with
   | None -> ""
   | Some b ->
-      let module R = Lfm_research.Research in
-      let r = b.research in
       let who =
         if List.length s.briefs <= 1 then ""
         else (if b.path = "/" then "home" else String.sub b.path 1 (String.length b.path - 1)) ^ " "
       in
-      (* A named shortfall halves the minimums, never lower. *)
-      let need n = if r.shortfalls = [] then n else (n + 1) / 2 in
-      Printf.sprintf "%sresearch %d/%d voices \xc2\xb7 %d/%d platforms \xc2\xb7 %d/%d peers%s" who
-        r.voices (need R.min_voices) (List.length r.platforms) (need R.min_platforms) r.peers
-        (need R.min_peers)
-        (if r.shortfalls = [] then "" else " (shortfall named: half the minimums)")
+      who ^ b.progress
 
 let next_json n =
   `Assoc
@@ -660,17 +684,18 @@ let%fixture research =
   }
 
 let%fixture page ?(stores_only = true) () =
-  {
-    Brief.path = "/";
-    dir = ".";
-    research;
-    research_findings = 0;
-    concept = None;
-    starter = true;
-    in_site = false;
-    stores_only;
-    phase = Brief.Research;
-  }
+  brief
+    {
+      Brief.path = "/";
+      dir = ".";
+      research;
+      research_findings = 0;
+      concept = None;
+      starter = true;
+      in_site = false;
+      stores_only;
+      phase = Brief.Research;
+    }
 
 let%fixture made ?(stores = true) ?(owner = []) ?step kind =
   {

@@ -3,6 +3,8 @@
 type run = {
   scope : string;
   start : float;
+  generated : (string, Fs.stamp) Hashtbl.t;
+  guard : Mutex.t;
   mutable snapshot : Snapshot.t option;
   ambient : Digest.t;
 }
@@ -35,10 +37,10 @@ let worker () =
   fun f -> with_run run (fun () -> Fs.observing_with observer f)
 
 (* The executable's identity is fixed for the lifetime of this process, even if replaced on disk. *)
-let build =
-  Shared.once (fun () ->
-      let file = Sys.executable_name in
-      (file, Fs.stamp file))
+let build_id =
+  let file = Sys.executable_name in
+  let identity = match Fs.stamp file with None -> file | Some s -> Fs.stamp_text s in
+  Digest.to_hex (Digest.string identity)
 
 let ambient ~date ~options =
   let env =
@@ -46,7 +48,7 @@ let ambient ~date ~options =
     |> List.filter (String.starts_with ~prefix:"LFM_")
     |> List.sort compare
   in
-  Digest.string (Marshal.to_string (build (), date, env, options, Sys.getcwd ()) [])
+  Digest.string (Marshal.to_string (build_id, date, env, options, Sys.getcwd ()) [])
 
 let active () = Option.is_some (Domain.DLS.get current)
 
@@ -60,8 +62,24 @@ let run ~scope ~ambient f =
   match Domain.DLS.get current with
   | Some r when r.scope = scope && r.ambient = ambient -> f ()
   | _ ->
-      let r = { scope; ambient; snapshot = None; start = Unix.gettimeofday () } in
+      let r =
+        {
+          scope;
+          ambient;
+          generated = Hashtbl.create 16;
+          guard = Mutex.create ();
+          snapshot = None;
+          start = Unix.gettimeofday ();
+        }
+      in
       Fun.protect ~finally:(fun () -> advance scope) (fun () -> with_run (Some r) f)
+
+(* A content-addressed file we just installed atomically is complete before its
+   first read. Only that exact stamp qualifies. Replacements remain racy. *)
+let produced file stamp =
+  Option.iter
+    (fun run -> Mutex.protect run.guard (fun () -> Hashtbl.replace run.generated file stamp))
+    (Domain.DLS.get current)
 
 let snapshot s = Option.iter (fun r -> r.snapshot <- Some s) (Domain.DLS.get current)
 let hash file = try Some (Digest.file file) with Sys_error _ -> None
@@ -123,7 +141,9 @@ let compute ?(keep = fun _ -> true) memo page input make =
         let digest =
           match event with
           | Fs.Lookup (Some s) when not (Fs.settled ~now:run.start s) -> (
-              if s.mtime >= run.start || s.ctime >= run.start then (
+              if Mutex.protect run.guard (fun () -> Hashtbl.find_opt run.generated file = Some s)
+              then None
+              else if s.mtime >= run.start || s.ctime >= run.start then (
                 Atomic.set stable false;
                 None)
               else
@@ -236,3 +256,21 @@ let%test "recent equal stamps require equal bytes and a future stamp never survi
   let third = check () in
   first = "a" && second = "b" && third = "b"
   && run ~scope ~ambient (fun () -> find memo file () = None)
+
+let%test "one atomic product is reusable immediately, a later replacement is racy" =
+  Lfm_testkit.with_temp_dir "generated" @@ fun scope ->
+  let file = Filename.concat scope "x" and memo = create () in
+  let build f = run ~scope ~ambient:"a" f in
+  let load () = compute memo file () (fun () -> Fs.read file) in
+  build (fun () ->
+      Fs.write_atomic file "first";
+      produced file (Option.get (Fs.stamp file));
+      load ())
+  = Some "first"
+  && build (fun () -> find memo file ()) = Some (Some "first")
+  && build (fun () ->
+         produced file (Option.get (Fs.stamp file));
+         Fs.write_atomic file "next";
+         load ())
+     = Some "next"
+  && build (fun () -> find memo file ()) = None

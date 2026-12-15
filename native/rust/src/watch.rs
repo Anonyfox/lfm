@@ -9,12 +9,15 @@ use notify::{EventKind, RecursiveMode, Watcher};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeSet, HashMap};
 use std::path::PathBuf;
+use std::io::Write;
+use std::os::unix::{io::AsRawFd, net::UnixStream};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 struct Watch {
     watcher: notify::RecommendedWatcher,
+    _ready: UnixStream,
     events: Receiver<notify::Result<notify::Event>>,
     root: PathBuf,
     children: BTreeSet<PathBuf>,
@@ -32,10 +35,15 @@ fn raise_file_limit() {
     unsafe {
         let mut l = libc::rlimit { rlim_cur: 0, rlim_max: 0 };
         if libc::getrlimit(libc::RLIMIT_NOFILE, &mut l) == 0 {
-            // macOS refuses more than OPEN_MAX for the soft limit, whatever the hard one says.
-            let max = if cfg!(target_os = "macos") { l.rlim_max.min(10240) } else { l.rlim_max };
-            if l.rlim_cur < max {
-                l.rlim_cur = max;
+            // OPEN_MAX limits the length of poll's array on Darwin. The process
+            // can still open more files than that for kqueue. Older kernels
+            // that refuse the hard limit still get the portable ceiling.
+            let old = l.rlim_cur;
+            l.rlim_cur = l.rlim_max;
+            if old < l.rlim_cur && libc::setrlimit(libc::RLIMIT_NOFILE, &l) != 0
+                && cfg!(target_os = "macos") && old < 10240
+            {
+                l.rlim_cur = l.rlim_max.min(10240);
                 let _ = libc::setrlimit(libc::RLIMIT_NOFILE, &l);
             }
         }
@@ -46,7 +54,7 @@ fn raise_file_limit() {
 struct Start { root: String, skip: Vec<String> }
 
 #[derive(Serialize)]
-struct Started { id: u64 }
+struct Started { id: u64, fd: i32 }
 
 // A swap of the output changes its parent's directory on kqueue. Report the names
 // added or removed there, leaving out the output as for a named event. A rescan
@@ -61,20 +69,37 @@ pub fn start(frame: &Frame) -> Result<Vec<u8>, String> {
     let req: Start = serde_json::from_slice(frame.header).map_err(|e| format!("bad request: {e}"))?;
     raise_file_limit();
     let (tx, rx) = channel();
-    let mut watcher = notify::recommended_watcher(move |e| { let _ = tx.send(e); }).map_err(|e| e.to_string())?;
+    // A readable descriptor lets the server sleep until a change, a request or a deadline.
+    // The channel owns the events. A full socket is already readable.
+    let (ready, mut signal) = UnixStream::pair().map_err(|e| e.to_string())?;
+    signal.set_nonblocking(true).map_err(|e| e.to_string())?;
+    let fd = ready.as_raw_fd();
+    let mut watcher = notify::recommended_watcher(move |e: notify::Result<notify::Event>| {
+        // inotify reports our own reads. Only a writer closing can represent a save.
+        if let Ok(ref event) = e
+            && !event.need_rescan()
+            && matches!(event.kind, EventKind::Access(kind) if kind != AccessKind::Close(AccessMode::Write))
+        {
+            return;
+        }
+        if tx.send(e).is_ok() {
+            while matches!(signal.write(&[1]), Err(ref e) if e.kind() == std::io::ErrorKind::Interrupted) {}
+        }
+    }).map_err(|e| e.to_string())?;
     watcher.watch(std::path::Path::new(&req.root), RecursiveMode::Recursive).map_err(|e| e.to_string())?;
     static NEXT: OnceLock<Mutex<u64>> = OnceLock::new();
     let id = { let mut n = lock(NEXT.get_or_init(Default::default)); *n += 1; *n };
     let root = PathBuf::from(req.root);
     let watch = Watch {
         watcher,
+        _ready: ready,
         events: rx,
         children: children(&root)?,
         root,
         skip: req.skip.into_iter().map(PathBuf::from).collect(),
     };
     lock(watches()).insert(id, Arc::new(Mutex::new(watch)));
-    answer(&Started { id })
+    answer(&Started { id, fd })
 }
 
 #[derive(Deserialize)]
@@ -103,11 +128,6 @@ pub fn next(frame: &Frame) -> Result<Vec<u8>, String> {
                 return;
             }
         };
-        // inotify reports the compiler opening its own inputs. Only the closing
-        // of a writer can represent a save among access events.
-        if matches!(e.kind, EventKind::Access(kind) if kind != AccessKind::Close(AccessMode::Write)) {
-            return;
-        }
         for p in e.paths {
             if p == w.root && matches!(e.kind, EventKind::Modify(ModifyKind::Data(_) | ModifyKind::Any)) {
                 *directory = true;

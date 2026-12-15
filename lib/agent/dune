@@ -8,10 +8,15 @@
   lfm_research
   lfm_site
   lfm_compile
+  lfm_check
+  lfm_native
   lfm_par
   digestif
   unix
   lfm_testkit)
+ (foreign_stubs
+  (language c)
+  (names lfm_process_stubs))
  (inline_tests
   (backend fennec_hunt_runner))
  (preprocess

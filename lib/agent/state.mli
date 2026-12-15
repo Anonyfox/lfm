@@ -23,3 +23,18 @@ val shared : string -> string
 val with_base : string -> (unit -> 'a) -> 'a
 (** [with_base dir f]: [f] with [dir] in place of [$XDG_STATE_HOME] for every site's state; the
     process environment is never changed. *)
+
+val register : string -> unit -> unit
+(** Record the site for discovery by [agent status]. Returns the cleanup action. *)
+
+val registered : unit -> string list
+(** Recorded site roots. A socket must still answer before the site counts as running. *)
+
+type attribution = { time : float; path : string; sessions : string list }
+(** One change, its site-relative file and the sessions to which it was attributed. *)
+
+val record : string -> attribution -> unit
+(** Append a change to the site’s bounded ledger. *)
+
+val history : string -> attribution list
+(** The surviving changes in order, ignoring a torn final entry. *)

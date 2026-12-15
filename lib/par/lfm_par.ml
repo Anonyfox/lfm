@@ -10,7 +10,13 @@ type pool = {
   mutable domains : unit Domain.t list;
 }
 
-type t = Sequential | Pool of { pool : pool Lazy.t; workers : int }
+type t = Sequential | Pool of { pool : pool Lazy.t; workers : int; utility : bool }
+
+external priority : bool -> bool = "lfm_background"
+
+let utility f =
+  ignore (priority true);
+  Fun.protect ~finally:(fun () -> ignore (priority false)) f
 
 let sequential = Sequential
 
@@ -73,7 +79,24 @@ let run ?domains f =
     let pool = lazy (start workers) in
     Fun.protect
       ~finally:(fun () -> if Lazy.is_val pool then finish (Lazy.force pool))
-      (fun () -> f (Pool { pool; workers }))
+      (fun () -> f (Pool { pool; workers; utility = false }))
+
+(* Utility QoS can be restored. Linux nice cannot, so let an expendable thread
+   and its own workers inherit the lower priority, never an Eio or foreground worker. *)
+let background par f =
+  if priority false then
+    utility (fun () ->
+        f (match par with Sequential -> Sequential | Pool p -> Pool { p with utility = true }))
+  else
+    let answer = ref None in
+    let job () =
+      ignore (priority true);
+      answer :=
+        Some
+          (match run f with v -> Ok v | exception e -> Error (e, Printexc.get_raw_backtrace ()))
+    in
+    Thread.join (Thread.create job ());
+    match Option.get !answer with Ok v -> v | Error (e, bt) -> Printexc.raise_with_backtrace e bt
 
 (* Small work is not worth a hand-off: a chunk is at least this many elements. *)
 let min_chunk = 4
@@ -88,7 +111,7 @@ let map ?(light = false) ?(heavy = false) t f l =
   (* A map from inside a worker runs where it is: the pool never waits on itself. *)
   | Pool _ when not (Domain.is_main_domain ()) -> List.map f l
   | Pool { pool; _ } when light && not (Lazy.is_val pool) -> List.map f l
-  | Pool { pool; workers } ->
+  | Pool { pool; workers; utility = low } ->
       let a = Array.of_list l in
       let n = Array.length a in
       if n < if light then light_min else if heavy then 2 else 2 * min_chunk then List.map f l
@@ -120,7 +143,7 @@ let map ?(light = false) ?(heavy = false) t f l =
             for c = 1 to chunks - 1 do
               Queue.add
                 (fun () ->
-                  work c;
+                  if low then utility (fun () -> work c) else work c;
                   Mutex.protect m (fun () ->
                       decr left;
                       if !left = 0 then Condition.signal all_done))

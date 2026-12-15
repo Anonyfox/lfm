@@ -11,4 +11,11 @@ val next : ?timeout:float -> ?quiet:float -> t -> (string list, string) result
     until nothing changed for [quiet] (default 0.02); [[]] when nothing changed in time. Blocks; the
     OCaml runtime is free meanwhile. *)
 
+val ready : t -> Unix.file_descr
+(** Readable when a change is queued. Borrowed until [stop]. *)
+
+val drain : t -> (string list, string) result
+(** Consume all pending changes without waiting. An empty list means no relevant changes. *)
+
 val stop : t -> unit
+(** End the watch and release its event descriptor. *)

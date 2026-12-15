@@ -21,7 +21,13 @@ type t = {
 val none : t
 (** No page rendered (the site's config or model has errors). *)
 
-val components : string -> string list -> Lfm_tmpl.Component.t list * Lfm_base.Diagnostic.t list
+type component
+(** A checked component and the inputs its clean callers depend on. *)
+
+val definition : component -> Lfm_tmpl.Component.t
+(** Its definition with exact diagnostic positions. *)
+
+val components : string -> string list -> component list * Lfm_base.Diagnostic.t list
 (** The components in [_shared/] under the root, by name: parsed, structured, their inputs inferred.
 *)
 
@@ -29,7 +35,7 @@ val run :
   ?par:Lfm_par.t ->
   site:Lfm_tmpl.Value.t ->
   site_shape:Lfm_tmpl.Check.shape ->
-  comps:Lfm_tmpl.Component.t list ->
+  comps:component list ->
   whole:bool ->
   (Lfm_site.Discover.page * Lfm_tmpl.Value.t) list ->
   t

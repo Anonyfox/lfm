@@ -1,5 +1,5 @@
 (* The hook a harness runs after a tool and at the end of a turn (section 8). It finds the site the
-   tool touched, takes the verdict of its sources (stored, or compiled now in-process) and tells the
+   tool touched, asks the running dev for the verdict of its sources and tells the
    agent only what changed since this session last looked: nothing, a tick, or the new findings with
    their fixes. At the end of a turn, a site this session touched that has errors blocks it, once per
    verdict. Plain text, about 600 characters at most. *)
@@ -47,6 +47,7 @@ let cwd j =
 
 (* The folder of the site above a folder: the nearest lfm-root.json, else the page's own lfm.json. *)
 let root_of dir =
+  let dir = Fs.absolute dir in
   let rec up d f =
     if f d then Some d
     else
@@ -54,11 +55,10 @@ let root_of dir =
       if p = d then None else up p f
   in
   let has name d = Sys.file_exists (Filename.concat d name) in
-  match up dir (has "lfm-root.json") with Some r -> Some r | None -> up dir (has "lfm.json")
-
-let project_of dir =
-  Option.bind (root_of dir) (fun t ->
-      match D.discover Lfm_compile.Project.fs t with Ok p -> Some p | Error _ -> None)
+  let root =
+    match up dir (has "lfm-root.json") with Some r -> Some r | None -> up dir (has "lfm.json")
+  in
+  Option.map (fun r -> try Unix.realpath r with Unix.Unix_error _ -> r) root
 
 let start_dir file cwd =
   let abs f = if Filename.is_relative f then Filename.concat cwd f else f in
@@ -113,8 +113,8 @@ let write_cursor file c =
   with Sys_error _ | Unix.Unix_error _ -> ()
 
 (* The sites a session touched, for the gate at the end of its turn. *)
-let sessions_file harness session =
-  State.shared (Printf.sprintf "sessions/%s-%s" harness (Digest.to_hex (Digest.string session)))
+let lease harness session = harness ^ "-" ^ Digest.to_hex (Digest.string session)
+let sessions_file harness session = State.shared ("sessions/" ^ lease harness session)
 
 let touched harness session =
   match Fs.read (sessions_file harness session) with
@@ -247,7 +247,7 @@ let log root ~(harness : Harness.t) ~session ~event ~tool ~t0 text =
    belong, a page without its template) has nothing to compile: its verdict is those findings, under
    a digest of them, so it is told once and gates the end of the turn like any error. *)
 let after_tool ~verdict ~(harness : Harness.t) ~t0 json =
-  let file = edited json in
+  let file = Option.map (Fs.absolute ~cwd:(cwd json)) (edited json) in
   match root_of (start_dir file (cwd json)) with
   | None -> ""
   | Some root ->
@@ -256,8 +256,8 @@ let after_tool ~verdict ~(harness : Harness.t) ~t0 json =
       let cursor = read_cursor cf in
       touch harness.id s root;
       let text =
-        match verdict root with
-        | Ok (project, (v : Verdict.t), _) ->
+        match verdict root file with
+        | Ok (name, (v : Verdict.t)) ->
             write_cursor cf
               {
                 digest = v.digest;
@@ -266,7 +266,7 @@ let after_tool ~verdict ~(harness : Harness.t) ~t0 json =
                 next = v.next;
                 progress = v.progress;
               };
-            feedback ~root ~name:(place root project file) ~cursor v
+            feedback ~root ~name ~cursor v
         | Error why ->
             (* The cursor stays: what this tool changed is told with the next one. *)
             Printf.sprintf
@@ -283,9 +283,9 @@ let at_stop ~verdict ~(harness : Harness.t) ~t0 json =
   let block =
     List.find_map
       (fun root ->
-        match verdict root with
+        match verdict root None with
         | Error _ -> None
-        | Ok (project, (v : Verdict.t), _) ->
+        | Ok (name, (v : Verdict.t)) ->
             let cf = cursor_file root harness.id s in
             let cursor = read_cursor cf in
             let blocked = match cursor with Some c -> c.blocked | None -> "" in
@@ -306,8 +306,7 @@ let at_stop ~verdict ~(harness : Harness.t) ~t0 json =
                 Some
                   (cap
                      (Printf.sprintf
-                        "%s has %s: %s %s %s Fix it before finishing; lfm compile shows all."
-                        (place root project None)
+                        "%s has %s: %s %s %s Fix it before finishing; lfm compile shows all." name
                         (plural (Verdict.errors v) "error")
                         (Rule_id.to_string first.rule) (where root first) first.message))
               else
@@ -318,7 +317,7 @@ let at_stop ~verdict ~(harness : Harness.t) ~t0 json =
                         "%s is still in the %s phase, so it is not done. next  %s. Continue with \
                          it; if only the user can unblock it, say what they need to decide and \
                          finish."
-                        (place root project None) v.unfinished v.next))))
+                        name v.unfinished v.next))))
       (touched harness.id s)
   in
   List.iter
@@ -362,23 +361,90 @@ let claimed json ~stop =
    inside the harness's own timeout ({!Harness.timeout}), so the hook always answers itself and is
    never killed mid-compile. *)
 let wait = 0.6 *. float_of_int Harness.timeout
+let marker key = State.shared ("sessions/" ^ key ^ ".open")
 
-(* The hook's whole answer, as the harness wants it on stdout. Never fails the harness: a problem
-   here answers nothing. *)
-let run ?(par = Lfm_par.sequential) ?(wait = wait) ~(harness : Harness.t) ~stop ~input () =
+let lifecycle json =
+  match
+    List.find_map
+      (fun k -> str [ k ] json)
+      [ "hook_event_name"; "hookEventName"; "event_name"; "event" ]
+  with
+  | Some ("SessionStart" | "sessionStart" | "TaskStart" | "TaskResume") -> `Start
+  | Some ("SessionEnd" | "sessionEnd" | "TaskCancel" | "TaskComplete") -> `End
+  | _ when field [ "taskStart" ] json <> None || field [ "taskResume" ] json <> None -> `Start
+  | _ when field [ "taskComplete" ] json <> None || field [ "taskCancel" ] json <> None -> `End
+  | _ -> `Tool
+
+let local ~par ~wait ~borrowed root file =
+  Result.map (fun (p, v, _) -> (place root p file, v)) (Service.judge ~par ~wait ~borrowed root)
+
+let ask ~par ~deadline ~harness ~session root file =
+  let key = lease harness session in
+  let lease = if Sys.file_exists (marker key) then Some key else None in
+  let fallback borrowed () =
+    local ~par ~wait:(max 0. (deadline -. Unix.gettimeofday ())) ~borrowed root file
+  in
+  let notice why =
+    let path = cursor_file root harness session ^ ".notice" in
+    if Fs.read path = Some why then ""
+    else (
+      Fs.write_atomic path why;
+      "lfm dev " ^ why ^ " · checking the whole site in this hook")
+  in
+  match
+    Rpc.ask ~deadline ~fallback:(fallback true) root (Rpc.request ?lease ?file (Check Hook))
+  with
+  | `Answer (answer, started) ->
+      let note = match started with Some url -> "lfm dev started · preview " ^ url | None -> "" in
+      (note, Ok (answer.place, answer.verdict))
+  | `Fallback r -> (notice "is running another build in a terminal", r)
+  | `Unavailable why -> (notice ("unavailable: " ^ why), fallback false ())
+  | `Timeout -> ("", Error "The compile is still running.")
+
+let answer ~ask ~(harness : Harness.t) ~stop ~input =
   let t0 = Unix.gettimeofday () in
-  let verdict root = Service.judge ~par ~wait root in
   let json = match Json.of_string input with Ok j -> j | Error _ -> `Assoc [] in
+  let s = session json in
+  let key = lease harness.id s in
+  let note = ref "" in
+  let verdict root file =
+    let n, r = ask ~t0 ~harness:harness.id ~session:s root file in
+    note := n;
+    r
+  in
   try
-    if claimed json ~stop then ""
-    else if stop then
-      match (at_stop ~verdict ~harness ~t0 json, harness.render_block) with
-      | Some reason, Some block -> block ~reason
-      | _ -> ""
-    else harness.render_feedback ~text:(after_tool ~verdict ~harness ~t0 json)
+    match lifecycle json with
+    | `Start ->
+        Fs.write_atomic (marker key) "";
+        harness.render_feedback ~text:""
+    | `End ->
+        (try Sys.remove (marker key) with Sys_error _ -> ());
+        List.iter
+          (fun root -> ignore (Rpc.call ~timeout:0.5 root (Rpc.request ~lease:key End)))
+          (touched harness.id s);
+        harness.render_feedback ~text:""
+    | `Tool ->
+        if claimed json ~stop then ""
+        else if stop then
+          match (at_stop ~verdict ~harness ~t0 json, harness.render_block) with
+          | Some reason, Some block -> block ~reason
+          | _ -> ""
+        else
+          let text = after_tool ~verdict ~harness ~t0 json in
+          harness.render_feedback
+            ~text:(String.concat "\n" (List.filter (( <> ) "") [ !note; text ]))
   with _ -> ""
 
-(* ── Tests ── *)
+let run ?(par = Lfm_par.sequential) ?(wait = wait) ~harness ~stop ~input () =
+  answer ~ask:(fun ~t0 -> ask ~par ~deadline:(t0 +. wait)) ~harness ~stop ~input
+
+(* The inline harness exercises the fallback in isolation. Real launches are covered by
+   the process bench, which always stops the server. *)
+let%fixture test_run ?(wait = wait) ~harness ~stop ~input () =
+  answer
+    ~ask:(fun ~t0:_ ~harness:_ ~session:_ root file ->
+      ("", local ~par:Lfm_par.sequential ~wait ~borrowed:false root file))
+    ~harness ~stop ~input
 
 let%test
     "after a tool: a tick, then silence, then the new error; at the end of the turn a block, once \
@@ -392,7 +458,7 @@ let%test
       (Harness.json_string d)
       (Harness.json_string (Filename.concat root "index/page.html"))
   in
-  let hook ?(stop = false) () = run ~harness ~stop ~input:payload () in
+  let hook ?(stop = false) () = test_run ~harness ~stop ~input:payload () in
   let first = hook () in
   let second = hook () in
   page "{{ page.nope }}";
@@ -420,9 +486,9 @@ let%test
   let root = Testsite.site d in
   let harness = Option.get (Registry.find "codex") in
   let payload = Printf.sprintf {|{"session_id":"s5","cwd":%s}|} (Harness.json_string root) in
-  let tool = run ~harness ~stop:false ~input:payload () in
-  let block = run ~harness ~stop:true ~input:payload () in
-  let again = run ~harness ~stop:true ~input:payload () in
+  let tool = test_run ~harness ~stop:false ~input:payload () in
+  let block = test_run ~harness ~stop:true ~input:payload () in
+  let again = test_run ~harness ~stop:true ~input:payload () in
   Text.contains tool "0 errors"
   && Text.contains block "still in the research phase"
   && Text.contains block "collect real buyer voices"
@@ -435,9 +501,9 @@ let%test "a site locked past the hook's wait: told it was not checked, then told
   let payload = Printf.sprintf {|{"session_id":"s2","cwd":%s}|} (Harness.json_string root) in
   let busy =
     Lfm_compile.Lock.with_lock ~root (fun () ->
-        run ~wait:0.01 ~harness ~stop:false ~input:payload ())
+        test_run ~wait:0.01 ~harness ~stop:false ~input:payload ())
   in
-  let next = run ~harness ~stop:false ~input:payload () in
+  let next = test_run ~harness ~stop:false ~input:payload () in
   (match busy with Ok t -> Text.contains t "not checked" | Error _ -> false)
   && Text.contains next "page.nope"
 
@@ -451,7 +517,7 @@ let%test "a site lfm cannot read as a site: its structure told once, and the tur
   let payload =
     Printf.sprintf {|{"conversation_id":"c3","workspace_roots":[%s]}|} (Harness.json_string root)
   in
-  let hook ?(stop = false) () = run ~harness ~stop ~input:payload () in
+  let hook ?(stop = false) () = test_run ~harness ~stop ~input:payload () in
   let first = hook () in
   let again = hook () in
   let block = hook ~stop:true () in
@@ -473,12 +539,29 @@ let%test
       {|{"conversation_id":"c9","tool_use_id":"%s","cursor_version":"1","workspace_roots":[%s]}|}
       call (Harness.json_string root)
   in
-  let first = run ~harness:claude ~stop:false ~input:(payload "t1") () in
-  let second = run ~harness:cursor ~stop:false ~input:(payload "t1") () in
+  let first = test_run ~harness:claude ~stop:false ~input:(payload "t1") () in
+  let second = test_run ~harness:cursor ~stop:false ~input:(payload "t1") () in
   (* Outside Cursor nothing is claimed: Claude Code alone runs its hook. *)
   let plain =
-    run ~harness:claude ~stop:false
+    test_run ~harness:claude ~stop:false
       ~input:(Printf.sprintf {|{"session_id":"s9","cwd":%s}|} (Harness.json_string root))
       ()
   in
   Text.contains first "page.nope" && second = "" && Text.contains plain "page.nope"
+
+let%test "session events are silent and keep only their own session open" =
+  Testsite.with_state @@ fun _ ->
+  let open_ id key = Sys.file_exists (marker (lease id key)) in
+  let send id input =
+    let harness = Option.get (Registry.find id) in
+    test_run ~harness ~stop:false ~input () = harness.render_feedback ~text:""
+  in
+  send "claude" {|{"session_id":"x","hook_event_name":"SessionStart"}|}
+  && open_ "claude" "x"
+  && (not (open_ "claude" "y"))
+  && send "cline" {|{"taskId":"x","taskResume":{}}|}
+  && send "claude" {|{"session_id":"x","hook_event_name":"SessionEnd"}|}
+  && (not (open_ "claude" "x"))
+  && open_ "cline" "x"
+  && send "cline" {|{"taskId":"x","taskComplete":{}}|}
+  && not (open_ "cline" "x")

@@ -1,6 +1,6 @@
 (** [.lfm/lock] serialises compiles of one site (section 7): an agent's hook and [lfm dev] never
-    publish over each other. It is a kernel record lock, released when its process ends however it
-    ends. *)
+    publish over each other. It is a kernel flock, released when its process ends however it ends.
+*)
 
 type failure =
   | Busy of string  (** Another compile held it for the whole timeout. *)
@@ -22,3 +22,9 @@ val with_file :
   ('a, failure) result
 (** {!with_lock} on any lock file (its folder made when missing); [what] names the holder in the
     message while waiting ("lfm paper cite"). *)
+
+val try_start : root:string -> (Unix.file_descr -> 'a) -> ('a, failure) result
+(** Take the site lock without waiting. The starter may pass this descriptor through exec. *)
+
+val inherited : root:string -> Unix.file_descr -> bool
+(** Whether this descriptor holds the site lock. Prevent it passing to another exec. *)

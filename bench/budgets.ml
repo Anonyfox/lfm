@@ -499,6 +499,8 @@ let () =
           ]);
   (* The machine's floor: spawning a process that does nothing. Printed, so a slow runner is visible
      in the log next to the numbers it inflates. *)
+  Idle.measure exe page1;
+  if Array.mem "--idle" Sys.argv then exit 0;
   let floor = measure "/usr/bin/true" [] in
   Printf.printf "  process spawn on this machine: median %.2f ms\n" floor;
   let failed = ref 0 in

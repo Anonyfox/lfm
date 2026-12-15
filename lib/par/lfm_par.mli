@@ -13,6 +13,9 @@ val run : ?domains:int -> (t -> 'a) -> 'a
     count, even above it: tests use it to run a real pool on any machine. [LFM_DOMAINS] caps it
     otherwise. *)
 
+val background : t -> (t -> 'a) -> 'a
+(** Run work nobody waits for at low priority, including its parallel jobs. *)
+
 val map : ?light:bool -> ?heavy:bool -> t -> ('a -> 'b) -> 'a list -> 'b list
 (** [List.map], in parallel. Short lists, and maps called from inside a worker, stay on the calling
     domain. An exception in any element is re-raised after the others finish.
@@ -25,3 +28,5 @@ val map : ?light:bool -> ?heavy:bool -> t -> ('a -> 'b) -> 'a list -> 'b list
     parallel, one element per chunk. *)
 
 val iter : ?light:bool -> ?heavy:bool -> t -> ('a -> unit) -> 'a list -> unit
+
+(** As {!map}, discarding results. *)

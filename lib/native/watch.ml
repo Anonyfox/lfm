@@ -1,7 +1,12 @@
 (* native/rust/src/watch.rs. *)
 open Engine
 
-type t = int
+type t = { id : int; ready : Unix.file_descr }
+
+(* Unix descriptors are native file numbers, here borrowed from the Rust watch. *)
+external descriptor : int -> Unix.file_descr = "%identity"
+
+let ready t = t.ready
 
 let start ~root ~skip =
   let w = Frame.writer () in
@@ -9,7 +14,8 @@ let start ~root ~skip =
     Frame.encode w
       (`Assoc [ ("root", `String root); ("skip", `List (List.map (fun s -> `String s) skip)) ])
   in
-  call "the file watcher" watch_start request (fun v _ -> int "id" v)
+  call "the file watcher" watch_start request (fun v _ ->
+      { id = int "id" v; ready = descriptor (int "fd" v) })
 
 let next ?(timeout = 1.0) ?(quiet = 0.02) t =
   let w = Frame.writer () in
@@ -17,7 +23,7 @@ let next ?(timeout = 1.0) ?(quiet = 0.02) t =
     Frame.encode w
       (`Assoc
          [
-           ("id", `Int t);
+           ("id", `Int t.id);
            ("timeout_ms", `Int (int_of_float (timeout *. 1000.)));
            ("quiet_ms", `Int (int_of_float (quiet *. 1000.)));
          ])
@@ -25,11 +31,26 @@ let next ?(timeout = 1.0) ?(quiet = 0.02) t =
   call "the file watcher" watch_next request (fun v _ ->
       List.map (function `String s -> s | _ -> malformed "path") (list "paths" v))
 
+(* Clear readiness before draining the channel. A concurrent send can leave an extra wake,
+   but never an event without a wake. *)
+let drain t =
+  let b = Bytes.create 4096 in
+  let rec clear () =
+    match Unix.recv t.ready b 0 4096 [] with
+    | 0 -> ()
+    | _ -> clear ()
+    | exception Unix.Unix_error ((EAGAIN | EWOULDBLOCK), _, _) -> ()
+    | exception Unix.Unix_error (EINTR, _, _) -> clear ()
+  in
+  Unix.set_nonblock t.ready;
+  clear ();
+  next ~timeout:0. ~quiet:0. t
+
 let stop t =
   let w = Frame.writer () in
   ignore
     (call "the file watcher" watch_stop
-       (Frame.encode w (`Assoc [ ("id", `Int t) ]))
+       (Frame.encode w (`Assoc [ ("id", `Int t.id) ]))
        (fun _ _ -> ()))
 
 (* ── Tests: through the real archive ── *)

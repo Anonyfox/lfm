@@ -147,10 +147,17 @@ let status () =
       { harness = h; on_machine = h.installed (); hooked = h.status (); works = selftest h })
     Registry.all
 
+let running () =
+  State.registered ()
+  |> List.filter_map (fun root ->
+      match Rpc.call ~timeout:0.25 root (Rpc.request Status) with
+      | Some (Running s) when s.site = root -> Some s
+      | _ -> None)
+
 (* ── Waiting for the next verdict ── *)
 
 (* Blocks until the event stream of the project at [root] gets a line, then answers it. *)
-let wait ?(timeout = infinity) root =
+let journal ~timeout root =
   let file = Verdict.events root in
   let size () = match Unix.stat file with st -> st.st_size | exception Unix.Unix_error _ -> 0 in
   let start = size () and t0 = Unix.gettimeofday () in
@@ -169,6 +176,13 @@ let wait ?(timeout = infinity) root =
       poll ())
   in
   poll ()
+
+let wait ?(timeout = infinity) root =
+  let deadline = Unix.gettimeofday () +. timeout in
+  match Rpc.ask ~deadline ~fallback:ignore root (Rpc.request (Check Wait)) with
+  | `Answer (answer, _) -> Some (Verdict.event answer.verdict)
+  | `Timeout -> None
+  | `Unavailable _ | `Fallback () -> journal ~timeout:(deadline -. Unix.gettimeofday ()) root
 
 (* ── Tests ── *)
 

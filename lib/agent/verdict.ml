@@ -149,19 +149,19 @@ let store root v =
 
 let events root = State.file root "events.jsonl"
 
-let append root v =
-  State.append root "events.jsonl"
-    (Json.to_string
-       (`Assoc
-          [
-            ("time", `Float v.time);
-            ("digest", `String v.digest);
-            ("pages", `Int v.pages);
-            ("errors", `Int (errors v));
-            ("warnings", `Int (warnings v));
-            ("ms", `Float v.ms);
-            ("published", `Bool v.published);
-          ]))
+let event v : Json.t =
+  `Assoc
+    [
+      ("time", `Float v.time);
+      ("digest", `String v.digest);
+      ("pages", `Int v.pages);
+      ("errors", `Int (errors v));
+      ("warnings", `Int (warnings v));
+      ("ms", `Float v.ms);
+      ("published", `Bool v.published);
+    ]
+
+let append root v = State.append root "events.jsonl" (Json.to_string (event v))
 
 (* ── Tests ── *)
 

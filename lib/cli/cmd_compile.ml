@@ -3,6 +3,36 @@ open Output
 
 let plural = Lfm_base.Human.plural
 
+(* Look for a running site before discovery. A live site answers once, even
+   when several of its pages were named. Cold targets still merge their scopes. *)
+let compile ~par ~on_wait targets =
+  let module C = Lfm_compile.Compile in
+  let module A = Lfm_agent in
+  let groups = Hashtbl.create 4 in
+  let entries =
+    List.filter_map
+      (fun target ->
+        match A.Hook.root_of target with
+        | None -> Some (None, ref [ target ])
+        | Some root -> (
+            match Hashtbl.find_opt groups root with
+            | Some group ->
+                group := target :: !group;
+                None
+            | None ->
+                let group = ref [ target ] in
+                Hashtbl.add groups root group;
+                Some (Some root, group)))
+      targets
+  in
+  List.fold_left
+    (fun acc (root, group) ->
+      C.add acc
+        (match Option.bind root A.Service.remote with
+        | Some s -> s
+        | None -> C.targets ~par ~on_wait ~around:A.Service.around (List.rev !group)))
+    C.no_work entries
+
 (* lfm compile [target…]: every page under the targets, rendered in memory; published only when clean. *)
 let run ~json (p : Args.parsed) =
   (* Per-page work spreads over every core (section 10); the result is the same either way. *)
@@ -12,7 +42,7 @@ let run ~json (p : Args.parsed) =
   (* People see the wait as it happens; JSON says so in the one report. *)
   let waited = ref false in
   let s =
-    Lfm_compile.Compile.targets ~par ~around:Lfm_agent.Service.around
+    compile ~par
       ~on_wait:(fun () ->
         waited := true;
         if not json then
@@ -88,7 +118,9 @@ let run ~json (p : Args.parsed) =
           ]
         @
         if s.briefs = [] then []
-        else [ ("briefs", `List (List.map Lfm_compile.Brief.to_json s.briefs)) ]);
+        else
+          [ ("briefs", `List (List.map (fun (b : Lfm_compile.Compile.brief) -> b.data) s.briefs)) ]
+        );
     }
   in
   (* Skill copies an older lfm wrote: told once per folder and version, always in --json. *)

@@ -27,7 +27,19 @@ type t = {
 }
 
 val errors : t -> int
+(** Number of errors. *)
+
 val warnings : t -> int
+(** Number of warnings. *)
+
+val to_json : t -> Lfm_base.Json.t
+(** The verdict on disk and on the local socket. *)
+
+val of_json : Lfm_base.Json.t -> t option
+(** The stored verdict, or [None] for malformed or obsolete records. *)
+
+val event : t -> Lfm_base.Json.t
+(** A single event for the journal and [agent wait]. *)
 
 val find : string -> string -> t option
 (** [find root digest]: the stored verdict of those sources, if any. *)

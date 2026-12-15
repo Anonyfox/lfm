@@ -68,3 +68,53 @@ let sweep dir ~older_than =
             try Sys.remove f with Sys_error _ -> ())
         | _ | (exception Unix.Unix_error _) -> ())
       (try Sys.readdir dir with Sys_error _ -> [||])
+
+(* Records are a directory of addresses, never evidence of life. *)
+let directory = "devs"
+
+let register root =
+  let path = Filename.concat (shared directory) (Digest.to_hex (Digest.string root)) in
+  Fs.write_atomic path root;
+  fun () -> try Sys.remove path with Sys_error _ -> ()
+
+let registered () =
+  let dir = shared directory in
+  List.filter_map (fun name -> Fs.read (Filename.concat dir name)) (Fs.entries dir)
+
+type attribution = { time : float; path : string; sessions : string list }
+
+let attribution a : Json.t =
+  `Assoc
+    [
+      ("time", `Float a.time);
+      ("path", `String a.path);
+      ("sessions", `List (List.map (fun s -> `String s) a.sessions));
+    ]
+
+let record root a = append root "attribution.jsonl" (Json.to_string (attribution a))
+
+let history root =
+  let read file =
+    let line s =
+      match Json.of_string s with
+      | Ok (`Assoc [ ("time", t); ("path", `String path); ("sessions", `List ids) ]) ->
+          let sessions = List.filter_map (function `String s -> Some s | _ -> None) ids in
+          let time = match t with `Int i -> Some (float i) | `Float f -> Some f | _ -> None in
+          if List.length sessions <> List.length ids then None
+          else Option.map (fun time -> { time; path; sessions }) time
+      | _ -> None
+    in
+    match Fs.read file with
+    | None -> []
+    | Some s -> List.filter_map line (String.split_on_char '\n' s)
+  in
+  let path = file root "attribution.jsonl" in
+  read (path ^ ".1") @ read path
+
+let%test "the ledger survives a torn last record" =
+  Lfm_testkit.with_temp_dir "ledger" @@ fun d ->
+  with_base d @@ fun () ->
+  let a = { time = 1.; path = "a\nb"; sessions = [ "one"; "two" ] } in
+  record d a;
+  append d "attribution.jsonl" "{";
+  history d = [ a ]
