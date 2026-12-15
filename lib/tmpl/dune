@@ -1,6 +1,7 @@
 (library
  (name lfm_tmpl)
  (private_modules
+  raw_template
   render_error
   render_escape
   expression_tokens

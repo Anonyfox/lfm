@@ -1,6 +1,6 @@
 module A = Ast
 
-type part = Lit of string | Hole of A.expr
+type part = Raw_template.part = Lit of string | Hole of A.expr
 
 type attr =
   | Attr of { name : string; value : part list option; out : out; loc : A.loc }
@@ -701,12 +701,6 @@ let feed_text b (s, (l : A.loc)) =
       else if Lfm_base.Utf8.begins c then b.col <- b.col + 1)
     s
 
-let rec expr_is_markup (e : A.expr) =
-  match e.e with
-  | A.Call _ | A.Caller -> true
-  | A.Cond { then_; else_; _ } -> expr_is_markup then_ || expr_is_markup else_
-  | _ -> false
-
 let hole b (e : A.expr) =
   let refuse = Placement.refuse e.loc in
   match b.mode with
@@ -720,7 +714,7 @@ let hole b (e : A.expr) =
           let an = lower (Buffer.contents t.aname) in
           if Placement.code_attribute an then refuse (Code_attribute an);
           if an = "srcdoc" then refuse Srcdoc;
-          if expr_is_markup e then refuse Markup_in_attribute;
+          if Raw_template.expr_is_markup e then refuse Markup_in_attribute;
           if an = "style" then (
             if t.css_ref then refuse Style_reference;
             match Lit.where t.css with
@@ -740,7 +734,7 @@ let hole b (e : A.expr) =
          value would be read as part of the tag, and could end the element where lfm does not. *)
       if r.closing <> None || ends_in_tag_start r.buf r.rlang then refuse (End_tag_start r.rlang);
       Placement.literal ~lang:r.rlang e (Lit.where r.lit);
-      if expr_is_markup e then refuse (Markup_in_raw r.rlang);
+      if Raw_template.expr_is_markup e then refuse (Markup_in_raw r.rlang);
       let s = Buffer.contents r.buf in
       if s <> "" then r.rparts <- Lit s :: r.rparts;
       Buffer.clear r.buf;
@@ -933,67 +927,8 @@ let build (t : A.template) =
   | exception A.Problem (l, what, fix) ->
       Error (Lfm_base.Rule.at Tmpl_rules.structure t.file ~line:l.line ~column:l.column what ~fix)
 
-(* ── JS and CSS files as templates (5.5) ── *)
-
-let build_raw ~lang (t : A.template) =
-  let parts = ref [] and st = Lit.create ~lang () in
-  let js = lang = Lit.Js in
-  let language = if js then "JS" else "CSS" in
-  match
-    List.iter
-      (function
-        | A.Text (s, _) ->
-            Lit.feed st s;
-            parts := Lit s :: !parts
-        | A.Print e ->
-            Placement.literal ~lang e (Lit.where st);
-            if expr_is_markup e then
-              raise
-                (A.Problem
-                   ( e.loc,
-                     "A component's HTML cannot go into a " ^ language ^ " file.",
-                     "Call components in HTML." ));
-            Lit.value st;
-            parts := Hole e :: !parts
-        | A.If { loc; _ } | A.For { loc; _ } | A.Set { loc; _ } | A.Call_block { loc; _ } ->
-            raise
-              (A.Problem
-                 ( loc,
-                   "Blocks are for HTML; a " ^ language ^ " file only prints values.",
-                   if js then
-                     "Print the value and branch in JS: const on = {{ page.flag }}; if (on) …"
-                   else "Print values into custom properties and choose in CSS." )))
-      t.nodes
-  with
-  | () -> Ok (List.rev !parts)
-  | exception A.Problem (l, what, fix) ->
-      Error (Lfm_base.Rule.at Tmpl_rules.structure t.file ~line:l.line ~column:l.column what ~fix)
-
-(* A config string that is a template (the strings of jsonld, 5.7): text and values, no blocks. *)
-let build_text (t : A.template) =
-  match
-    List.map
-      (function
-        | A.Text (s, _) -> Lit s
-        | A.Print e ->
-            if expr_is_markup e then
-              raise
-                (A.Problem
-                   ( e.loc,
-                     "A component's HTML cannot go into structured data.",
-                     "Pass the value itself." ));
-            Hole e
-        | A.If { loc; _ } | A.For { loc; _ } | A.Set { loc; _ } | A.Call_block { loc; _ } ->
-            raise
-              (A.Problem
-                 ( loc,
-                   "A jsonld string only prints values; blocks are for HTML.",
-                   "Print one value per string, or choose the value in the page's config." )))
-      t.nodes
-  with
-  | parts -> Ok parts
-  | exception A.Problem (l, what, fix) ->
-      Error (Lfm_base.Rule.at Tmpl_rules.structure t.file ~line:l.line ~column:l.column what ~fix)
+let build_raw = Raw_template.build_raw
+let build_text = Raw_template.build_text
 
 (* ── Tests ── *)
 
