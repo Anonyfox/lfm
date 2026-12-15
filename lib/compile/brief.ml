@@ -48,10 +48,12 @@ let products dir =
   Fs.entries d
   |> List.filter_map (fun id ->
       if id.[0] = '.' || id.[0] = '_' || not (Fs.directory (Filename.concat d id)) then None
-      else Some (id, Lfm_deliver.Context.kind_of id))
+      else Some (id, Lfm_deliver.Kind.of_id id))
 
 let deliverables products =
-  List.filter_map (function _, Some ("book" | "bundle") -> None | id, _ -> Some id) products
+  List.filter_map
+    (function _, Some (Lfm_deliver.Kind.Book | Bundle) -> None | id, _ -> Some id)
+    products
 
 (* A paper has its own download page. Books default to stores, but an explicit
    sale on the page needs that page. Unknown folders cannot make it optional. *)
@@ -59,10 +61,10 @@ let stores_only ~config products =
   let optional (id, kind) =
     match kind with
     | None -> false
-    | Some "paper" -> true
+    | Some Lfm_deliver.Kind.Paper -> true
     | Some k -> (
         match Lfm_site.Config.get config [ "deliverables"; id; "sell" ] with
-        | None -> k = "book"
+        | None -> k = Lfm_deliver.Kind.Book
         | Some { value = String "shops"; _ } -> true
         | _ -> false)
   in
@@ -227,13 +229,13 @@ let%test "the page brief uses each full product ID and the same kind as its buil
   && (add "deck";
       not (optional ()))
   && List.for_all
-       (fun id -> not (stores_only ~config [ (id, Lfm_deliver.Context.kind_of id) ]))
+       (fun id -> not (stores_only ~config [ (id, Lfm_deliver.Kind.of_id id) ]))
        [ "unknown"; "book-direct"; "book-"; "paper-bad--id" ]
 
 let%test "bare and named books and papers agree on when a sales page is optional" =
   let optional text id =
     let config = Result.get_ok (Lfm_site.Config.parse ~file:"lfm.json" text) in
-    stores_only ~config [ (id, Lfm_deliver.Context.kind_of id) ]
+    stores_only ~config [ (id, Lfm_deliver.Kind.of_id id) ]
   in
   List.for_all (optional "{}") [ "book"; "book-long"; "paper"; "paper-free" ]
   && (not (optional {|{"deliverables":{"book":{"sell":"page"}}}|} "book"))

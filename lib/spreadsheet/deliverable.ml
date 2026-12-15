@@ -577,7 +577,7 @@ let product ?par ?(id = "spreadsheet") ctx =
       | None -> 0
     in
     Some
-      (Lfm_deliver.Product.v ctx ~id ~kind:"spreadsheet"
+      (Lfm_deliver.Product.v ctx ~id ~kind:Spreadsheet
          ~name:(if t.name = "" then "spreadsheet" else t.name)
          ~settings:t.settings ?goods:t.goods ~distribution:t.distribution ~previews:t.previews
          ~editions:(List.map (fun (f : file) -> (f.name, t.formulas)) t.files)

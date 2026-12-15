@@ -185,8 +185,8 @@ let product ?par ?(id = "printable") ~site ~site_shape ~components ~page ~title 
         made
     in
     Some
-      (Lfm_deliver.Product.v c ~id ~kind:"printable" ~name:made.built.name ~settings
-         ?goods:sold.goods ~distribution:sold.distribution
+      (Lfm_deliver.Product.v c ~id ~kind:Printable ~name:made.built.name ~settings ?goods:sold.goods
+         ~distribution:sold.distribution
          ~editions:
            (List.map
               (fun (e : Build.edition) -> (e.edition.label, List.length e.pages))

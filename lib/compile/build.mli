@@ -22,7 +22,7 @@ type config = Settings.t
 (** What a page's config sets for the checks. *)
 
 type deliverable = {
-  kind : string;  (** [printable] *)
+  kind : Lfm_deliver.Kind.t;  (** The builder, independent of the product ID. *)
   name : string;
   page : string;  (** The page that sells it, ["/"]. *)
   editions : (string * int) list;

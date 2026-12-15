@@ -135,7 +135,7 @@ let product ~(own : D.Product.t list) ~(find : string -> string -> D.Product.t o
              vs)
     | _ -> None
   in
-  let sold (p : D.Product.t) = p.kind <> "bundle" in
+  let sold (p : D.Product.t) = p.kind <> D.Kind.Bundle in
   let units =
     match named with
     | None ->
@@ -146,7 +146,7 @@ let product ~(own : D.Product.t list) ~(find : string -> string -> D.Product.t o
             | k :: _ when k = p.kind -> n
             | _ :: r -> at (n + 1) r
           in
-          at 0 D.Context.kinds
+          at 0 D.Kind.all
         in
         List.stable_sort (fun a b -> compare (rank a) (rank b)) (List.filter sold own)
     | Some names ->
@@ -158,7 +158,7 @@ let product ~(own : D.Product.t list) ~(find : string -> string -> D.Product.t o
               Hashtbl.replace seen s ();
               let page, unit = resolve s in
               let known =
-                match D.Context.kind_of unit with Some k -> k <> "bundle" | None -> false
+                match D.Kind.of_id unit with Some k -> k <> D.Kind.Bundle | None -> false
               in
               let found =
                 match page with
@@ -184,7 +184,8 @@ let product ~(own : D.Product.t list) ~(find : string -> string -> D.Product.t o
                     (Printf.sprintf
                        "Name a deliverable of this page by its folder (%s, or %s-<name> for \
                         another of a kind) or of another page as \"/<page>/<folder>\"."
-                       (Text.list_or (List.filter (( <> ) "bundle") D.Context.kinds))
+                       (Text.list_or
+                          (List.filter (( <> ) D.Kind.Bundle) D.Kind.all |> List.map D.Kind.name))
                        "printable");
                   None))
           names
@@ -207,8 +208,8 @@ let product ~(own : D.Product.t list) ~(find : string -> string -> D.Product.t o
     if g.name = name || List.exists (fun (k, (o : D.Goods.t)) -> k <> kind && o.name = g.name) parts
     then
       Option.value ~default:g.name
-        (Option.bind (D.Context.kind_of kind) (fun k ->
-             List.assoc_opt k (D.Words.for_lang lang).kinds))
+        (Option.bind (D.Kind.of_id kind) (fun k ->
+             List.assoc_opt (D.Kind.name k) (D.Words.for_lang lang).kinds))
     else g.name
   in
   let labelled = List.map (fun (kind, g) -> (label kind g, g)) parts in
@@ -274,7 +275,7 @@ let product ~(own : D.Product.t list) ~(find : string -> string -> D.Product.t o
         out
     | _ -> []
   in
-  ( D.Product.v c ~id ~kind:"bundle"
+  ( D.Product.v c ~id ~kind:Bundle
       ~name:(if name = "" then "bundle" else name)
       ~settings ?goods ~distribution
       ~editions:
@@ -298,7 +299,7 @@ let product ~(own : D.Product.t list) ~(find : string -> string -> D.Product.t o
 
 let all ~own ~find c =
   let ids =
-    List.filter_map (fun (id, k) -> if k = "bundle" then Some id else None) (D.Context.ids c)
+    List.filter_map (fun (id, k) -> if k = D.Kind.Bundle then Some id else None) (D.Context.ids c)
   in
   let made = List.map (fun id -> product ~own ~find ~id c) ids in
   let held = List.concat_map snd made in
@@ -347,8 +348,8 @@ let%test "a bundle holds the page's deliverables, each unit's files under its na
     ctx
       {|{"seller":{"name":"Fox"},"deliverables":{"bundle":{"name":"Kit","path":"b7m2x9q4w8e3r6t5y1u0"},"deck":{},"document":{}}}|}
   in
-  let deck = unit c "deck" "Briefing" ~files:[ "start.pdf"; "deck.zip" ]
-  and doc = unit c "document" "Handouts" ~files:[ "start.pdf"; "docs.zip" ] in
+  let deck = unit c Deck "Briefing" ~files:[ "start.pdf"; "deck.zip" ]
+  and doc = unit c Document "Handouts" ~files:[ "start.pdf"; "docs.zip" ] in
   match all ~own:[ doc; deck ] ~find:(fun _ _ -> None) c with
   | [ b ], [] ->
       b.findings = []
@@ -369,8 +370,8 @@ let%test "units may name a deliverable of another page; one the site lacks is an
       {|{"seller":{"name":"Fox"},"deliverables":{"bundle":{"name":"All","sell":"free","path":"everything","units":["deck","/guides/book","/guides/paper"]}}}|}
   in
   let other = ctx ~page:"/guides" "{}" in
-  let book = unit other "book" "Guide" ~files:[ "guide.epub" ] in
-  let deck = unit c "deck" "Briefing" in
+  let book = unit other Book "Guide" ~files:[ "guide.epub" ] in
+  let deck = unit c Deck "Briefing" in
   match
     all ~own:[ deck ]
       ~find:(fun page kind -> if page = "/guides" && kind = "book" then Some book else None)
@@ -390,13 +391,13 @@ let%test
     "without a bundle, a deliverable sold only in one is an error at its sell; a bundle of one, or \
      with no name, is one too" =
   let c = ctx {|{"deliverables":{"deck":{"sell":"bundle"}}}|} in
-  let deck = unit ~sell:Bundle c "deck" "Briefing" in
+  let deck = unit ~sell:Bundle c Deck "Briefing" in
   let alone = all ~own:[ deck ] ~find:(fun _ _ -> None) c in
   let c1 =
     ctx
       {|{"seller":{"name":"Fox"},"deliverables":{"bundle":{"path":"b7m2x9q4w8e3r6t5y1u0"},"deck":{}}}|}
   in
-  match (alone, all ~own:[ unit c1 "deck" "Briefing" ] ~find:(fun _ _ -> None) c1) with
+  match (alone, all ~own:[ unit c1 Deck "Briefing" ] ~find:(fun _ _ -> None) c1) with
   | ([], [ d ]), ([ one ], _) ->
       Text.contains d.message "lfm.json has no deliverables.bundle"
       && List.length one.findings = 2
@@ -409,10 +410,10 @@ let%test "in shops: one package, a ZIP per unit past Etsy's five files, the unit
   in
   let img n = { D.Painted.name = n; jpeg = "\xff\xd8" ^ n } in
   let deck =
-    unit c "deck" "Briefing" ~files:[ "a.pdf"; "b.pdf"; "c.pdf" ]
+    unit c Deck "Briefing" ~files:[ "a.pdf"; "b.pdf"; "c.pdf" ]
       ~images:[ img "01-cover.jpg"; img "02-notes.jpg" ]
   and doc =
-    unit c "document" "Handouts" ~files:[ "d.pdf"; "e.pdf"; "f.pdf" ] ~images:[ img "01-first.jpg" ]
+    unit c Document "Handouts" ~files:[ "d.pdf"; "e.pdf"; "f.pdf" ] ~images:[ img "01-first.jpg" ]
   in
   match all ~own:[ deck; doc ] ~find:(fun _ _ -> None) c with
   | [ b ], _ ->
@@ -432,7 +433,7 @@ let%test "units named like the bundle go by what they are, in its language" =
   in
   match
     all
-      ~own:[ unit c "deck" "Kit" ~files:[ "a.zip" ]; unit c "document" "Kit" ~files:[ "b.zip" ] ]
+      ~own:[ unit c Deck "Kit" ~files:[ "a.zip" ]; unit c Document "Kit" ~files:[ "b.zip" ] ]
       ~find:(fun _ _ -> None)
       c
   with

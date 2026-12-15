@@ -554,7 +554,7 @@ let product ?par ?(id = "paper") ctx =
   else
     let t = make ?par (Lfm_deliver.Context.input ctx id) in
     Some
-      (Lfm_deliver.Product.v ctx ~id ~kind:"paper"
+      (Lfm_deliver.Product.v ctx ~id ~kind:Paper
          ~name:(if t.name = "" then "paper" else t.name)
          ~settings:t.settings ?goods:t.goods ~previews:t.previews
          ~editions:(if t.pages > 0 then [ (t.pdf_name, t.pages) ] else [])

@@ -37,18 +37,6 @@ let offer c kind =
       | Some { Config.value = Int m; _ }, Some cur -> Some (m, cur)
       | _ -> None)
 
-let kinds = [ "book"; "paper"; "printable"; "spreadsheet"; "document"; "deck"; "bundle" ]
-
-let kind_of id =
-  List.find_opt
-    (fun k ->
-      id = k
-      ||
-      let p = k ^ "-" in
-      String.starts_with ~prefix:p id
-      && Path.readable (String.sub id (String.length p) (String.length id - String.length p)))
-    kinds
-
 let ids (c : t) =
   let dir = Filename.concat c.dir "deliverables" in
   let folders =
@@ -63,10 +51,11 @@ let ids (c : t) =
   in
   (* A product by its folder; a bundle, which needs none, by its key as well. *)
   let named =
-    folders @ List.filter (fun k -> kind_of k = Some "bundle" && not (List.mem k folders)) keys
+    folders
+    @ List.filter (fun k -> Kind.of_id k = Some Kind.Bundle && not (List.mem k folders)) keys
   in
-  let found = List.filter_map (fun id -> Option.map (fun k -> (id, k)) (kind_of id)) named in
-  List.concat_map (fun k -> List.sort compare (List.filter (fun (_, k') -> k' = k) found)) kinds
+  let found = List.filter_map (fun id -> Option.map (fun k -> (id, k)) (Kind.of_id id)) named in
+  List.concat_map (fun k -> List.sort compare (List.filter (fun (_, k') -> k' = k) found)) Kind.all
 
 let in_shops c kind = string c [ "deliverables"; kind; "sell" ] = Some "shops"
 
@@ -77,7 +66,7 @@ let pictured c id =
   | Some { Config.value = Object m; _ } ->
       List.exists
         (fun (key, (mem : Config.member)) ->
-          kind_of key = Some "bundle"
+          Kind.of_id key = Some Kind.Bundle
           && Config.get mem.v [ "sell" ]
              |> Option.map (fun (v : Config.t) -> v.value)
              = Some (String "shops")

@@ -280,7 +280,7 @@ let shelved (s : summary) =
 
 let pending (s : summary) =
   match book_step s with
-  | Some d -> Some (`Deliverable d.kind)
+  | Some d -> Some (`Deliverable (Lfm_deliver.Kind.name d.kind))
   | None -> Option.map (fun b -> `Page b) (unfinished s)
 
 let next (s : summary) =
@@ -326,11 +326,12 @@ let next (s : summary) =
        already stands on research (rewrite/book.md §4). *)
     match (book_step s, earliest, shelved s) with
     | Some d, _, _ ->
+        let kind = Lfm_deliver.Kind.name d.kind in
         {
-          phase = d.kind;
-          skill = Some ("lfm-" ^ d.kind);
+          phase = kind;
+          skill = Some ("lfm-" ^ kind);
           pages = [];
-          text = Option.get d.step ^ " (lfm-" ^ d.kind ^ ")";
+          text = Option.get d.step ^ " (lfm-" ^ kind ^ ")";
         }
     | None, None, (_ :: _ as built) ->
         (* Every product is built for its shops: what is left is the owner's, and the page. *)
@@ -358,7 +359,10 @@ let next (s : summary) =
             ]
         in
         let what =
-          match List.sort_uniq compare (List.map (fun (d : Build.deliverable) -> d.kind) built) with
+          match
+            List.sort_uniq compare
+              (List.map (fun (d : Build.deliverable) -> Lfm_deliver.Kind.name d.kind) built)
+          with
           | [ k ] -> "the " ^ k ^ " is"
           | ks -> "the " ^ String.concat " and " ks ^ " are"
         in
@@ -367,7 +371,9 @@ let next (s : summary) =
           skill = None;
           pages = [];
           text =
-            (let papers = List.for_all (fun (d : Build.deliverable) -> d.kind = "paper") built in
+            (let papers =
+               List.for_all (fun (d : Build.deliverable) -> d.kind = Lfm_deliver.Kind.Paper) built
+             in
              let rest =
                if owner <> [] then "; left for the owner: " ^ String.concat "; " owner
                else if papers then "; plan one with concept.md when you publish it (lfm-design)"
@@ -704,10 +710,10 @@ let%fixture page ?(stores_only = true) () =
 let%fixture made ?(stores = true) ?(owner = []) ?step kind =
   {
     Build.kind;
-    name = kind;
+    name = Lfm_deliver.Kind.name kind;
     page = "/";
     editions = [];
-    folder = Some ("distribution/" ^ kind);
+    folder = Some ("distribution/" ^ Lfm_deliver.Kind.name kind);
     public = None;
     step;
     stores;
@@ -715,9 +721,7 @@ let%fixture made ?(stores = true) ?(owner = []) ?step kind =
   }
 
 let%test "pending: a book being written, never the optional page once the book is built" =
-  let with_book step =
-    { no_work with briefs = [ page () ]; deliverables = [ made ?step "book" ] }
-  in
+  let with_book step = { no_work with briefs = [ page () ]; deliverables = [ made ?step Book ] } in
   (match pending (with_book (Some "write chapter 3")) with
     | Some (`Deliverable "book") -> true
     | _ -> false)
@@ -740,7 +744,7 @@ let%test
         [
           made
             ~owner:[ "the Google Sheets masters, 4 of 4 still to link (spreadsheet.sheets)" ]
-            "spreadsheet";
+            Spreadsheet;
         ];
       findings = [ open_question ];
     }
@@ -749,20 +753,20 @@ let%test
   pending sheet = None
   && n.phase = "owner"
   && Text.contains n.text "the spreadsheet is built for the shops"
-  && Text.contains (next { sheet with deliverables = [ made "paper" ] }).text
+  && Text.contains (next { sheet with deliverables = [ made Paper ] }).text
        "the paper is built: its PDF, HTML version and references"
   && Text.contains n.text "Google Sheets masters, 4 of 4"
   && Text.contains n.text "1 open question in concept.md"
   && (not (Text.contains n.text "lfm-implementation"))
   (* Sold on the page, or not built yet: the page is work as before. *)
-  && (match pending { sheet with deliverables = [ made ~stores:false "spreadsheet" ] } with
+  && (match pending { sheet with deliverables = [ made ~stores:false Spreadsheet ] } with
     | Some (`Page _) -> true
     | _ -> false)
   && (match pending { sheet with briefs = [ page ~stores_only:false () ] } with
     | Some (`Page _) -> true
     | _ -> false)
   &&
-  match pending { sheet with deliverables = [ made ~step:"write listing.md" "spreadsheet" ] } with
+  match pending { sheet with deliverables = [ made ~step:"write listing.md" Spreadsheet ] } with
   | Some (`Deliverable "spreadsheet") -> true
   | _ -> false
 

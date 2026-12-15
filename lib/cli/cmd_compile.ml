@@ -3,6 +3,24 @@ open Output
 
 let plural = Lfm_base.Human.plural
 
+module Kind = Lfm_deliver.Kind
+
+let editions_text (kind : Kind.t) editions =
+  let count n = plural n (Kind.unit_name kind) in
+  let labels = String.concat ", " (List.map fst editions) in
+  match (kind, editions) with
+  | Book, [ (_, written); (_, total) ] ->
+      Printf.sprintf " · %d of %d chapters written" written total
+  | (Spreadsheet | Document | Deck), (_, n) :: _ -> Printf.sprintf " · %s · %s" (count n) labels
+  | Paper, [ (pdf, pages) ] -> Printf.sprintf " · %s · %s" (count pages) pdf
+  | Bundle, units ->
+      Printf.sprintf " · holds %s · %s" labels
+        (count (List.fold_left (fun n (_, k) -> n + k) 0 units))
+  | (Spreadsheet | Document | Deck), [] -> ""
+  | (Book | Paper | Printable), _ ->
+      String.concat ""
+        (List.map (fun (label, pages) -> Printf.sprintf " · %s %s" label (count pages)) editions)
+
 (* Look for a running site before discovery. A live site answers once, even
    when several of its pages were named. Cold targets still merge their scopes. *)
 let compile ~par ~on_wait targets =
@@ -86,7 +104,7 @@ let run ~json (p : Args.parsed) =
                           Lfm_compile.Build.deliverable) ->
                      `Assoc
                        [
-                         ("kind", `String kind);
+                         ("kind", `String (Kind.name kind));
                          ("name", `String name);
                          ("public", match public with Some a -> `String a | None -> `Null);
                          ( "folder",
@@ -98,14 +116,7 @@ let run ~json (p : Args.parsed) =
                                 (fun (label, n) ->
                                   `Assoc
                                     [
-                                      ("label", `String label);
-                                      ( (match kind with
-                                        | "spreadsheet" -> "formulas"
-                                        | "document" -> "documents"
-                                        | "deck" -> "slides"
-                                        | "bundle" -> "files"
-                                        | _ -> "pages"),
-                                        `Int n );
+                                      ("label", `String label); (Kind.unit_name kind ^ "s", `Int n);
                                     ])
                                 editions) );
                        ])
@@ -204,29 +215,7 @@ let run ~json (p : Args.parsed) =
   let made =
     List.map
       (fun ({ kind; name; editions; folder; public; _ } : Lfm_compile.Build.deliverable) ->
-        Printf.sprintf "%s  %s%s%s%s" kind name
-          (match (kind, editions) with
-          | "book", [ (_, written); (_, total) ] ->
-              Printf.sprintf " · %d of %d chapters written" written total
-          | "spreadsheet", ((_, formulas) :: _ as files) ->
-              Printf.sprintf " · %s · %s" (plural formulas "formula")
-                (String.concat ", " (List.map fst files))
-          | "document", ((_, documents) :: _ as zips) ->
-              Printf.sprintf " · %s · %s" (plural documents "document")
-                (String.concat ", " (List.map fst zips))
-          | "paper", [ (pdf, pages) ] -> Printf.sprintf " · %s · %s" (plural pages "page") pdf
-          | "bundle", units ->
-              Printf.sprintf " · holds %s · %s"
-                (String.concat ", " (List.map fst units))
-                (plural (List.fold_left (fun n (_, k) -> n + k) 0 units) "file")
-          | "deck", ((_, slides) :: _ as zips) ->
-              Printf.sprintf " · %s · %s" (plural slides "slide")
-                (String.concat ", " (List.map fst zips))
-          | _ ->
-              String.concat ""
-                (List.map
-                   (fun (label, pages) -> Printf.sprintf " · %s %s" label (plural pages "page"))
-                   editions))
+        Printf.sprintf "%s  %s%s%s%s" (Kind.name kind) name (editions_text kind editions)
           (match public with Some a -> " · free at " ^ a | None -> "")
           (match folder with
           | Some f when s.published = [] ->
@@ -243,3 +232,17 @@ let run ~json (p : Args.parsed) =
   let r = match held with [ h ] -> { r with data = r.data @ [ ("held", `String h) ] } | _ -> r in
   let code = print_report ~body ~json ~strict { r with headline = Some headline; next } in
   if code = 0 && held <> [] then 1 else code
+
+let%test "the seven edition summaries keep their counts, wording and order" =
+  let pair = [ ("a", 1); ("b", 2) ] in
+  List.map (fun k -> editions_text k pair) Kind.all
+  = [
+      " · 1 of 2 chapters written";
+      " · a 1 page · b 2 pages";
+      " · a 1 page · b 2 pages";
+      " · 1 formula · a, b";
+      " · 1 document · a, b";
+      " · 1 slide · a, b";
+      " · holds a, b · 3 files";
+    ]
+  && editions_text Paper [ ("a.pdf", 2) ] = " · 2 pages · a.pdf"

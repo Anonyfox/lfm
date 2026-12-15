@@ -21,7 +21,7 @@ type output = Output.t
 type config = Settings.t
 
 type deliverable = {
-  kind : string;
+  kind : Lfm_deliver.Kind.t;
   name : string;
   page : string;
   editions : (string * int) list;
@@ -391,19 +391,20 @@ let pipeline ?schedule ?preview ~par ~today (project : Discover.project) =
                     served = Model.served ~base_url:model.base_url ~slash:model.slash p.path;
                   }
                 in
-                let make ~id = function
-                  | "printable" ->
+                let make ~id (kind : Lfm_deliver.Kind.t) =
+                  match kind with
+                  | Printable ->
                       Lfm_printable.Sell.product ~par ~id ~site:model.site ~site_shape
                         ~components:comps ~page:value
                         ~title:
                           (Option.value ~default:"" (Lfm_deliver.Context.string ctx [ "title" ]))
                         ~look:(printable_look briefs p id) ctx
-                  | "spreadsheet" -> Lfm_spreadsheet.Deliverable.product ~par ~id ctx
-                  | "document" -> Lfm_document.Deliverable.product ~par ~id ctx
-                  | "deck" -> Lfm_deck.Deliverable.product ~par ~id ctx
-                  | "paper" -> Lfm_paper.Deliverable.product ~par ~id ctx
-                  | "book" -> Lfm_book.Book.product ~par ~id ctx
-                  | _ -> None
+                  | Spreadsheet -> Lfm_spreadsheet.Deliverable.product ~par ~id ctx
+                  | Document -> Lfm_document.Deliverable.product ~par ~id ctx
+                  | Deck -> Lfm_deck.Deliverable.product ~par ~id ctx
+                  | Paper -> Lfm_paper.Deliverable.product ~par ~id ctx
+                  | Book -> Lfm_book.Book.product ~par ~id ctx
+                  | Bundle -> None
                 in
                 (* Every product of the page by its folder: several of a kind side by side. *)
                 let r =
@@ -412,7 +413,7 @@ let pipeline ?schedule ?preview ~par ~today (project : Discover.project) =
                       (fun (id, kind) ->
                         let folder = Lfm_deliver.Context.folder ctx id in
                         let printable =
-                          if kind = "printable" then
+                          if kind = Lfm_deliver.Kind.Printable then
                             Some (model.site, comps, printable_look briefs p id)
                           else None
                         in
@@ -421,12 +422,14 @@ let pipeline ?schedule ?preview ~par ~today (project : Discover.project) =
                         @@ fun () ->
                         (* Native layouts can open fonts and images directly. *)
                         Stage.sources folder;
-                        if kind = "printable" then
+                        if kind = Lfm_deliver.Kind.Printable then
                           List.iter
                             (fun (c : Lfm_tmpl.Component.t) ->
                               Stage.sources (Filename.dirname c.file))
                             comps;
-                        Prof.tally ("deliverable " ^ kind) (fun () -> make ~id kind))
+                        Prof.tally
+                          ("deliverable " ^ Lfm_deliver.Kind.name kind)
+                          (fun () -> make ~id kind))
                       (Stage.get product_ids p.dir ctx.config (fun () ->
                            Lfm_deliver.Context.ids ctx)) )
                 in
@@ -1618,7 +1621,7 @@ let%test
   && List.mem "q7m2xk9vbp4tw8rn/index.html" outputs
   && List.mem "q7m2xk9vbp4tw8rn/spreadsheet-en.xlsx" outputs
   && List.mem "q7m2xk9vbp4tw8rn/spreadsheet-en-example.xlsx" outputs
-  && List.exists (fun (d : deliverable) -> d.kind = "spreadsheet") deliverables
+  && List.exists (fun (d : deliverable) -> d.kind = Lfm_deliver.Kind.Spreadsheet) deliverables
   && List.mem "deliver.leak" leak
 
 let%test
@@ -1825,7 +1828,9 @@ let%test
            (fun x ->
              List.mem x [ "config.invalid"; "deliver.path"; "links.unknown"; "links.orphan" ])
            (rules r)))
-  && List.length (List.filter (fun (d : deliverable) -> d.kind = "paper") r.deliverables) = 2
+  && List.length
+       (List.filter (fun (d : deliverable) -> d.kind = Lfm_deliver.Kind.Paper) r.deliverables)
+     = 2
   && List.mem "b7m2x9q4w8e3r6t5y1u0/index.html" (paths bundled)
   && not (List.exists (fun x -> String.starts_with ~prefix:"bundle." x) (rules bundled))
 
@@ -1871,7 +1876,7 @@ let%test
   && Text.contains page "<h2>How Much Do the Higher DEFLATE Levels Buy?</h2>"
   && Text.contains page "noindex"
   && List.exists
-       (fun (d : deliverable) -> d.kind = "bundle" && d.name = "Deflate Kit")
+       (fun (d : deliverable) -> d.kind = Lfm_deliver.Kind.Bundle && d.name = "Deflate Kit")
        r.deliverables
   && List.mem "bundle.config" (rules one)
   && List.mem "bundle.config" (rules orphaned)
@@ -1920,7 +1925,7 @@ let%test
       && List.mem "paper/paper.html" (List.map (fun (o : Output.t) -> o.path) r.previews)
       && List.exists
            (fun (d : deliverable) ->
-             d.kind = "paper"
+             d.kind = Lfm_deliver.Kind.Paper
              &&
              match d.editions with
              | [ (pdf, n) ] -> n > 0 && Filename.check_suffix pdf ".pdf"

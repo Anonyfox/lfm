@@ -4,7 +4,7 @@ type public = { address : string; html : Html.node list }
 
 type t = {
   id : string;
-  kind : string;
+  kind : Kind.t;
   name : string;
   page : string;
   path : string option;
@@ -46,7 +46,7 @@ let page_name ~seller title =
 
 let v (c : Context.t) ?id ~kind ~name ?settings ?goods ?(output = []) ?(distribution = [])
     ?(previews = []) ?(editions = []) ?stores ?(owner = []) ?step ?(calls = Some []) findings =
-  let id = Option.value id ~default:kind in
+  let id = Option.value id ~default:(Kind.name kind) in
   let inside = Context.distribution c id in
   let under = List.map (fun (p, b) -> (inside ^ "/" ^ p, b)) in
   let lang = match settings with Some (s : Settings.t) -> s.lang | None -> Context.lang c in
@@ -138,7 +138,7 @@ let collisions products =
               Some
                 (Rule.report Deliver_rules.path ~at:t.folder_at
                    (Printf.sprintf "The %s on %s takes the folder %s, which the %s on %s has."
-                      t.kind t.page (Text.quote f) first.kind first.page)
+                      (Kind.name t.kind) t.page (Text.quote f) (Kind.name first.kind) first.page)
                    ~fix:"Give each product its own path.")
           | None ->
               Hashtbl.replace seen f t;
@@ -170,12 +170,12 @@ let leaks products pages =
 let%test "a page that names a download folder leaks it; one that does not, does not" =
   let c = Context.v "p" in
   let sold =
-    v c ~kind:"deck" ~name:"Briefing"
+    v c ~kind:Deck ~name:"Briefing"
       ~settings:{ lang = "en"; sell = Page; path = Some "q7m2xk9vbp4tw8rn" }
       ~output:[ ("q7m2xk9vbp4tw8rn/index.html", "") ]
       []
   in
-  let quiet = v c ~kind:"paper" ~name:"Paper" [] in
+  let quiet = v c ~kind:Paper ~name:"Paper" [] in
   match
     leaks [ sold; quiet ]
       [ ("a.html", {|<a href="/q7m2xk9vbp4tw8rn/">get</a>|}); ("b.html", "<p>Buy</p>") ]
@@ -188,11 +188,11 @@ let%test "a page that names a download folder leaks it; one that does not, does 
 let%test "files go inside the kind's folder; the folder is the download folder, else the package's"
     =
   let c = Context.v ~path:"/talks" "site/talks" in
-  let t = v c ~kind:"deck" ~name:"x" ~distribution:[ ("en/deck.zip", "z") ] [] in
+  let t = v c ~kind:Deck ~name:"x" ~distribution:[ ("en/deck.zip", "z") ] [] in
   t.distribution = [ ("talks/deck/en/deck.zip", "z") ]
   && folder ~output:"out" ~distribution:"dist" t = Some "dist/talks/deck"
   && folder ~output:"out" ~distribution:"dist"
-       (v c ~kind:"deck" ~name:"x"
+       (v c ~kind:Deck ~name:"x"
           ~settings:{ lang = "en"; sell = Page; path = Some "q7m2xk9vbp4tw8rn" }
           ~output:[ ("q7m2xk9vbp4tw8rn/a", "") ]
           [])
@@ -212,17 +212,17 @@ let%test "goods sold on the page go to an unlisted folder; a freebie's to a publ
     Goods.v ~name:"Handout" [ { name = "handout.pdf"; bytes = "%PDF"; label = "PDF"; note = "" } ]
   in
   let sold =
-    v c ~kind:"document" ~name:"Handout"
+    v c ~kind:Document ~name:"Handout"
       ~settings:{ lang = "en"; sell = Page; path = Some "q7m2xk9vbp4tw8rn" }
       ~goods:g []
   in
   let free =
-    v c ~kind:"document" ~name:"Handout"
+    v c ~kind:Document ~name:"Handout"
       ~settings:{ lang = "en"; sell = Free; path = Some "talk-handout" }
       ~goods:g []
   in
   let bundled =
-    v c ~kind:"document" ~name:"Handout"
+    v c ~kind:Document ~name:"Handout"
       ~settings:{ lang = "en"; sell = Bundle; path = None }
       ~goods:g []
   in
@@ -242,7 +242,7 @@ let%test "two products in one folder: the second is told, at its path" =
   let c = Context.v ~path:"/a" "a" and c' = Context.v ~path:"/b" "b" in
   let g = Goods.v ~name:"x" [] in
   let free c =
-    v c ~kind:"paper" ~name:"x"
+    v c ~kind:Paper ~name:"x"
       ~settings:{ lang = "en"; sell = Free; path = Some "free-paper" }
       ~goods:g []
   in
@@ -269,7 +269,7 @@ let%test
       "site/talks"
   in
   let found ?(prose = []) description =
-    (v (ctx description) ~kind:"document" ~name:"Handout"
+    (v (ctx description) ~kind:Document ~name:"Handout"
        ~settings:{ lang = "en"; sell = Free; path = Some "talk-handout" }
        ~goods:(Goods.v ~prose ~name:"Handout" [])
        [])

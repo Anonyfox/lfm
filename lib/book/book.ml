@@ -818,7 +818,7 @@ let product ?par ?(id = "book") (c : Lfm_deliver.Context.t) =
     in
     let stores = settings.sell = Shops in
     Some
-      (Lfm_deliver.Product.v c ~id ~kind:"book" ~name:title ~settings ?goods
+      (Lfm_deliver.Product.v c ~id ~kind:Book ~name:title ~settings ?goods
          ~distribution:(if stores then b.files else [])
          ~editions ~stores ?step (problems @ b.findings))
 

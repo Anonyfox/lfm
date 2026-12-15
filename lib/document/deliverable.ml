@@ -440,7 +440,7 @@ let product ?par ?(id = "document") ctx =
     let t = make ?par (Lfm_deliver.Context.input ctx id) in
     let stores = Lfm_deliver.Context.in_shops ctx id in
     Some
-      (Lfm_deliver.Product.v ctx ~id ~kind:"document"
+      (Lfm_deliver.Product.v ctx ~id ~kind:Document
          ~name:(if t.name = "" then "documents" else t.name)
          ~settings:t.settings ?goods:t.goods ~distribution:t.distribution ~previews:t.previews
          ~editions:(List.map (fun (z : Sell.download) -> (z.name, z.documents)) t.zips)

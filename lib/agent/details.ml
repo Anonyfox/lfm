@@ -12,7 +12,7 @@ let encode (s : C.summary) : Json.t =
   let product (d : B.deliverable) =
     `List
       [
-        str d.kind;
+        str (Lfm_deliver.Kind.name d.kind);
         str d.name;
         str d.page;
         `Assoc (List.map (fun (k, v) -> (k, int v)) d.editions);
@@ -77,7 +77,7 @@ let decode (v : Verdict.t) (json : Json.t) =
           owner;
         ] ->
         {
-          B.kind;
+          B.kind = (match Lfm_deliver.Kind.of_name kind with Some k -> k | None -> raise Invalid);
           name;
           page;
           editions = List.map (fun (k, x) -> (k, int x)) editions;
@@ -152,3 +152,44 @@ let decode (v : Verdict.t) (json : Json.t) =
         scored = [];
       }
   with Invalid | Not_found -> None
+
+let%test "peer product kinds round-trip by exact wire name, never by folder ID" =
+  let product kind =
+    {
+      B.kind;
+      name = "A";
+      page = "/";
+      editions = [ ("one", 1) ];
+      folder = None;
+      public = None;
+      step = None;
+      stores = true;
+      owner = [];
+    }
+  in
+  let v : Verdict.t =
+    {
+      digest = "d";
+      pages = 0;
+      ms = 0.;
+      time = 0.;
+      published = false;
+      scores = [];
+      findings = [];
+      next = "";
+      progress = "";
+      unfinished = "";
+    }
+  in
+  let summary = { C.no_work with deliverables = List.map product Lfm_deliver.Kind.all } in
+  let json = encode summary in
+  decode v json = Some summary
+  &&
+  match json with
+  | `Assoc fields -> (
+      match List.assoc "products" fields with
+      | `List (`List (`String "book" :: rest) :: others) ->
+          let bad = `List (`List (`String "book-sample" :: rest) :: others) in
+          decode v (`Assoc (("products", bad) :: List.remove_assoc "products" fields)) = None
+      | _ -> false)
+  | _ -> false

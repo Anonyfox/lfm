@@ -218,7 +218,7 @@ let overview ~products ~links sessions project (v : Verdict.t option) ~compiling
     | items ->
         let product (d : Lfm_compile.Build.deliverable) =
           let url = Preview.url d.page in
-          let name = Printf.sprintf "%s · %s · %s" d.name d.kind d.page in
+          let name = Printf.sprintf "%s · %s · %s" d.name (Lfm_deliver.Kind.name d.kind) d.page in
           let title = Printf.sprintf "<a href='%s'>%s</a>" (Http.encode url) (esc name) in
           let errors = count url "errors" and warnings = count url "warnings" in
           Printf.sprintf "<li>%s · %s · %s</li>" title (Human.plural errors "error")
