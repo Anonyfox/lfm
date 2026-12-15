@@ -8,21 +8,21 @@
 //! on a separately armed, fresh cookie vnode acknowledges a check. Finish all
 //! preceding directory reconciliations before returning that acknowledgement.
 use super::skipped;
+use crate::platform::{self, events};
 use std::collections::HashMap;
-use std::fs::{File, OpenOptions};
 use std::io;
-use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+use std::os::fd::OwnedFd;
 use std::os::unix::io::{AsRawFd, FromRawFd, RawFd};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 struct Node {
-    file: File,
+    file: OwnedFd,
     children: Option<HashMap<PathBuf, (u64, u64)>>,
 }
 
 pub(super) struct Source {
-    queue: File,
+    queue: OwnedFd,
     root: PathBuf,
     skip: Vec<PathBuf>,
     nodes: HashMap<PathBuf, Node>,
@@ -59,12 +59,12 @@ fn raise_file_limit() {
 impl Source {
     pub fn new(root: &Path, skip: &[PathBuf]) -> io::Result<Self> {
         raise_file_limit();
-        // SAFETY: kqueue creates a fresh descriptor owned by the returned File.
+        // SAFETY: kqueue creates a fresh descriptor owned by the returned OwnedFd.
         let fd = unsafe { libc::kqueue() };
         if fd < 0 {
             return Err(io::Error::last_os_error());
         }
-        let queue = unsafe { File::from_raw_fd(fd) };
+        let queue = unsafe { OwnedFd::from_raw_fd(fd) };
         // SAFETY: queue is open, F_SETFD takes one integer.
         if unsafe { libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC) } < 0 {
             return Err(io::Error::last_os_error());
@@ -138,11 +138,7 @@ impl Source {
     // Watch before listing. A directory event represents its entire subtree,
     // including files written before a new directory could be watched.
     fn install(&mut self, path: &Path) -> io::Result<(u64, u64)> {
-        let file = OpenOptions::new()
-            .read(true)
-            .custom_flags(libc::O_EVTONLY | libc::O_NOFOLLOW)
-            .open(path)?;
-        let meta = file.metadata()?;
+        let (file, meta) = events::vnode(path)?;
         let fd = file.as_raw_fd();
         self.register(
             fd,
@@ -166,21 +162,21 @@ impl Source {
         if meta.is_dir() {
             self.reconcile(path, &mut Vec::new())?;
         }
-        Ok((meta.dev(), meta.ino()))
+        Ok((meta.dev, meta.ino))
     }
 
     fn reconcile(&mut self, dir: &Path, changes: &mut Vec<PathBuf>) -> io::Result<()> {
         let mut current = HashMap::new();
-        for entry in dir.read_dir()? {
-            let path = entry?.path();
+        for entry in events::children(dir)? {
+            let path = dir.join(entry);
             if skipped(&path, &self.skip) {
                 continue;
             }
-            let meta = match path.symlink_metadata() {
+            let meta = match platform::identity(&path, false) {
                 Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
                 m => m?,
             };
-            let identity = (meta.dev(), meta.ino());
+            let identity = (meta.dev, meta.ino);
             if self.nodes[dir].children.as_ref().unwrap().get(&path) == Some(&identity) {
                 current.insert(path, identity);
                 continue;

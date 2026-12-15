@@ -261,10 +261,10 @@ let%test "image encode: one decode, every variant written, sizes reported [budge
       && dims [ "a-20.webp"; "a-big.webp"; "a.jpg" ]
          = [ Some (20, 40); Some (30, 60); Some (40, 20) ]
       && dims [ "touch.png"; "maskable.png" ] = [ Some (180, 180); Some (512, 512) ]
-      && List.for_all Sys.file_exists
+      && List.for_all Lfm_base.Fs.exists
            (List.map o
               [ "a-20.webp"; "a-big.webp"; "a.jpg"; "touch.png"; "favicon.ico"; "maskable.png" ])
-      && (not (Sys.file_exists (o "x")))
+      && (not (Lfm_base.Fs.exists (o "x")))
       (* Metadata is dropped: the camera's make is in the source and in no output. *)
       && Lfm_base.Text.contains (Option.get (Lfm_base.Fs.read (fixture "oriented.jpg"))) "SecretCam"
       && List.for_all
@@ -507,7 +507,6 @@ let%prop "the probe answers random bytes with an error, never a crash [budget 30
           map (fun s -> "<svg" ^ s) string;
         ])
     (fun bytes ->
-      Lfm_testkit.with_temp_dir "lfm-probe-prop" @@ fun tmp ->
-      let p = Filename.concat tmp "x" in
-      Lfm_base.Fs.write_atomic p bytes;
+      let p = "probe.bin" in
+      Lfm_base.Fs.with_memory [ (p, bytes) ] @@ fun () ->
       match probe [ ((), p) ] with Ok [ _ ] -> true | Ok _ | Error _ -> false)

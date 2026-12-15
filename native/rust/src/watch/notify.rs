@@ -31,7 +31,7 @@ fn covered(watcher: &mut notify::RecommendedWatcher, event: Event) -> io::Result
         EventKind::Create(_) | EventKind::Modify(ModifyKind::Name(_))
     ) {
         for path in &event.paths {
-            if path.symlink_metadata().is_ok_and(|m| m.is_dir()) {
+            if crate::platform::identity(path, false).is_ok_and(|m| m.is_dir()) {
                 watcher
                     .watch(path, RecursiveMode::Recursive)
                     .map_err(io::Error::other)?;

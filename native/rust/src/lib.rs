@@ -1,7 +1,11 @@
 //! lfm's Rust engines behind a C ABI. Every call takes a request buffer with its length and returns an
 //! answer buffer, writing its length to `out_len`; both are framed messages (see `util.rs`). An answer
 //! is owned by this side until `lfm_rs_free` gives it back with the same length.
+#![cfg_attr(not(test), deny(clippy::disallowed_methods))]
+#![cfg_attr(test, allow(clippy::disallowed_methods))]
 use std::ffi::c_char;
+
+mod platform;
 
 mod memory;
 mod hook;

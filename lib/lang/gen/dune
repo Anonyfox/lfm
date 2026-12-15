@@ -1,9 +1,13 @@
 (library
  (name lfm_vocab)
  (modules pack tells)
+ (preprocess
+  (pps fennec_hunt_ppx))
  (libraries lfm_base))
 
 (executable
  (name embed)
  (modules embed)
+ (preprocess
+  (pps fennec_hunt_ppx))
  (libraries lfm_base lfm_vocab))

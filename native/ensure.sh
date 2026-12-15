@@ -34,7 +34,7 @@ case "$(uname -m)" in aarch64 | arm64) arch=arm64 ;; x86_64 | amd64) arch=amd64 
 profile="${LFM_NATIVE_PROFILE:-quick}"
 case "$profile" in quick | release) ;; *) echo "lfm native: LFM_NATIVE_PROFILE is quick or release, not $profile" >&2; exit 2 ;; esac
 if command -v sha256sum >/dev/null 2>&1; then sha=(sha256sum); else sha=(shasum -a 256); fi
-key="$( (cd "$here" && find ensure.sh rust/Cargo.toml rust/Cargo.lock rust/rust-toolchain.toml rust/build.rs rust/src rust/vendor rust/assets go -type f ! -name '*_test.go' ! -name tests.rs 2>/dev/null \
+key="$( (cd "$here" && find ensure.sh ../lib/base/lfm_fs_platform.c rust/clippy.toml rust/Cargo.toml rust/Cargo.lock rust/rust-toolchain.toml rust/build.rs rust/src rust/vendor rust/assets go -type f ! -name '*_test.go' ! -name tests.rs 2>/dev/null \
           | LC_ALL=C sort | xargs "${sha[@]}";
         echo "$os-$arch"
         echo "$profile"
@@ -80,6 +80,9 @@ if [ ! -f "$dir/.complete" ]; then
     echo "lfm native: building archives for key $key ($os-$arch), once" >&2
     # Cargo's build folder per platform: a Linux build in a container never clobbers the macOS one.
     target="$here/_prebuilt/cargo-target-$os-$arch"
+    # Check the library before producing an archive. The lint configuration
+    # and the Fs platform layer are part of the attested archive key.
+    (cd "$here/rust" && cargo clippy --locked --quiet --no-deps -p lfm-native --lib)
     # The key goes into the archive: image caches key on it, so a new encoder never serves old output.
     (cd "$here/rust" && LFM_NATIVE_KEY="$key" CARGO_TARGET_DIR="$target" cargo build --profile "$profile" --locked --quiet)
     cp "$target/$profile/liblfm_native.a" "$tmp/liblfm_rs.a"

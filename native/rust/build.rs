@@ -8,6 +8,9 @@
 //! compiled into the archive, and the Office schemas (assets/ooxml) are indexed for xsd.rs: each
 //! file with its target namespace, and every other name a schema imports it by.
 
+// This build script embeds schemas and corpus data. It is not linked into lfm.
+#![allow(clippy::disallowed_methods)]
+
 #[path = "src/predict_counts.rs"]
 mod predict_counts;
 
@@ -18,6 +21,9 @@ use std::path::Path;
 const KINDS: [&str; 3] = ["generic", "current", "human"];
 
 fn main() {
+    let platform = "../../lib/base/lfm_fs_platform.c";
+    println!("cargo:rerun-if-changed={platform}");
+    cc::Build::new().file(platform).compile("lfm_fs_platform");
     println!("cargo:rerun-if-env-changed=LFM_NATIVE_KEY");
     if std::env::var_os("LFM_NATIVE_KEY").is_none() {
         let v = std::env::var("CARGO_PKG_VERSION").unwrap_or_default();

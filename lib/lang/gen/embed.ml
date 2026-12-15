@@ -6,7 +6,9 @@
    - [embed.exe --pack FILE...] and [--tells] emit the parsed vocabularies, keyed the same way.
    - [embed.exe --skills DIR ROOT]: [let skills = [(topic, text); ...]] from every DIR/<topic>/SKILL.md,
      and [let root] from ROOT, the root SKILL.md. *)
-let read f = In_channel.with_open_bin f In_channel.input_all
+module Fs = Lfm_base.Fs
+
+let read = Fs.read_exn
 
 let literal ~what text =
   let delim = "lfm_data" in
@@ -58,13 +60,17 @@ let files ?vocabulary paths =
   print_string "]\n"
 
 let skills dir root =
-  let topics = List.sort compare (Array.to_list (Sys.readdir dir)) in
+  let topics =
+    match Fs.list ~follow:false dir with
+    | None -> failwith ("cannot list " ^ dir)
+    | Some entries -> List.map (fun (e : Fs.entry) -> e.name) entries |> List.sort compare
+  in
   print_string
     "(* Generated from lib/skills/files and the root SKILL.md; edit those. *)\n\nlet skills = [\n";
   List.iter
     (fun t ->
       let f = Filename.concat (Filename.concat dir t) "SKILL.md" in
-      if Sys.file_exists f then Printf.printf "  (%S, %s);\n" t (literal ~what:f (read f)))
+      if Fs.exists f then Printf.printf "  (%S, %s);\n" t (literal ~what:f (read f)))
     topics;
   Printf.printf "]\n\nlet root = %s\n" (literal ~what:root (read root))
 

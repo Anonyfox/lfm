@@ -1132,11 +1132,11 @@ discover → load → analyse → render → bundle → assemble → check → p
 **Parallelism and native calls:**
 - **Per-page stages run on `lfm_par`'s pool of domains**, with parsed templates, config and page graph shared read-only.
   There are no locks in the hot path.
-- **One native call per tool per run, carrying every input.**
-  - esbuild builds all pages in one call, served the rendered sources by a Go-side plugin, so it never
-    calls back into OCaml. With code splitting, JS shared across pages becomes chunks emitted once.
-  - Lightning CSS processes every stylesheet in one call, in parallel on the Rust side.
-  - The OCaml runtime lock is released during native calls.
+- **Batch native requests by tool.** esbuild bundles entries together so pages share chunks.
+  Lightning CSS processes stylesheets in parallel. When parsing uncovers new inputs, the engine
+  returns the names it needs. OCaml sends another frame with the recorded bytes or negative
+  answers. Each round must add at least one answer. The OCaml runtime lock is released during
+  each native call.
 - **Determinism**: everything is sorted before it is emitted, and names are content hashes. Output bytes
   never depend on scheduling.
 
@@ -2597,9 +2597,11 @@ lfm_cli
 | `lfm_agent`, `lfm_dev`, `lfm_skills`, `lfm_tools` | The harness hook and gate, the dev server, the skills, `lfm tools` |
 | `lfm_cli` | Commands, arguments, reports, exit codes; the only place that knows argv |
 
-**Current implementation.** The native engines are linked through `lfm_native`. The Dune files in
-`base`, `par`, `check`, `compile`, `agent` and `dev` also declare local C stubs. File reads include
-discovery in `lfm_site` and product sources in the deliverable libraries.
+**Native code belongs to its job.** Engine calls and request frames live in `lfm_native`.
+Pixel kernels stay beside the checks, the thread priority hint in `lfm_par`, terminal width in
+`lfm_tty`, directory listing and atomic folder exchange alongside `Fs` in `lfm_base`. The
+runtime-independent part of `Fs` provides metadata for hook routing before OCaml starts and
+event-only handles and directory names for watch registration. Neither needs source contents.
 
 **Generated data.** The rules in `lib/lang/dune` run `gen/embed.exe` to build the frequency, class,
 vector, leak, tell and pack tables from `lib/lang/data/`. The checked-in Lighthouse table
@@ -2607,15 +2609,22 @@ vector, leak, tell and pack tables from `lib/lang/data/`. The checked-in Lightho
 
 **Design goals**
 
-- **IO at the edges.** Only `lfm_native` calls C; only `lfm_compile`, `lfm_dev`, `lfm_agent` and
-  `lfm_cli` do IO. Everything else is pure and tested without a disk.
-- **Rules are pure** and declare the facts they read; the fused walk (6.1) computes each fact once:
-
-  ```ocaml
-  type rule = { id : Rule_id.t; summary : string; help : string; scope : Scope.t;
-                default : Severity.t; required : bool; reads : Fact.set;
-                run : Facts.t -> Diagnostic.t list }
-  ```
+- **Read through `Fs`.** The current stage records file contents, misses, directory listings and
+  resolved paths. Native engines receive bytes in request frames. Path labels identify diagnostics
+  and resolve references. The Go archive binds esbuild's internal filesystem interface in a
+  temporary vendor tree built from the pinned module. Both option validation and bundling use
+  that binding. Test trees and recorders are scoped to a thread and inherited by stage workers.
+- **Writes and external effects belong to the commands.** Compile, dev, agent, CLI, migrate,
+  skills and tools own them. Compile provides listing cache storage and collects its unused
+  files. Paper receives a fetch function. The command fetches before locking, then merges and
+  writes the returned bibliography and registry contents while holding the page lock.
+- The fennec PPX rejects raw file, process and socket operations in core libraries before
+  stripping tests. Exceptions for real OS tests and independent oracles are listed in the rule.
+  Clippy rejects filesystem operations in the runtime Rust crate. The archive build checks it.
+- **Rules read lazy typed facts.** `Ctx.Fact.v` allocates a typed key at module initialisation.
+  `Ctx.Fact.get` computes a value on first use and shares it within that page's context. A fact
+  may request others. A cycle names the fact that is already being computed. Element checks
+  share the DOM walk, and whole-page rules request only the values they use.
 - Catalogue invariants (unique IDs, standard help, every reported ID registered) are inline tests.
 - One concept per file, `.mli` for every module, internals private.
 
@@ -3273,7 +3282,7 @@ These are what make immersive affordable: rich, and still fast, cool and accessi
    (paths, parent, children, ancestors, site); links against the page graph, sitemap and robots;
    targeted compiles; the site lock; atomic publish; `lfm config`, `lfm compile`, `lfm init`. A
    150-page site compiles in about 90 ms on one thread. CSS and JS assets are done (2026-12-06): Lightning
-   CSS and esbuild linked, one call each per compile, CSS and JS as templates, the three bundling
+   CSS and esbuild linked, batched per compile, CSS and JS as templates, the three bundling
    modes, components shipping exactly where they render; the 150-page benchmark with CSS and JS on
    every page compiles in about 125 ms. Images and files are done (2026-12-06):
    - **References.** Every file reference resolves from the folder of the file it is written in. The
@@ -4289,7 +4298,7 @@ These are what make immersive affordable: rich, and still fast, cool and accessi
          none; assets and media take it instead of a base path and a URL derived from it.
        - `Fs.write_atomic ~durable` syncs the file and its folder for what only the user has
          (`lfm fmt` rewriting a template, harness configs).
-       - Only `lfm_native` calls C (`Files.exchange`, `Term.width`); `Color` and `Stock` are
+       - The stubs now live with `Fs.exchange` and `Tty.width`. `Color` and `Stock` are
          `lfm_palette`, below the catalogue and the concept checks.
        - `Config.value` stays beside `Json_src.value`: it is a projection that adds each value's
          file and source (root or page), and a shared parameterised type would cost type parameters
@@ -4804,6 +4813,11 @@ These are what make immersive affordable: rich, and still fast, cool and accessi
    - `Fs`, `Snapshot` and `Stage` keep the reads and results of each stage per page. Each compiler
      thread passes its recorder to its parallel jobs. A watcher lookup on the same domain used to
      count as a read by the page being compiled, giving another session its errors.
+   - Generated variant names now hash their encoded bytes. The private key still includes
+     the encoder version. Warm and cold builds agree after edits to fonts, SVG-linked images,
+     CSS imports, book illustrations and JavaScript package manifests. Scoped in-memory trees
+     exercise the same reads and invalidation as disk. The 150-page and four-product fixtures
+     retained identical cold outputs after the name migration, including all 459 rendered frames.
    - One locked `lfm dev` per site, started by the first hook or in a terminal. The adapters mark
      tool windows. The ledger, finding owners and session cursors decide the difference each hook
      gets and which errors block its Stop. Without dev, the hook and compile still use the digest.

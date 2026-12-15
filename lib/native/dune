@@ -5,6 +5,8 @@
  (targets liblfm_rs.a liblfm_go.a)
  (deps
   ../../native/ensure.sh
+  ../base/lfm_fs_platform.c
+  ../../native/rust/clippy.toml
   (source_tree ../../native/rust/src)
   (source_tree ../../native/rust/vendor)
   (source_tree ../../native/rust/assets)

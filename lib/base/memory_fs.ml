@@ -10,22 +10,21 @@ let fresh () = Atomic.fetch_and_add serial 1
 let node ~readonly data =
   let ino = fresh () and dir = Option.is_none data in
   let now = Unix.gettimeofday () in
-  let metadata =
-    Unix.
-      {
-        st_dev = -1;
-        st_ino = ino;
-        st_kind = (if dir then S_DIR else S_REG);
-        st_perm = (if dir then 0o755 else if readonly then 0o444 else 0o644);
-        st_nlink = 1;
-        st_uid = 0;
-        st_gid = 0;
-        st_rdev = 0;
-        st_size = Option.fold ~none:0 ~some:String.length data;
-        st_atime = now;
-        st_mtime = now;
-        st_ctime = now;
-      }
+  let metadata : Unix.stats =
+    {
+      st_dev = -1;
+      st_ino = ino;
+      st_kind = (if dir then S_DIR else S_REG);
+      st_perm = (if dir then 0o755 else if readonly then 0o444 else 0o644);
+      st_nlink = 1;
+      st_uid = 0;
+      st_gid = 0;
+      st_rdev = 0;
+      st_size = Option.fold ~none:0 ~some:String.length data;
+      st_atime = now;
+      st_mtime = now;
+      st_ctime = now;
+    }
   in
   { metadata; data }
 

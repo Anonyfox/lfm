@@ -10,5 +10,8 @@ run, as one sample is noisy while every library's tests run at once), lean outpu
 `--verbose` lists every test), and no fennec environment variable. The production strip is keyed to
 `LFM_DROP_TESTS` as well as `FENNEC_DROP_TESTS`.
 
+The standalone driver also checks lfm's filesystem boundary before expanding
+inline tests. This project-specific rule lives in `ppx/boundary.ml`.
+
 Later: fennec-hunt's testing library will be published as its own opam package, and lfm switches to it.
 Until then, changes here stay small and are offered back upstream.

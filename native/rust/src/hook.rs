@@ -1,5 +1,6 @@
 //! Site discovery for installed hooks. The binary can answer an unrelated
 //! tool before starting OCaml. The full command uses this same route.
+use crate::platform;
 use serde_json::Value;
 use std::io::Read;
 use std::path::{Component, Path, PathBuf};
@@ -20,12 +21,12 @@ fn absolute(cwd: &Path, file: &str) -> PathBuf {
 fn root(dir: &Path) -> Option<PathBuf> {
     let mut page = None;
     for d in dir.ancestors() {
-        if d.join("lfm-root.json").exists() {
-            return Some(d.canonicalize().unwrap_or_else(|_| d.to_owned()));
+        if platform::identity(&d.join("lfm-root.json"), true).is_ok() {
+            return Some(platform::canonical(d).unwrap_or_else(|_| d.to_owned()));
         }
-        if page.is_none() && d.join("lfm.json").exists() { page = Some(d); }
+        if page.is_none() && platform::identity(&d.join("lfm.json"), true).is_ok() { page = Some(d); }
     }
-    page.map(|d| d.canonicalize().unwrap_or_else(|_| d.to_owned()))
+    page.map(|d| platform::canonical(d).unwrap_or_else(|_| d.to_owned()))
 }
 
 // Literal shell words select sites, never exact writes. No evaluation.
@@ -63,7 +64,7 @@ fn route(j: &Value) -> Option<Route> {
         if name.is_empty() { return; }
         let mut path = absolute(&cwd, name);
         if let (Some(dir), Some(file)) = (path.parent(), path.file_name())
-            && let Ok(parent) = dir.canonicalize() { path = parent.join(file); }
+            && let Ok(parent) = platform::canonical(dir) { path = parent.join(file); }
         files.push(path);
     };
     let mut command = None;
@@ -98,7 +99,7 @@ fn route(j: &Value) -> Option<Route> {
     let mut dirs = vec![];
     if command.is_some() || files.is_empty() { dirs.push(cwd); }
     for f in &files {
-        dirs.push(if f.is_dir() { f.clone() } else { f.parent()?.to_owned() });
+        dirs.push(if platform::identity(f, true).is_ok_and(|s| s.is_dir()) { f.clone() } else { f.parent()?.to_owned() });
     }
     dirs.sort();
     dirs.dedup();
