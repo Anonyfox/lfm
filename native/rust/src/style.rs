@@ -1397,7 +1397,8 @@ fn one(d: &(String, String, Vec<String>, bool), net: &Arc<MemNet>, props: &[Long
     let vp = viewports.len();
     let e = ids.len();
     // Per variant slot: rows, boxes, paints and texts, filled out of order.
-    let mut slots: Vec<Option<(Vec<u32>, Vec<f32>, Vec<u32>, Vec<RootText>)>> = (0..2 * vp).map(|_| None).collect();
+    type Captured = (Vec<u32>, Vec<f32>, Vec<u32>, Vec<RootText>);
+    let mut slots: Vec<Option<Captured>> = (0..2 * vp).map(|_| None).collect();
     for (v, scheme) in order {
         let [w, h] = viewports[v];
         let slot = if scheme == ColorScheme::Dark { vp + v } else { v };
