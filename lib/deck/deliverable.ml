@@ -31,7 +31,6 @@ type t = {
 }
 
 let folder = "deliverables/deck"
-let reserved = [ Lfm_office.Fonts.folder; "images" ]
 let fault = "Report it to lfm with the decks: this is lfm's fault."
 
 (* A language's listing images from its own decks: every cover, the first notes page, the first
@@ -154,130 +153,14 @@ let make_fresh ?(par = Lfm_par.sequential) (i : input) =
         (Lfm_office.Fonts.want fonts ~rules ~shown:i.dir ~concept:concept_file ~line:plan.look_line
            ~theme);
       let text_face, heading_face = Lfm_office.Fonts.set_in fonts theme in
-      (* ── language folders and their decks ── *)
-      let langs =
-        List.filter
-          (fun n ->
-            let p = Filename.concat i.dir n in
-            Fs.directory p
-            && (not (List.mem n reserved))
-            &&
-            if Lang_tag.folder n then true
-            else (
-              add
-                (Rule.at R.source p
-                   (Printf.sprintf "The folder %s is no language." (Text.quote n))
-                   ~fix:
-                     "Name each language folder by its tag (en, de, pt-br) and keep pictures in \
-                      images/ and faces in fonts/.");
-              false))
-          (Fs.entries i.dir)
-      in
-      if langs = [] then
-        add
-          (Rule.at R.source i.dir "deliverables/deck has no language folder."
-             ~fix:
-               "Write each deck as Markdown in a folder per language, such as en/briefing.md and \
-                de/briefing.md.");
-      (* What each language must hold: every deck planned for all languages or for it. *)
-      let planned_in lang =
-        List.filter_map
-          (fun (d : Plan.planned) ->
-            if d.langs = [] || List.mem (Lang_tag.primary lang) d.langs || List.mem lang d.langs
-            then Some d.key
-            else None)
+      let langs, decks, parse_errors =
+        Lfm_office.Sources.load ~par ~kind:Plan.kind ~dir:i.dir ~source:R.source ~concept:R.concept
+          ~read:Source.read ~add
+          ~output:(fun (d : Source.t) ->
+            if d.title = "" then None else Some (Start.file_name d.title "pptx"))
           plan.planned
       in
-      let all_planned = List.map (fun (d : Plan.planned) -> d.key) plan.planned in
-      let wanted =
-        List.concat_map
-          (fun lang ->
-            let dir = Filename.concat i.dir lang in
-            let files =
-              List.filter_map
-                (fun f ->
-                  if Filename.check_suffix f ".md" then Some (Filename.chop_suffix f ".md")
-                  else None)
-                (Fs.entries dir)
-            in
-            let planned = planned_in lang in
-            List.iter
-              (fun k ->
-                if not (List.mem k files) then
-                  add
-                    (Rule.at R.source dir
-                       (Printf.sprintf "%s has no %s.md." lang k)
-                       ~fix:
-                         "Every language needs every deck of the concept; translate it slide for \
-                          slide, or plan it out of the concept."))
-              planned;
-            let unplanned = List.filter (fun k -> not (List.mem k planned)) files in
-            List.iter
-              (fun k ->
-                add
-                  (Rule.at R.concept
-                     (Filename.concat dir (k ^ ".md"))
-                     (if List.mem k all_planned then
-                        Printf.sprintf "%s/%s.md is not planned in %s: its Languages leave %s out."
-                          lang k lang lang
-                      else Printf.sprintf "%s/%s.md is not in the concept's Decks table." lang k)
-                     ~fix:
-                       "Plan every deck in the concept with the languages it is in, or remove the \
-                        file."))
-              unplanned;
-            List.map
-              (fun k -> (lang, k))
-              (List.filter (fun k -> List.mem k files) planned @ unplanned))
-          langs
-      in
-      let read =
-        Lfm_par.map par
-          (fun (lang, key) ->
-            let file = Filename.concat (Filename.concat i.dir lang) (key ^ ".md") in
-            match Fs.read file with
-            | None -> Error file
-            | Some text -> Ok (Source.read ~key ~lang ~file text))
-          wanted
-      in
-      let source_errors = ref false in
-      let decks =
-        List.filter_map
-          (function
-            | Error file ->
-                source_errors := true;
-                add
-                  (Rule.at R.source file "The file cannot be read."
-                     ~fix:"Make the file readable inside the project.");
-                None
-            | Ok ((d : Source.t), problems) ->
-                List.iter
-                  (fun (p : M.problem) ->
-                    source_errors := true;
-                    add (Rule.at R.source d.file ~line:p.line p.message ~fix:p.hint))
-                  problems;
-                Some d)
-          read
-      in
-      (* Two decks of one language with one title would be one file in the ZIP. *)
-      List.iter
-        (fun lang ->
-          let seen = Hashtbl.create 8 in
-          List.iter
-            (fun (d : Source.t) ->
-              if d.lang = lang && d.title <> "" then (
-                let f = Start.file_name d.title "pptx" in
-                (match Hashtbl.find_opt seen f with
-                | Some (o : Source.t) ->
-                    source_errors := true;
-                    add
-                      (Rule.at R.source d.file ~line:1
-                         (Printf.sprintf "%s has the title of %s, so both would be one file." d.key
-                            o.key)
-                         ~fix:"Give every deck of a language its own title.")
-                | None -> ());
-                Hashtbl.replace seen f d))
-            decks)
-        langs;
+      let source_errors = ref parse_errors in
       (* ── pictures ── *)
       let pictures, picture_problems =
         Lfm_office.Images.load ~dir:i.dir ~shown:folder

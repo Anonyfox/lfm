@@ -35,7 +35,6 @@ type t = {
 }
 
 let folder = "deliverables/document"
-let reserved = [ Lfm_office.Fonts.folder; "images" ]
 
 let make_fresh ?(par = Lfm_par.sequential) (i : input) =
   let findings = ref [] in
@@ -101,131 +100,14 @@ let make_fresh ?(par = Lfm_par.sequential) (i : input) =
         (Lfm_office.Fonts.want fonts ~rules ~shown:i.dir ~concept:concept_file ~line:plan.look_line
            ~theme);
       let text_face, heading_face = Lfm_office.Fonts.set_in fonts theme in
-      (* ── language folders and their documents ── *)
-      let entries = Fs.entries i.dir in
-      let langs =
-        List.filter
-          (fun n ->
-            let p = Filename.concat i.dir n in
-            Fs.directory p
-            && (not (List.mem n reserved))
-            &&
-            if Lang_tag.folder n then true
-            else (
-              add
-                (Rule.at R.source p
-                   (Printf.sprintf "The folder %s is no language." (Text.quote n))
-                   ~fix:
-                     "Name each language folder by its tag (en, de, pt-br) and keep pictures in \
-                      images/ and faces in fonts/.");
-              false))
-          entries
-      in
-      if langs = [] then
-        add
-          (Rule.at R.source i.dir "deliverables/document has no language folder."
-             ~fix:
-               "Write each document as Markdown in a folder per language, such as en/invoice.md \
-                and de/invoice.md.");
-      (* What each language must hold: every document planned for all languages or for it. *)
-      let planned_in lang =
-        List.filter_map
-          (fun (d : Plan.planned) ->
-            if d.langs = [] || List.mem (Lang_tag.primary lang) d.langs || List.mem lang d.langs
-            then Some d.key
-            else None)
+      let langs, docs, parse_errors =
+        Lfm_office.Sources.load ~par ~kind:Plan.kind ~dir:i.dir ~source:R.source ~concept:R.concept
+          ~read:Source.read ~add
+          ~output:(fun (d : Source.t) ->
+            if d.title = "" then None else Some (Start.file_name d.title "docx"))
           plan.planned
       in
-      let all_planned = List.map (fun (d : Plan.planned) -> d.key) plan.planned in
-      let wanted =
-        List.concat_map
-          (fun lang ->
-            let dir = Filename.concat i.dir lang in
-            let files =
-              List.filter_map
-                (fun f ->
-                  if Filename.check_suffix f ".md" then Some (Filename.chop_suffix f ".md")
-                  else None)
-                (Fs.entries dir)
-            in
-            let planned = planned_in lang in
-            List.iter
-              (fun k ->
-                if not (List.mem k files) then
-                  add
-                    (Rule.at R.source dir
-                       (Printf.sprintf "%s has no %s.md." lang k)
-                       ~fix:
-                         "Every language needs every document of the concept; translate it, or \
-                          plan it out of the concept."))
-              planned;
-            let unplanned = List.filter (fun k -> not (List.mem k planned)) files in
-            List.iter
-              (fun k ->
-                add
-                  (Rule.at R.concept
-                     (Filename.concat dir (k ^ ".md"))
-                     (if List.mem k all_planned then
-                        Printf.sprintf "%s/%s.md is not planned in %s: its Languages leave %s out."
-                          lang k lang lang
-                      else Printf.sprintf "%s/%s.md is not in the concept's Documents table." lang k)
-                     ~fix:
-                       "Plan every document in the concept with the languages it is in, or remove \
-                        the file."))
-              unplanned;
-            List.map
-              (fun k -> (lang, k))
-              (List.filter (fun k -> List.mem k files) planned @ unplanned))
-          langs
-      in
-      let docs =
-        Lfm_par.map par
-          (fun (lang, key) ->
-            let file = Filename.concat (Filename.concat i.dir lang) (key ^ ".md") in
-            match Fs.read file with
-            | None -> Error file
-            | Some text -> Ok (Source.read ~key ~lang ~file text))
-          wanted
-      in
-      let source_errors = ref false in
-      let docs =
-        List.filter_map
-          (function
-            | Error file ->
-                source_errors := true;
-                add
-                  (Rule.at R.source file "The file cannot be read."
-                     ~fix:"Make the file readable inside the project.");
-                None
-            | Ok ((d : Source.t), problems) ->
-                List.iter
-                  (fun (p : M.problem) ->
-                    source_errors := true;
-                    add (Rule.at R.source d.file ~line:p.line p.message ~fix:p.hint))
-                  problems;
-                Some d)
-          docs
-      in
-      (* Two documents of one language with one title would be one file in the ZIP. *)
-      List.iter
-        (fun lang ->
-          let seen = Hashtbl.create 8 in
-          List.iter
-            (fun (d : Source.t) ->
-              if d.lang = lang && d.title <> "" then (
-                let f = Start.file_name d.title "docx" in
-                (match Hashtbl.find_opt seen f with
-                | Some (o : Source.t) ->
-                    source_errors := true;
-                    add
-                      (Rule.at R.source d.file ~line:1
-                         (Printf.sprintf "%s has the title of %s, so both would be one file." d.key
-                            o.key)
-                         ~fix:"Give every document of a language its own title.")
-                | None -> ());
-                Hashtbl.replace seen f d))
-            docs)
-        langs;
+      let source_errors = ref parse_errors in
       (* ── pictures ── *)
       let pictures, picture_problems =
         Lfm_office.Images.load ~dir:i.dir ~shown:folder
@@ -679,3 +561,48 @@ let%test
        (fun (d : Diagnostic.t) ->
          Rule_id.to_string d.rule = "deliver.seller" && Text.contains d.message "seller.name")
        t.findings
+
+let%test "the plan orders primary and regional matches before extras and reports at their paths" =
+  Lfm_testkit.with_temp_dir "lfm-office-plan" @@ fun dir ->
+  let path = Filename.concat dir in
+  let row key langs = { Plan.key; langs; job = "job"; line = 1 } in
+  let rows = [ row "z" [ "pt" ]; row "a" [ "pt-br" ]; row "other" [ "pt-pt" ]; row "all" [] ] in
+  let load () =
+    let findings = ref [] in
+    let langs, files, errors =
+      Lfm_office.Sources.load ~par:Lfm_par.sequential ~kind:Plan.kind ~dir ~source:R.source
+        ~concept:R.concept
+        ~read:(fun ~key ~lang:_ ~file:_ title -> ((key, title), []))
+        ~output:(fun (_, title) -> Some title)
+        ~add:(fun d -> findings := d :: !findings)
+        rows
+    in
+    ( langs,
+      List.map fst files,
+      errors,
+      List.rev_map (fun (d : Diagnostic.t) -> (d.location, d.rule, d.message)) !findings )
+  in
+  let write key title = Fs.write_atomic (path ("pt-br/" ^ key ^ ".md")) title in
+  List.iter (fun k -> write k k) [ "all"; "z"; "a" ];
+  List.iter (fun d -> Fs.mkdir_p (path d)) [ "fonts"; "images" ];
+  let quiet = load () in
+  write "extra" "z";
+  write "other" "other";
+  Sys.remove (path "pt-br/all.md");
+  quiet = ([ "pt-br" ], [ "z"; "a"; "all" ], false, [])
+  && load ()
+     = ( [ "pt-br" ],
+         [ "z"; "a"; "extra"; "other" ],
+         true,
+         [
+           (Some (Diagnostic.file (path "pt-br")), Rule.id R.source, "pt-br has no all.md.");
+           ( Some (Diagnostic.file (path "pt-br/extra.md")),
+             Rule.id R.concept,
+             "pt-br/extra.md is not in the concept's Documents table." );
+           ( Some (Diagnostic.file (path "pt-br/other.md")),
+             Rule.id R.concept,
+             "pt-br/other.md is not planned in pt-br: its Languages leave pt-br out." );
+           ( Some (Diagnostic.file ~line:1 (path "pt-br/extra.md")),
+             Rule.id R.source,
+             "extra has the title of z, so both would be one file." );
+         ] )

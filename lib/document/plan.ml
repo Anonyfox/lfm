@@ -20,7 +20,8 @@ let kind =
   {
     Lfm_office.Plan.files = "Documents";
     file = "Document";
-    example = "invoice for en/invoice.md";
+    example = "invoice";
+    translate = "translate it";
     not_for = "Say who this set is not for; it keeps the documents few and the listing honest.";
     job = "Say what the buyer does with this document.";
     unused = [];

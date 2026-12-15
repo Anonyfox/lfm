@@ -5,6 +5,7 @@ type kind = {
   files : string;
   file : string;
   example : string;
+  translate : string;
   not_for : string;
   job : string;
   unused : (string * string) list;
@@ -115,7 +116,8 @@ let read k text =
                     (Printf.sprintf
                        "%s %s is not a file name of lowercase letters, digits and hyphens." k.file
                        (Text.quote key))
-                    ("Name it as its Markdown file, such as " ^ k.example ^ ".")
+                    ("Name it as its Markdown file, such as " ^ k.example ^ " for en/" ^ k.example
+                   ^ ".md.")
                 else if Hashtbl.mem seen key then
                   add row.rn
                     (Printf.sprintf "%s %s is planned twice." k.file (Text.quote key))

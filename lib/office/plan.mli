@@ -14,7 +14,8 @@
 type kind = {
   files : string;  (** The section, the heading's word and the plural findings use: "Documents". *)
   file : string;  (** The column and the singular: "Document". *)
-  example : string;  (** A key and its file: "invoice for en/invoice.md". *)
+  example : string;  (** A sample Markdown file stem. *)
+  translate : string;  (** The instruction to translate a missing file. *)
   not_for : string;  (** The fix for a Buyer without "Not for:". *)
   job : string;  (** The fix for a row without a job. *)
   unused : (string * string) list;

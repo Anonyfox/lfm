@@ -20,7 +20,8 @@ let kind =
   {
     Lfm_office.Plan.files = "Decks";
     file = "Deck";
-    example = "briefing for en/briefing.md";
+    example = "briefing";
+    translate = "translate it slide for slide";
     not_for = "Say who these decks are not for; it keeps them few and the listing honest.";
     job = "Say what the buyer does with this deck: present it, run it, teach it.";
     (* A slide sets its own spacing and takes no ornament. *)
