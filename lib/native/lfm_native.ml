@@ -127,3 +127,80 @@ let%test "every engine answers a malformed request with an error frame, never a 
     [ ""; "abc"; "\xff\xff\xff\xff\xff\xff\xff\x7f{}"; "\x02\x00\x00\x00\x00\x00\x00\x00[]" ]
   (* {} is a request with nothing in it: some engines answer it empty, all with a readable frame. *)
   && List.for_all (fun e -> Result.is_ok (answer e "\x02\x00\x00\x00\x00\x00\x00\x00{}")) engines
+
+(* Exercise the engine boundary inside a real memo, without a caller
+   predicting its dependencies. Check both the hit and the edited result. *)
+let%fixture edit scope file before after render =
+  let open Lfm_base in
+  let stage = Stage.create () and calls = ref 0 in
+  let run () =
+    Stage.run ~scope ~ambient:(Digest.string "same") @@ fun () ->
+    Stage.get stage "doc" () (fun () ->
+        incr calls;
+        render ())
+  in
+  Fs.write_atomic file before;
+  let original = run () in
+  assert (run () = original && !calls = 1);
+  Fs.write_atomic file after;
+  let warm = run () in
+  Stage.forget scope;
+  let cold = run () in
+  assert (original <> cold);
+  warm = cold && !calls = 3
+
+let%fixture card root fonts body =
+  let src = Filename.concat root "card.svg" and dst = Filename.concat root "card.png" in
+  Lfm_base.Fs.write_atomic src
+    ({|<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="64" height="48">|}
+   ^ body ^ "</svg>");
+  fun () ->
+    let job =
+      Image.
+        {
+          src;
+          fonts;
+          images = Some { base = root; root };
+          outs = [ ((), out ~kind:Png ~width:64 dst) ];
+        }
+    in
+    match Image.encode ~emit:Lfm_base.Fs.install [ job ] with
+    | Ok [ (_, Ok [ (_, Ok ()) ]) ] ->
+        Lfm_base.Fs.observing_with None (fun () -> Lfm_base.Fs.read_exn dst)
+    | _ -> failwith "encode"
+
+let%test "warm equals cold after an SVG font edit [budget 200ms: three SVG renders with real fonts]"
+    =
+  Lfm_testkit.with_temp_dir "lfm-font" @@ fun d ->
+  let f = Filename.concat d "face.ttf" in
+  let font name = Lfm_base.Fs.read_exn ("../deck/testdata/briefing/fonts/Lora-" ^ name ^ ".ttf") in
+  edit d f (font "Regular") (font "Bold")
+    (card d [ f ] {|<text x="0" y="32" font-family="Lora" font-size="24">Test</text>|})
+
+let%fixture png name = Lfm_base.Fs.read_exn ("testdata/" ^ name ^ ".png")
+
+let%test "warm equals cold after a linked SVG image edit" =
+  Lfm_testkit.with_temp_dir "lfm-link" @@ fun d ->
+  edit d (Filename.concat d "x.png") (png "alpha") (png "p3")
+    (card d [] {|<image xlink:href="x.png" width="64" height="48"/>|})
+
+let%test "warm equals cold after an imported CSS edit" =
+  Lfm_testkit.with_temp_dir "lfm-css" @@ fun root ->
+  edit root (Filename.concat root "leaf.css") "a{color:red}" "a{color:blue}" @@ fun () ->
+  let sheet = Css.{ path = Filename.concat root "page.css"; code = {|@import "leaf.css";|} } in
+  match Css.bundle ~root ~minify:true [ ((), sheet) ] with
+  | Ok [ (_, { errors = []; code; _ }) ] -> code
+  | _ -> failwith "css"
+
+let%test
+    "warm equals cold after a book asset edit [budget 500ms: three paginations and PDF renders]" =
+  Lfm_testkit.with_temp_dir "lfm-book" @@ fun base ->
+  edit base (Filename.concat base "x.png") (png "alpha") (png "p3") @@ fun () ->
+  let html =
+    {|<!doctype html><body><section><p>A book</p><img src="x.png" width="64" height="48"></section></body>|}
+  in
+  let margins = Print.{ top = 24.; bottom = 24.; inner = 24.; outer = 24. } in
+  (Result.get_ok
+     (Print.book ~base ~html ~lang:"en" ~title:"Book" ~author:"Fox" ~size:(396., 612.) ~margins
+        ~profile:`Screen ~numbers:false ()))
+    .pdf

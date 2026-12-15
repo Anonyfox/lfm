@@ -343,23 +343,7 @@ let of_string s =
   read ~size:n (fun pos len ->
       if pos >= n || pos < 0 then "" else String.sub s pos (min len (n - pos)))
 
-let of_file path =
-  match open_in_bin path with
-  | exception Sys_error _ -> Unknown
-  | ic ->
-      Fun.protect
-        ~finally:(fun () -> close_in_noerr ic)
-        (fun () ->
-          match in_channel_length ic with
-          | exception Sys_error _ -> Unknown
-          | size ->
-              read ~size (fun pos len ->
-                  try
-                    seek_in ic pos;
-                    let b = Bytes.create (max 0 (min len (size - pos))) in
-                    really_input ic b 0 (Bytes.length b);
-                    Bytes.unsafe_to_string b
-                  with Sys_error _ | End_of_file | Invalid_argument _ -> ""))
+let of_file path = match Lfm_base.Fs.read path with None -> Unknown | Some data -> of_string data
 
 let of_data_url u =
   match (String.index_opt u ',', Text.find u ";base64,") with
@@ -508,7 +492,7 @@ let%test "the index form round-trips, on one line" =
     [ Photo; Unknown; Generated "C2PA manifest: trainedAlgorithmicMedia" ]
   && to_string (Generated "a\tb\nc") = "generated:a b c"
 
-let%test "a file is read by seeking: image data is never read" =
+let%test "metadata positions skip the image payload" =
   Lfm_testkit.with_temp_dir "lfm-provenance" @@ fun d ->
   let f = Filename.concat d "a.png" in
   let big = chunk "IDAT" (String.make 2_000_000 'x') in

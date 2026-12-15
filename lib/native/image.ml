@@ -32,16 +32,35 @@ let format_of_name = function
 let format_of f =
   match format_of_name f with Some x -> x | None -> malformed ("unknown format " ^ f)
 
+module Fs = Lfm_base.Fs
+
+let place w = function Some data -> Frame.blob w data | None -> `Null
+
+let svg_links data =
+  let w = Frame.writer () in
+  let request = Frame.encode w (`Assoc [ ("files", `List [ Frame.blob w data ]) ]) in
+  match
+    call "SVG references" image_probe request (fun v _ ->
+        match list "images" v with
+        | [ x ] ->
+            List.filter_map (function `String name -> Some name | _ -> None) (list "links" x)
+        | _ -> malformed "SVG references")
+  with
+  | Ok names -> List.sort_uniq String.compare names
+  | Error _ -> []
+
 let probe files =
   if files = [] then Ok []
   else
+    let w = Frame.writer () in
+    let sources = List.map (fun (tag, path) -> (tag, Fs.read path)) files in
     let request =
-      Frame.encode (Frame.writer ())
-        (`Assoc [ ("files", `List (List.map (fun (_, f) -> `String f) files)) ])
+      Frame.encode w
+        (`Assoc [ ("files", `List (List.map (fun (_, data) -> place w data) sources)) ])
     in
     call "the image probe" image_probe request (fun v _ ->
-        paired "images" files (list "images" v)
-        |> List.map (fun ((tag, path), x) ->
+        paired "images" sources (list "images" v)
+        |> List.map (fun ((tag, data), x) ->
             ( tag,
               match opt_str "error" x with
               | Some e -> Error (String.trim e)
@@ -57,7 +76,7 @@ let probe files =
                       (* Metadata segments only: the walk seeks past the image data. *)
                       provenance =
                         (match format with
-                        | Jpeg | Png | Webp -> Provenance.of_file path
+                        | Jpeg | Png | Webp -> Provenance.of_string (Option.get data)
                         | Gif | Svg -> Provenance.Unknown);
                     } )))
 
@@ -84,7 +103,6 @@ type 'o job = { src : string; outs : ('o * out) list; fonts : string list; image
 let enc_out (o : out) =
   `Assoc
     ([
-       ("path", `String o.path);
        ( "kind",
          `String (match o.kind with Webp -> "webp" | Jpeg -> "jpeg" | Png -> "png" | Ico -> "ico")
        );
@@ -99,35 +117,48 @@ let enc_out (o : out) =
     | Some (r, g, b, a) -> [ ("background", `List [ `Int r; `Int g; `Int b; `Int a ]) ]
     | None -> [])
 
-let encode jobs =
+let linked w i data =
+  let add href =
+    if
+      String.contains href ':'
+      || (not (Filename.is_relative href))
+      || List.mem ".." (String.split_on_char '/' href)
+    then None
+    else
+      match Resource.resolve ~root:(Fs.absolute i.root) (Filename.concat i.base href) with
+      | `Data (Some bytes) -> Some (href, Frame.blob w bytes)
+      | _ -> None
+  in
+  `Assoc (List.filter_map add (svg_links data))
+
+let encode ~emit jobs =
   if jobs = [] then Ok []
   else
-    let request =
-      Frame.encode (Frame.writer ())
-        (`Assoc
-           [
-             ( "jobs",
-               `List
-                 (List.map
-                    (fun (j : _ job) ->
-                      `Assoc
-                        ([
-                           ("src", `String j.src);
-                           ("outs", `List (List.map (fun (_, o) -> enc_out o) j.outs));
-                           ("fonts", `List (List.map (fun f -> `String f) j.fonts));
-                         ]
-                        @
-                        match j.images with
-                        | Some i ->
-                            [
-                              ( "images",
-                                `Assoc [ ("base", `String i.base); ("root", `String i.root) ] );
-                            ]
-                        | None -> []))
-                    jobs) );
-           ])
+    let w = Frame.writer () and inputs = Hashtbl.create 16 in
+    let file name =
+      match Hashtbl.find_opt inputs name with
+      | Some pair -> pair
+      | None ->
+          let data = Fs.read name in
+          let pair = (data, place w data) in
+          Hashtbl.add inputs name pair;
+          pair
     in
-    call "the image encoder" image_encode request (fun v _ ->
+    let job (j : _ job) =
+      let data, source = file j.src in
+      `Assoc
+        ([
+           ("src", source);
+           ("outs", `List (List.map (fun (_, o) -> enc_out o) j.outs));
+           ("fonts", `List (List.map (fun f -> `List [ `String f; snd (file f) ]) j.fonts));
+         ]
+        @
+        match (j.images, data) with
+        | Some i, Some data -> [ ("images", linked w i data) ]
+        | _ -> [])
+    in
+    let request = Frame.encode w (`Assoc [ ("jobs", `List (List.map job jobs)) ]) in
+    call "the image encoder" image_encode request (fun v blob ->
         paired "jobs" jobs (list "jobs" v)
         |> List.map (fun ((j : _ job), x) ->
             ( j,
@@ -136,16 +167,19 @@ let encode jobs =
               | None ->
                   Ok
                     (paired "variants" j.outs (list "outs" x)
-                    |> List.map (fun ((tag, _), w) ->
+                    |> List.map (fun ((tag, out), w) ->
                         ( tag,
                           match opt_str "error" w with
-                          | Some e when opt "write" w = Some (`Bool true) ->
-                              Error (Not_written (String.trim e))
                           | Some e -> Error (Bad_image (String.trim e))
-                          | None -> Ok () ))) )))
+                          | None -> (
+                              try Ok (emit out.path (blob w "data_blob")) with
+                              | Sys_error msg -> Error (Not_written msg)
+                              | Unix.Unix_error (e, _, _) ->
+                                  Error (Not_written (Unix.error_message e))) ))) )))
 
 (* ── Tests: through the real archive ── *)
 
+let%fixture write_images jobs = encode ~emit:Lfm_base.Fs.install jobs
 let%fixture ok = function Ok v -> v | Error e -> failwith e
 let%fixture fixture f = Filename.concat "testdata" f
 
@@ -178,7 +212,7 @@ let%test "image encode: one decode, every variant written, sizes reported [budge
   let o name = Filename.concat tmp name in
   let r =
     ok
-      (encode
+      (write_images
          [
            {
              src = fixture "oriented.jpg";
@@ -257,7 +291,7 @@ let%test "an SVG's image files are read beside it and only inside the site [budg
     let src = Filename.concat tmp "rendered.svg" in
     Lfm_base.Fs.write_atomic src (svg href);
     match
-      encode
+      write_images
         [
           {
             src;
@@ -298,7 +332,7 @@ let%test "probe: CMYK JPEGs flagged; an SVG behind a long prologue; XML that is 
 let%test "encode: a font that cannot be read is the job's error [budget 300ms: encoders]" =
   Lfm_testkit.with_temp_dir "lfm-font" @@ fun tmp ->
   match
-    encode
+    write_images
       [
         {
           src = fixture "logo.svg";
@@ -318,7 +352,7 @@ let%test "a source over 100 megapixels is refused from its header, nothing decod
   Lfm_base.Fs.write_atomic src
     "\x89\x50\x4e\x47\x0d\x0a\x1a\x0a\x00\x00\x00\x0d\x49\x48\x44\x52\x00\x00\x4e\x20\x00\x00\x4e\x20\x08\x06\x00\x00\x00\xe3\x70\x46\x39\x00\x00\x00\x00\x49\x44\x41\x54\x35\xaf\x06\x1e\x00\x00\x00\x00\x49\x45\x4e\x44\xae\x42\x60\x82";
   match
-    encode
+    write_images
       [
         {
           src;
@@ -340,7 +374,7 @@ let%test "icons at 256 px and up, and boxes far from the source's shape [budget 
      height='10' fill='#2a6'/></svg>";
   let o f = Filename.concat tmp f in
   match
-    encode
+    write_images
       [
         {
           src = strip;
@@ -371,7 +405,7 @@ let%test "encoded files are read-only, so a hard-linked output cannot change the
   Lfm_testkit.with_temp_dir "lfm-ro" @@ fun tmp ->
   let dst = Filename.concat tmp "a.png" in
   match
-    encode
+    write_images
       [
         {
           src = fixture "logo.svg";
@@ -395,7 +429,7 @@ let%test
     { src; fonts = []; images = None; outs = [ ((), out ~kind:Png ~width:16 dst) ] }
   in
   match
-    encode
+    write_images
       [
         job (fixture "logo.svg") (Filename.concat tmp "blocked/a.png");
         job (Filename.concat tmp "junk.png") (Filename.concat tmp "b.png");
@@ -409,7 +443,8 @@ let%test "a colour profile is applied: the same pixels in P3 and untagged encode
   let enc src name =
     let dst = Filename.concat tmp name in
     match
-      encode [ { src; fonts = []; images = None; outs = [ ((), out ~kind:Png ~width:64 dst) ] } ]
+      write_images
+        [ { src; fonts = []; images = None; outs = [ ((), out ~kind:Png ~width:64 dst) ] } ]
     with
     | Ok [ (_, Ok [ (_, Ok ()) ]) ] -> Lfm_base.Fs.read dst
     | _ -> None

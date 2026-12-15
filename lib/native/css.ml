@@ -15,22 +15,19 @@ type result = {
 let bundle ~minify ~root (sheets : ('k * sheet) list) =
   if sheets = [] then Ok []
   else
-    let w = Frame.writer () in
-    let request =
-      Frame.encode w
-        (`Assoc
-           [
-             ("minify", `Bool minify);
-             ("root", `String root);
-             ( "sheets",
-               `List
-                 (List.map
-                    (fun (_, (s : sheet)) ->
-                      `Assoc [ ("path", `String s.path); ("code_blob", Frame.blob w s.code) ])
-                    sheets) );
-           ])
+    let build w =
+      [
+        ("minify", `Bool minify);
+        ("root", `String root);
+        ( "sheets",
+          `List
+            (List.map
+               (fun (_, (s : sheet)) ->
+                 `Assoc [ ("path", `String s.path); ("code_blob", Frame.blob w s.code) ])
+               sheets) );
+      ]
     in
-    call "Lightning CSS" css_bundle request (fun v blob ->
+    Resource.call ~root "Lightning CSS" css_bundle build (fun v blob ->
         paired "sheets" sheets (list "sheets" v)
         |> List.map (fun ((key, _), x) ->
             ( key,

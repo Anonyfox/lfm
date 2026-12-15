@@ -318,32 +318,8 @@ const EMOJI_FACES: &[&str] = &[
     "NotoColorEmoji.ttf",
 ];
 
-/// The faces of `names` present, in their order.
-pub(crate) fn system_faces(names: &[&str]) -> Vec<std::path::PathBuf> {
-    use std::path::{Path, PathBuf};
-    // Linux keeps fonts in nested folders: each file name once, the first found.
-    let mut found: HashMap<String, PathBuf> = HashMap::default();
-    fn walk(dir: &Path, depth: u32, found: &mut HashMap<String, PathBuf>) {
-        let Ok(entries) = std::fs::read_dir(dir) else { return };
-        for e in entries.flatten() {
-            let p = e.path();
-            if p.is_dir() {
-                if depth > 0 { walk(&p, depth - 1, found); }
-            } else if let Some(name) = p.file_name().and_then(|n| n.to_str()) {
-                found.entry(name.to_string()).or_insert(p);
-            }
-        }
-    }
-    if cfg!(target_os = "linux") {
-        let home = std::env::var_os("HOME").map(PathBuf::from);
-        let mut dirs = vec![PathBuf::from("/usr/share/fonts"), PathBuf::from("/usr/local/share/fonts")];
-        if let Some(h) = home { dirs.push(h.join(".local/share/fonts")); dirs.push(h.join(".fonts")); }
-        for d in dirs { walk(&d, 4, &mut found); }
-    }
-    names.iter().filter_map(|f| {
-        let p = Path::new(f);
-        if p.is_absolute() || f.contains('\\') { p.is_file().then(|| p.to_path_buf()) } else { found.get(*f).cloned() }
-    }).collect()
+pub(crate) fn face_names(emoji: bool) -> Vec<&'static str> {
+    SYSTEM_FACES.iter().chain(if emoji { EMOJI_FACES } else { &[] }).copied().collect()
 }
 
 /// Unicode's Default_Ignorable_Code_Point (DerivedCoreProperties): characters a renderer draws
@@ -373,21 +349,14 @@ pub(crate) fn faces_for<'a>(texts: impl Iterator<Item = &'a str> + Clone) -> Fac
 /// [`Faces::System`]) the machine's symbol and CJK faces for what no page font and not lfm's has
 /// (↗, ✓, ★, other scripts), as a browser on that machine draws them, and (for [`Faces::Emoji`]) its
 /// emoji face too. Text lfm's font covers lays out exactly as the checks measure it.
-pub(crate) fn painting_font_context(faces: Faces) -> parley::FontContext {
-    static SYSTEM_CX: OnceLock<parley::FontContext> = OnceLock::new();
-    static EMOJI_CX: OnceLock<parley::FontContext> = OnceLock::new();
-    let emoji = faces == Faces::Emoji;
-    if faces == Faces::Own { return font_context(); }
-    (if emoji { &EMOJI_CX } else { &SYSTEM_CX }).get_or_init(|| {
+pub(crate) fn painting_font_context(bytes: impl Iterator<Item = Vec<u8>>) -> parley::FontContext {
         let mut cx = parley::FontContext {
             source_cache: SourceCache::new_shared(),
             collection: Collection::new(CollectionOptions { shared: true, system_fonts: false }),
         };
         let mut families: Vec<_> = cx.collection.register_fonts(FontBlob::new(Arc::new(FALLBACK.to_vec())), None)
             .into_iter().map(|(id, _)| id).collect();
-        let emoji_faces = if emoji { system_faces(EMOJI_FACES) } else { Vec::new() };
-        for path in system_faces(SYSTEM_FACES).into_iter().chain(emoji_faces) {
-            let Ok(bytes) = std::fs::read(&path) else { continue };
+        for bytes in bytes {
             for (id, _) in cx.collection.register_fonts(FontBlob::new(Arc::new(bytes)), None) {
                 if !families.contains(&id) { families.push(id); }
             }
@@ -396,8 +365,6 @@ pub(crate) fn painting_font_context(faces: Faces) -> parley::FontContext {
             cx.collection.set_generic_families(generic, families.iter().copied());
         }
         cx
-    })
-    .clone()
 }
 
 /// Strings and rows, each stored once.

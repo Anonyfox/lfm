@@ -2,6 +2,8 @@ Notable changes per release. Older releases: https://github.com/Anonyfox/lfm/rel
 
 ## Unreleased (OCaml rewrite)
 
+- Incremental builds now track CSS imports, linked SVG images, image fonts and book assets read during rendering.
+
 - Generated image URLs now follow the encoded bytes. An upgrade keeps identical images at the same URLs after the initial rename.
 
 - Templates now handle Unicode case, whitespace, float display, typed JSON and numeric equality consistently. Ambiguous signed remainders, case-insensitive sort orders, non-text substring tests and `\U` escapes get a positioned fix.

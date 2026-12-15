@@ -25,12 +25,13 @@ val settled : now:float -> stamp -> bool
     within its timestamps' granularity without its stamp showing it (git's "racily clean" files): a
     result computed from it is used, never kept. *)
 
-val write_atomic : ?through_link:bool -> ?durable:bool -> string -> string -> unit
-(** Write beside the target and rename over it: readers see the old file or the new, never half. The
-    parent folder is created and an existing file keeps its permissions. A symlink is replaced,
-    unless [through_link]: then the file it names changes and the link stays (only for the user's
-    own config files). With [durable] the bytes and the new name are on the disk before it returns,
-    for what only the user has (their templates, their harness configs); lfm's own output, state and
+val write_atomic : ?readonly:bool -> ?through_link:bool -> ?durable:bool -> string -> string -> unit
+(** Write beside the target and rename over it: readers see the old file or the new, never half.
+    With [readonly], remove write bits before installing an immutable cache entry. The parent folder
+    is created and an existing file keeps its permissions. A symlink is replaced, unless
+    [through_link]: then the file it names changes and the link stays (only for the user's own
+    config files). With [durable] the bytes and the new name are on the disk before it returns, for
+    what only the user has (their templates, their harness configs); lfm's own output, state and
     cache are made again when lost, and skip the cost. Raises [Sys_error] or [Unix_error] when it
     cannot be written. *)
 
@@ -119,3 +120,6 @@ val observing : unit -> (string -> observation -> unit) option
 
 val observing_with : (string -> observation -> unit) option -> (unit -> 'a) -> 'a
 (** Run with this recorder ([None] suspends recording), then restore the previous one. *)
+
+val install : string -> string -> unit
+(** Install immutable bytes atomically before they can be hard-linked into output. *)

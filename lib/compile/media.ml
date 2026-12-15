@@ -107,7 +107,7 @@ let%test "references resolve, plan, encode, cache and place by mode [budget 600m
           height='%d' fill='#2a6'/></svg>"
          w h w h);
     match
-      Lfm_native.Image.encode
+      Lfm_native.Image.encode ~emit:Lfm_base.Fs.install
         [
           {
             Lfm_native.Image.src = s;

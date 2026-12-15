@@ -16,67 +16,64 @@ type running = {
 let book ?running ?even ?(mirror = false) ?(columns = 1) ?(column_gap = 18.) ?(footnotes = false)
     ?(floats = false) ?(line_numbers = 0) ~html ~base ~lang ~title ~author ~size:(w, h) ~margins
     ~profile ~numbers () =
-  let wr = Frame.writer ~size:(String.length html) () in
-  let request =
-    Frame.encode wr
-      (`Assoc
-         [
-           ( "book",
-             `Assoc
-               ([
-                  ("html_blob", Frame.blob wr html);
-                  ("base", `String base);
-                  ("lang", `String lang);
-                  ("title", `String title);
-                  ("author", `String author);
-                  ("size", `List [ `Float w; `Float h ]);
-                  ( "margins",
-                    `Assoc
-                      [
-                        ("top", `Float margins.top);
-                        ("bottom", `Float margins.bottom);
-                        ("inner", `Float margins.inner);
-                        ("outer", `Float margins.outer);
-                      ] );
-                  ( "profile",
-                    `String (match profile with `Screen -> "screen" | `Paperback -> "paperback") );
-                  ("numbers", `Bool numbers);
-                  ( "layout",
-                    `Assoc
-                      [
-                        ("columns", `Int columns);
-                        ("column_gap", `Float column_gap);
-                        ("footnotes", `Bool footnotes);
-                        ("floats", `Bool floats);
-                        ("line_numbers", `Int line_numbers);
-                      ] );
-                ]
-               @
-               match running with
-               | None -> []
-               | Some r ->
-                   let r_, g, b = r.color in
-                   [
-                     ( "running",
-                       `Assoc
-                         ([
-                            ("header", `String r.header);
-                            ("footer", `String r.footer);
-                            ("size", `Float r.size);
-                            ("color", `List [ `Int r_; `Int g; `Int b ]);
-                            ("distance", `Float r.distance);
-                            ("bare_first", `Bool r.bare_first);
-                            ("mirror", `Bool mirror);
-                          ]
-                         @
-                         match even with
-                         | None -> []
-                         | Some (h, f) -> [ ("header_even", `String h); ("footer_even", `String f) ]
-                         ) );
-                   ]) );
-         ])
+  let base = try Lfm_base.Fs.realpath base with Unix.Unix_error _ -> Lfm_base.Fs.absolute base in
+  let build wr =
+    [
+      ( "book",
+        `Assoc
+          ([
+             ("html_blob", Frame.blob wr html);
+             ("base", `String base);
+             ("lang", `String lang);
+             ("title", `String title);
+             ("author", `String author);
+             ("size", `List [ `Float w; `Float h ]);
+             ( "margins",
+               `Assoc
+                 [
+                   ("top", `Float margins.top);
+                   ("bottom", `Float margins.bottom);
+                   ("inner", `Float margins.inner);
+                   ("outer", `Float margins.outer);
+                 ] );
+             ( "profile",
+               `String (match profile with `Screen -> "screen" | `Paperback -> "paperback") );
+             ("numbers", `Bool numbers);
+             ( "layout",
+               `Assoc
+                 [
+                   ("columns", `Int columns);
+                   ("column_gap", `Float column_gap);
+                   ("footnotes", `Bool footnotes);
+                   ("floats", `Bool floats);
+                   ("line_numbers", `Int line_numbers);
+                 ] );
+           ]
+          @
+          match running with
+          | None -> []
+          | Some r ->
+              let r_, g, b = r.color in
+              [
+                ( "running",
+                  `Assoc
+                    ([
+                       ("header", `String r.header);
+                       ("footer", `String r.footer);
+                       ("size", `Float r.size);
+                       ("color", `List [ `Int r_; `Int g; `Int b ]);
+                       ("distance", `Float r.distance);
+                       ("bare_first", `Bool r.bare_first);
+                       ("mirror", `Bool mirror);
+                     ]
+                    @
+                    match even with
+                    | None -> []
+                    | Some (h, f) -> [ ("header_even", `String h); ("footer_even", `String f) ]) );
+              ]) );
+    ]
   in
-  call "the book's PDF writer" pdf_print request (fun v blob ->
+  Resource.call ~root:base "the book's PDF writer" pdf_print build (fun v blob ->
       let start = function
         | `List [ `String id; `Int n ] -> (id, n)
         | _ -> malformed "a section's first page"

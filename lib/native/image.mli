@@ -22,6 +22,9 @@ type info = {
 (** [width] and [height] as displayed: after EXIF orientation. [cmyk]: a CMYK JPEG, whose colours
     are converted to RGB approximately. [provenance]: where its metadata says it comes from. *)
 
+val svg_links : string -> string list
+(** The external hrefs requested by the SVG decoder, without loading their targets. *)
+
 val probe : ('k * string) list -> (('k * (info, string) Stdlib.result) list, string) Stdlib.result
 (** Formats and sizes, from the headers of raster files (an SVG is parsed whole), and each JPEG's,
     PNG's and WebP's provenance from its metadata segments ({!Provenance}; nothing decoded): each
@@ -68,10 +71,11 @@ type failure =
   | Not_written of string  (** It was made but could not be written: the disk's fault. *)
 
 val encode :
+  emit:(string -> string -> 'a) ->
   'o job list ->
-  ( ('o job * (('o * (unit, failure) Stdlib.result) list, string) Stdlib.result) list,
+  ( ('o job * (('o * ('a, failure) Stdlib.result) list, string) Stdlib.result) list,
     string )
   Stdlib.result
 (** Each source decoded once (orientation applied, colour converted to sRGB, metadata dropped),
-    every variant written atomically, all jobs in parallel. One answer per job, in order; a job's
-    own error means its source could not be read or decoded. *)
+    every variant returned to [emit] with its destination label, all jobs in parallel. One answer
+    per job, in order; a job's own error means its source could not be read or decoded. *)

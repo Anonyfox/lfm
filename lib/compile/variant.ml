@@ -48,7 +48,7 @@ let registry ~root ~file_digest cache =
    any spacing, unquoted values, entities decoded), relative to the SVG's own folder: their bytes
    are inputs of every encode of it, so they join its cache key. data: URLs and anything with a
    scheme are not files; links in <a href> are not images. *)
-let svg_images ~display src =
+let declared_images ~display src =
   if not (Ext.svg display) then []
   else
     let module S = Lfm_tmpl.Structure in
@@ -87,6 +87,33 @@ let svg_images ~display src =
           List.iter walk nodes;
           List.sort_uniq compare !found
 
+(* The decoder also sees XML entities that the HTML-based planner may not.
+   Include its actual dependencies, retaining the conservative fallback for
+   malformed markup, and refuse links outside the root before reading. *)
+let svg_images ~root ~display src =
+  if not (Ext.svg display) then []
+  else
+    let links =
+      match Fs.read src with
+      | Some text when Text.contains (String.lowercase_ascii text) "image" ->
+          List.filter_map
+            (fun href ->
+              if
+                Filename.is_relative href
+                && (not (String.contains href ':'))
+                && not (List.mem ".." (String.split_on_char '/' href))
+              then Some (Filename.concat (Filename.dirname display) href)
+              else None)
+            (I.svg_links text)
+      | _ -> []
+    in
+    let inside file =
+      Fs.is_under ~dir:(Fs.absolute root) (Fs.absolute file)
+      &&
+        try Fs.is_under ~dir:(Fs.realpath root) (Fs.realpath file) with Unix.Unix_error _ -> false
+    in
+    List.sort_uniq compare (List.filter inside (links @ declared_images ~display src))
+
 (* The share card's size: what og:image:width and og:image:height say about it. *)
 let social_w, social_h = (1200, 630)
 
@@ -100,7 +127,7 @@ let images_of r ~display src =
   match Hashtbl.find_opt r.images (display, src) with
   | Some l -> l
   | None ->
-      let l = svg_images ~display src in
+      let l = svg_images ~root:r.root ~display src in
       Hashtbl.replace r.images (display, src) l;
       l
 
@@ -202,7 +229,7 @@ let encode r =
       groups
   in
   let started = Unix.gettimeofday () in
-  let answer = I.encode jobs in
+  let answer = I.encode ~emit:Lfm_base.Fs.install jobs in
   let seconds = Unix.gettimeofday () -. started in
   match answer with
   | Error e ->
@@ -271,7 +298,7 @@ let%test "an SVG's image files are inputs of its cache key" =
   in
   let before = key () in
   Fs.write_atomic img "two";
-  svg_images ~display:svg svg = [ img ] && key () <> before
+  svg_images ~root:d ~display:svg svg = [ img ] && key () <> before
 
 let%test "the same bytes across encoder versions keep their URL on hits and misses" =
   Lfm_testkit.with_temp_dir "lfm-version" @@ fun d ->

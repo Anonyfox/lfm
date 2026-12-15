@@ -115,7 +115,7 @@ let run ?width ?sizes ~out inputs =
   List.iter
     (fun (_, _, _, cands, _) -> List.iter (fun (_, _, f) -> Fs.mkdir_p (Filename.dirname f)) cands)
     plans;
-  let encoded = match jobs with [] -> Ok [] | _ -> I.encode jobs in
+  let encoded = match jobs with [] -> Ok [] | _ -> I.encode ~emit:Lfm_base.Fs.install jobs in
   let failures, written =
     match encoded with
     | Error e ->
@@ -259,7 +259,7 @@ let%test
             "<svg xmlns='http://www.w3.org/2000/svg' width='1000' height='500'><rect width='1000' \
              height='500' fill='#2a6'/></svg>");
       (match
-         I.encode
+         I.encode ~emit:Lfm_base.Fs.install
            [
              {
                I.src = svg;

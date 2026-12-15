@@ -979,7 +979,7 @@ let%test
         let img = Filename.concat dir "images" in
         if cover then
           ignore
-            (Lfm_native.Image.encode
+            (Lfm_native.Image.encode ~emit:Lfm_base.Fs.install
                [
                  {
                    Lfm_native.Image.src = Filename.concat img "cover.svg";

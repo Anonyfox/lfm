@@ -40,7 +40,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 #[derive(Deserialize)]
-struct Request { book: BookIn }
+struct Request { book: BookIn, resources: crate::resource::Inputs }
 
 #[derive(Deserialize, Clone, Copy, PartialEq, Debug)]
 #[serde(rename_all = "lowercase")]
@@ -204,16 +204,15 @@ impl Leaf {
 
 /// The book's folder, served to Blitz: `file:` URLs inside it and `data:` URLs; anything else
 /// (the network, files beside the folder) is refused, so a book prints the same on every machine.
-struct FolderNet { root: PathBuf }
+struct FolderNet { root: PathBuf, files: Arc<crate::resource::Resources> }
 
 impl FolderNet {
     fn read(&self, url: &str) -> Result<Vec<u8>, String> {
         if let Some(bytes) = data_url(url) { return Ok(bytes); }
         let path = url::Url::parse(url).ok().filter(|u| u.scheme() == "file").and_then(|u| u.to_file_path().ok())
             .ok_or_else(|| "not a file of the book".to_string())?;
-        let path = path.canonicalize().map_err(|e| e.to_string())?;
         if !path.starts_with(&self.root) { return Err("outside the book's folder".into()); }
-        std::fs::read(&path).map_err(|e| e.to_string())
+        self.files.get(&path).map(<[u8]>::to_vec).ok_or_else(|| "missing book asset".to_owned())
     }
 }
 
@@ -555,9 +554,14 @@ fn first_named(doc: &BaseDocument, id: NodeId, tag: &str) -> Option<NodeId> {
 }
 
 /// The book laid out, cut into pages and written.
-pub(crate) fn paginate(book: &Book) -> BookOut {
+#[cfg(test)]
+fn paginate(book: &Book) -> BookOut {
+    paginate_with(book, Arc::default())
+}
+
+fn paginate_with(book: &Book, files: Arc<crate::resource::Resources>) -> BookOut {
     let fail = |e: String| BookOut { error: Some(e), ..Default::default() };
-    let root = match std::path::Path::new(book.base).canonicalize() { Ok(r) => r, Err(e) => return fail(format!("the book's folder {}: {e}", book.base)) };
+    let root = PathBuf::from(book.base);
     let Ok(base) = url::Url::from_directory_path(&root) else { return fail(format!("the book's folder {} is no folder", book.base)) };
     let [pw, ph] = book.size;
     let m = book.margins;
@@ -576,7 +580,7 @@ pub(crate) fn paginate(book: &Book) -> BookOut {
     let _restore = Restore;
     blitz_paint::set_pixel_snap(false);
     prefs();
-    let net = Arc::new(FolderNet { root });
+    let net = Arc::new(FolderNet { root, files });
     // The column's layout, and in two columns the full width's, for what spans both.
     let open = |width: f32| {
         let mut doc = HtmlDocument::from_html(book.html, DocumentConfig {
@@ -593,6 +597,7 @@ pub(crate) fn paginate(book: &Book) -> BookOut {
     };
     let mut docs: Vec<HtmlDocument> = vec![open(colw)];
     if two { docs.push(open(cw)); }
+    if net.files.pending().is_some() { return BookOut::default(); }
     let widths: Vec<u32> = [colw, cw].iter().take(docs.len()).map(|w| w.round() as u32).collect();
     let sections: Vec<NodeId> = docs[0].query_selector_all("body > section").unwrap_or_default().into_iter().collect();
     if sections.is_empty() { return fail("the book has no sections".into()); }
@@ -1285,7 +1290,9 @@ pub fn print(frame: &Frame) -> Result<Vec<u8>, String> {
         html: frame.text(b.html_blob)?, base: &b.base, lang: &b.lang, title: &b.title, author: &b.author,
         size: b.size, margins: b.margins, profile: b.profile, numbers: b.numbers, running: b.running.clone(), layout: b.layout,
     };
-    let mut out = paginate(&book);
+    let files = Arc::new(crate::resource::Resources::new(req.resources, frame)?);
+    let mut out = paginate_with(&book, files.clone());
+    if let Some(need) = files.pending() { return crate::util::answer(&need); }
     let mut w = Writer::default();
     out.pdf_blob = w.place(out.pdf.len());
     w.finish(&out, std::iter::once(out.pdf.as_slice()))

@@ -50,7 +50,7 @@ let run ?name ~out input =
         let outs = Icons.to_list (Icons.map (fun z -> z) Icons.sizes) in
         let files = Icons.to_list names in
         match
-          I.encode
+          I.encode ~emit:Lfm_base.Fs.install
             [
               {
                 I.src = input;
@@ -185,7 +185,7 @@ let%test
       let t = run ~name:"Acme" ~out logo in
       let small = Filename.concat dir "small.png" in
       (match
-         I.encode
+         I.encode ~emit:Lfm_base.Fs.install
            [
              {
                I.src = logo;

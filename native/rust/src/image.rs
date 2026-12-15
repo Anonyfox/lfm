@@ -1,7 +1,6 @@
 //! Images (rewrite/design.md, 6.2): a header-only probe, and an encoder that decodes each source once,
 //! applies EXIF orientation, converts its colour profile to sRGB, drops every piece of metadata, and
-//! writes each requested variant as a file. Pixels never cross into OCaml; only paths, sizes from the
-//! probe, and errors do.
+//! returns its compressed variants as framed blobs. No filesystem handles cross the boundary.
 //!
 //! Answers come back in request order. Every task is isolated: a panic in one image becomes that
 //! image's error, never a hang or a lost answer.
@@ -10,7 +9,7 @@
 //! the next decode, so at most about one decoded source per worker is alive at a time, and a single
 //! large image still spreads its widths over every core. A memory budget bounds the decoded pixels
 //! alive at once, however many cores there are.
-use crate::util::{answer, cores, lock, panic_message, par_map, Frame};
+use crate::util::{answer, cores, lock, panic_message, par_map, Blob, Frame, Writer};
 use fast_image_resize::images::{Image, ImageRef};
 use fast_image_resize::{FilterType, PixelType, ResizeAlg, ResizeOptions, Resizer};
 use image::{DynamicImage, ImageDecoder, ImageReader};
@@ -18,18 +17,19 @@ use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
 use std::collections::{HashMap, VecDeque};
 use std::io::{BufRead, BufReader, Read};
-use std::path::Path;
+
 use std::sync::{Arc, Condvar, Mutex};
 
 /// Sources larger than this are refused before decoding: 100 megapixels is a 400 MB RGBA buffer.
 const MAX_PIXELS: u64 = 100_000_000;
 
 type Fonts = Arc<resvg::usvg::fontdb::Database>;
+type FontInput = (String, Option<Blob>);
 
 // ── Probe ──
 
 #[derive(Deserialize)]
-pub struct ProbeRequest { files: Vec<String> }
+pub struct ProbeRequest { files: Vec<Option<Blob>> }
 
 #[derive(Serialize, Clone, Copy, PartialEq)]
 #[serde(rename_all = "lowercase")]
@@ -45,6 +45,8 @@ pub struct Probed {
     animated: bool,
     /// A CMYK JPEG: its colours are converted approximately.
     cmyk: bool,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    links: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     error: Option<String>,
 }
@@ -75,9 +77,12 @@ fn may_be_svg(head: &[u8]) -> bool {
     t.starts_with(b"<svg") || t.starts_with(b"<?xml") || t.starts_with(b"<!--") || t.starts_with(b"<!DOCTYPE svg")
 }
 
-/// Where an SVG's `<image href>` files may be read: relative to `base`, never outside `root`.
-#[derive(Deserialize, Clone)]
-pub struct ImageFiles { base: String, root: String }
+#[derive(Clone, Default)]
+struct ImageFiles {
+    images: HashMap<String, Arc<Vec<u8>>>,
+    // Probe and decode use precisely the same href resolver.
+    collect: Option<Arc<Mutex<Vec<String>>>>,
+}
 
 /// An SVG's `<image href="file">`: read relative to its own folder and only inside the site, or (with
 /// no `files`) not at all. `data:` URLs always work. A refused or unreadable href is an error, never
@@ -94,17 +99,17 @@ fn svg_tree(bytes: &[u8], fonts: Option<&Fonts>, files: Option<&ImageFiles>) -> 
         resolve_string: Box::new(move |href: &str, _opts| {
             let f = files.as_ref()?;
             let refuse = |why: String| { lock(&seen).push(why); None };
+            if let Some(all) = &f.collect {
+                lock(all).push(href.to_string());
+                return None;
+            }
             let rel = std::path::Path::new(href);
             if href.contains(':') || rel.is_absolute() || rel.components().any(|c| matches!(c, std::path::Component::ParentDir)) {
                 return refuse(format!("the SVG's image {href:?} is not a file beside it; use a path inside its folder or a data: URL"));
             }
-            let path = std::path::Path::new(&f.base).join(rel);
-            let inside = match (path.canonicalize(), std::path::Path::new(&f.root).canonicalize()) {
-                (Ok(p), Ok(r)) => p.starts_with(r),
-                _ => false,
+            let Some(data) = f.images.get(href).cloned() else {
+                return refuse(format!("the SVG's image {href:?} cannot be read inside the site"));
             };
-            if !inside { return refuse(format!("the SVG's image {href:?} cannot be read inside the site")); }
-            let data = match std::fs::read(&path) { Ok(d) => Arc::new(d), Err(e) => return refuse(format!("the SVG's image {href:?}: {e}")) };
             match image::guess_format(&data) {
                 Ok(image::ImageFormat::Jpeg) => Some(ImageKind::JPEG(data)),
                 Ok(image::ImageFormat::Png) => Some(ImageKind::PNG(data)),
@@ -188,24 +193,19 @@ fn exif_quarter(t: &[u8]) -> Option<bool> {
 
 fn failed(e: impl ToString) -> Probed { Probed { error: Some(e.to_string()), ..Default::default() } }
 
-fn probe_one(path: &str) -> Probed {
-    // One open per file: the head is read through the buffer without consuming it, so the format's
-    // own decoder reads the same reader from the start, as far as its header and no further.
-    let mut reader = match std::fs::File::open(path) {
-        Ok(f) => BufReader::new(f),
-        Err(e) => return failed(e),
-    };
+fn probe_one(bytes: &[u8]) -> Probed {
+    let mut reader = BufReader::new(std::io::Cursor::new(bytes));
     let head = match reader.fill_buf() {
         Ok(h) => h.to_vec(),
         Err(e) => return failed(e),
     };
     if may_be_svg(&head) {
-        let mut bytes = Vec::new();
-        if let Err(e) = reader.read_to_end(&mut bytes) { return failed(e) }
-        if !is_svg(&bytes) { return failed("not an image lfm can read (JPEG, PNG, WebP, GIF or SVG)") }
+        if !is_svg(bytes) { return failed("not an image lfm can read (JPEG, PNG, WebP, GIF or SVG)") }
         // The size needs no image file: the probe reads none.
-        return match svg_tree(&bytes, None, None) {
-            Ok(t) => { let (width, height) = svg_size(&t); Probed { format: Some(Format::Svg), width, height, ..Default::default() } }
+        let refs = Arc::<Mutex<Vec<String>>>::default();
+        let files = ImageFiles { collect: Some(refs.clone()), ..Default::default() };
+        return match svg_tree(bytes, None, Some(&files)) {
+            Ok(t) => { let (width, height) = svg_size(&t); Probed { links: lock(&refs).clone(), format: Some(Format::Svg), width, height, ..Default::default() } }
             Err(e) => failed(e),
         };
     }
@@ -247,7 +247,10 @@ fn probe_one(path: &str) -> Probed {
 
 pub fn probe(frame: &Frame) -> Result<Vec<u8>, String> {
     let req: ProbeRequest = serde_json::from_slice(frame.header).map_err(|e| format!("bad request: {e}"))?;
-    let images = par_map(&req.files, |f| probe_one(f), |_, m| failed(format!("the probe failed: {m}")));
+    let images = par_map(&req.files, |f| match f {
+        None => failed(std::io::Error::from_raw_os_error(libc::ENOENT)),
+        Some(b) => frame.blob(*b).map_or_else(failed, probe_one),
+    }, |_, m| failed(format!("the probe failed: {m}")));
     answer(&ProbeResponse { images })
 }
 
@@ -271,7 +274,6 @@ enum Fit {
 
 #[derive(Deserialize)]
 pub struct Out {
-    path: String,
     kind: Kind,
     width: u32,
     /// 0 keeps the aspect ratio.
@@ -292,14 +294,14 @@ fn one() -> f32 { 1.0 }
 
 #[derive(Deserialize)]
 pub struct Job {
-    src: String,
+    src: Option<Blob>,
     outs: Vec<Out>,
     /// Font files for SVG text (share cards).
     #[serde(default)]
-    fonts: Vec<String>,
+    fonts: Vec<FontInput>,
     /// For an SVG source: where its image files may be read.
     #[serde(default)]
-    images: Option<ImageFiles>,
+    images: Option<HashMap<String, Blob>>,
 }
 
 #[derive(Deserialize)]
@@ -309,9 +311,9 @@ pub struct EncodeRequest { jobs: Vec<Job> }
 pub struct Written {
     #[serde(skip_serializing_if = "Option::is_none")]
     error: Option<String>,
-    /// The error is the disk's (the variant was made but could not be written), not the image's.
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    write: bool,
+    data_blob: Blob,
+    #[serde(skip)]
+    data: Vec<u8>,
 }
 
 #[derive(Serialize, Default)]
@@ -386,19 +388,19 @@ fn to_srgb(rgba: &mut [u8], icc: &[u8]) {
 
 /// One font database per distinct font list in a request: share cards of a site share their fonts.
 /// A font that cannot be read, or holds no face, is the job's error: its text would vanish.
-struct FontCache(Mutex<HashMap<Vec<String>, Result<Fonts, String>>>);
+struct FontCache(Mutex<HashMap<Vec<FontInput>, Result<Fonts, String>>>);
 
 impl FontCache {
-    fn get(&self, files: &[String]) -> Result<Option<Fonts>, String> {
+    fn get(&self, files: &[FontInput], frame: &Frame) -> Result<Option<Fonts>, String> {
         if files.is_empty() { return Ok(None); }
         if let Some(r) = lock(&self.0).get(files) { return r.clone().map(Some); }
         // Read without the lock: other workers go on meanwhile. Two may load the same list once
         // each; the first stored is kept.
         let loaded = (|| {
             let mut db = resvg::usvg::fontdb::Database::new();
-            for f in files {
+            for (f, data) in files {
                 let before = db.len();
-                let b = std::fs::read(f).map_err(|e| format!("the font {f} cannot be read: {e}"))?;
+                let b = frame.blob(data.ok_or_else(|| format!("the font {f} cannot be read: {}", std::io::Error::from_raw_os_error(libc::ENOENT)))?)?.to_vec();
                 db.load_font_data(b);
                 if db.len() == before { return Err(format!("{f} holds no font lfm can use")); }
             }
@@ -606,26 +608,6 @@ fn encode_out(src: &Source, out: &Out) -> Result<Vec<u8>, String> {
     Ok(bytes)
 }
 
-/// Written beside the target and renamed, so a cache entry is whole or absent. Read-only: the
-/// output hard-links cache entries, and an in-place edit of an output file (an optimiser in a deploy
-/// step) must fail rather than change the cached bytes every later compile trusts; a tool that writes
-/// a new file and renames it breaks the link and leaves the cache as it was.
-fn write_atomic(path: &str, bytes: &[u8]) -> Result<(), String> {
-    let p = Path::new(path);
-    if let Some(d) = p.parent() { std::fs::create_dir_all(d).map_err(|e| e.to_string())?; }
-    let tmp = format!("{path}.{}.{:?}.tmp", std::process::id(), std::thread::current().id());
-    // A run killed after making its temp file read-only leaves it; a later run with the same process
-    // and thread ids must not fail on it.
-    let _ = std::fs::remove_file(&tmp);
-    let written = std::fs::write(&tmp, bytes).and_then(|_| {
-        let mut perms = std::fs::metadata(&tmp)?.permissions();
-        perms.set_readonly(true);
-        std::fs::set_permissions(&tmp, perms)
-    });
-    if let Err(e) = written { let _ = std::fs::remove_file(&tmp); return Err(e.to_string()); }
-    std::fs::rename(&tmp, p).map_err(|e| { let _ = std::fs::remove_file(&tmp); e.to_string() })
-}
-
 enum Task { Decode(usize), Encode(usize, usize, Arc<Source>) }
 
 struct Queue { tasks: VecDeque<Task>, done: usize }
@@ -645,8 +627,17 @@ pub fn encode(frame: &Frame) -> Result<Vec<u8>, String> {
         match task {
             Task::Decode(j) => {
                 let job = &req.jobs[j];
-                let decoded = std::fs::read(&job.src).map_err(|e| e.to_string())
-                    .and_then(|b| decode(&b, fonts.get(&job.fonts)?, job.images.as_ref(), &budget));
+                let decoded = (|| {
+                    let bytes = frame.blob(job.src.ok_or_else(|| std::io::Error::from_raw_os_error(libc::ENOENT).to_string())?)?;
+                    let images = job.images.as_ref().map(|refs| {
+                        let mut files = ImageFiles::default();
+                        for (href, b) in refs {
+                            files.images.insert(href.clone(), Arc::new(frame.blob(*b)?.to_vec()));
+                        }
+                        Ok::<_, String>(files)
+                    }).transpose()?;
+                    decode(bytes, fonts.get(&job.fonts, frame)?, images.as_ref(), &budget)
+                })();
                 match decoded {
                     Ok(src) => {
                         let src = Arc::new(src);
@@ -660,14 +651,9 @@ pub fn encode(frame: &Frame) -> Result<Vec<u8>, String> {
             }
             Task::Encode(j, o, src) => {
                 let out = &req.jobs[j].outs[o];
-                let failed = match encode_out(&src, out) {
-                    Err(e) => Some((e, false)),
-                    Ok(b) => write_atomic(&out.path, &b).err().map(|e| (e, true)),
-                };
-                if let Some((e, write)) = failed {
-                    let mut r = lock(&results[j]);
-                    r.outs[o].error = Some(e);
-                    r.outs[o].write = write;
+                match encode_out(&src, out) {
+                    Err(e) => lock(&results[j]).outs[o].error = Some(e),
+                    Ok(b) => lock(&results[j]).outs[o].data = b,
                 }
                 1
             }
@@ -701,8 +687,13 @@ pub fn encode(frame: &Frame) -> Result<Vec<u8>, String> {
             });
         }
     });
-    let jobs = results.into_iter().map(|m| m.into_inner().unwrap_or_else(|e| e.into_inner())).collect();
-    answer(&EncodeResponse { jobs })
+    let mut jobs: Vec<_> = results.into_iter().map(|m| m.into_inner().unwrap_or_else(|e| e.into_inner())).collect();
+    let mut w = Writer::default();
+    for output in jobs.iter_mut().flat_map(|job| &mut job.outs) {
+        output.data_blob = w.place(output.data.len());
+    }
+    let response = EncodeResponse { jobs };
+    w.finish(&response, response.jobs.iter().flat_map(|job| job.outs.iter().map(|o| o.data.as_slice())))
 }
 
 #[cfg(test)]

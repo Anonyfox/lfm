@@ -10,6 +10,7 @@ mod critical;
 mod lantern;
 mod math;
 mod script;
+mod resource;
 mod css;
 mod deflate;
 mod frames;

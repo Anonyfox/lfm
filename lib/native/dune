@@ -26,6 +26,7 @@
 
 (library
  (name lfm_native)
+ (private_modules resource)
  (modes native)
  (foreign_stubs
   (language c)
@@ -35,7 +36,8 @@
  (libraries lfm_base lfm_html lfm_par unix fennec_hunt_prop lfm_testkit)
  (inline_tests
   (deps
-   (glob_files testdata/*))
+   (glob_files testdata/*)
+   (glob_files ../deck/testdata/briefing/fonts/*.ttf))
   (backend fennec_hunt_runner))
  (preprocess
   (pps fennec_hunt_ppx))

@@ -60,7 +60,16 @@ struct Options {
 }
 
 #[derive(Deserialize)]
+#[derive(Default)]
+struct FontInputs {
+    key: String,
+    blobs: Option<Vec<Option<Blob>>>,
+}
+
+#[derive(Deserialize)]
 struct Request {
+    #[serde(default)]
+    fonts: FontInputs,
     files: Vec<FileIn>,
     #[serde(default)]
     paths: Vec<String>,
@@ -185,15 +194,24 @@ fn paint_full(doc: &mut HtmlDocument, w: u32, h: u32, o: &Options) -> Result<(Ve
 /// Long after load, so finite CSS animations have ended (as the probe judges a page).
 const LATE: f64 = 30.0;
 
+fn needed(html: &str, net: &MemNet) -> crate::style::Faces {
+    crate::style::faces_for(std::iter::once(html).chain(net.files.iter()
+        .filter(|(u, _)| u.split(['?', '#']).next().is_some_and(|p| p.ends_with(".css")))
+        .filter_map(|(_, f)| std::str::from_utf8(f).ok())))
+}
+
+#[cfg(test)]
 fn one(d: &(String, String, u32, u32), net: &Arc<MemNet>, o: &Options) -> DocOut {
+    draw(d, net, o, crate::style::font_context())
+}
+
+fn draw(d: &(String, String, u32, u32), net: &Arc<MemNet>, o: &Options, cx: parley::FontContext) -> DocOut {
     let (html, base, w, h) = d;
     let scheme = if o.dark { ColorScheme::Dark } else { ColorScheme::Light };
     let mut doc = HtmlDocument::from_html(html, DocumentConfig {
         base_url: Some(base.clone()),
         net_provider: Some(net.clone() as Arc<dyn NetProvider>),
-        font_ctx: Some(painting_font_context(crate::style::faces_for(
-            std::iter::once(html.as_str()).chain(net.files.iter().filter(|(u, _)| u.split(['?', '#']).next().is_some_and(|p| p.ends_with(".css"))).filter_map(|(_, f)| std::str::from_utf8(f).ok())),
-        ))),
+        font_ctx: Some(cx),
         // At the painting scale, as a HiDPI screen: text is laid out in device pixels, so it is
         // drawn at the size of the boxes around it.
         viewport: Some(Viewport::new((*w as f64 * o.scale).round() as u32, (*h as f64 * o.scale).round() as u32, o.scale as f32, scheme)),
@@ -255,7 +273,43 @@ pub fn render(frame: &Frame) -> Result<Vec<u8>, String> {
     let net = Arc::new(MemNet { files, paths: req.paths.iter().cloned().collect(), sizes: Default::default(), scheme, reduce, gzipped: Default::default() });
     let docs = req.docs.iter().map(|d| Ok((frame.text(d.html_blob)?.to_string(), d.base.clone(), d.width, d.height)))
         .collect::<Result<Vec<_>, String>>()?;
-    let mut out = par_map(&docs, |d| one(d, &net, &req.options),
+    use crate::style::{Faces, face_names, font_context};
+    let faces: Vec<_> = docs.iter().map(|d| needed(&d.0, &net)).collect();
+    // Only the OCaml caller can resolve the names and validate their stamps.
+    // Keep at most one context per set. A changed stamp asks for fresh bytes.
+    type Slot = std::sync::Mutex<Option<(String, parley::FontContext)>>;
+    static SYSTEM: Slot = Slot::new(None);
+    static EMOJI: Slot = Slot::new(None);
+    let load = |emoji: bool, slot: &Slot| -> Result<Option<parley::FontContext>, String> {
+        let mut saved = crate::util::lock(slot);
+        if let Some((key, cx)) = &*saved && key == &req.fonts.key { return Ok(Some(cx.clone())); }
+        let Some(blobs) = &req.fonts.blobs else { return Ok(None); };
+        let bytes = blobs.iter().take(if emoji { usize::MAX } else { crate::style::SYSTEM_FACES.len() }).flatten().map(|&b| frame.blob(b).map(<[u8]>::to_vec)).collect::<Result<Vec<_>, _>>()?;
+        let cx = painting_font_context(bytes.into_iter());
+        *saved = Some((req.fonts.key.clone(), cx.clone()));
+        Ok(Some(cx))
+    };
+    let emoji = faces.contains(&Faces::Emoji);
+    let mut system_cx = None;
+    let mut emoji_cx = None;
+    if emoji || faces.contains(&Faces::System) {
+        let need = || crate::util::answer(&serde_json::json!({"font_names":face_names(emoji), "bytes":!req.fonts.key.is_empty()}));
+        if req.fonts.key.is_empty() { return need(); }
+        if emoji {
+            emoji_cx = load(true, &EMOJI)?;
+            if emoji_cx.is_none() { return need(); }
+        }
+        if faces.contains(&Faces::System) {
+            system_cx = load(false, &SYSTEM)?;
+            if system_cx.is_none() { return need(); }
+        }
+    }
+    let tasks: Vec<_> = docs.iter().zip(faces).collect();
+    let mut out = par_map(&tasks, |(d, f)| draw(d, &net, &req.options, match f {
+        Faces::Own => font_context(),
+        Faces::System => system_cx.as_ref().unwrap().clone(),
+        Faces::Emoji => emoji_cx.as_ref().unwrap().clone(),
+    }),
         |_, m| DocOut { error: Some(format!("painting failed on this page: {m}")), ..Default::default() });
     let mut w = Writer::default();
     for d in &mut out {
@@ -312,10 +366,15 @@ mod tests {
             crate::style::client_rect(&doc, id).unwrap()[2]
         };
         let latin = "Every word lfm's own font covers, 1234 €.";
-        let system = painting_font_context(crate::style::Faces::System);
+        let files: Vec<_> = crate::style::SYSTEM_FACES.iter().filter_map(|name| {
+            let path = if name.starts_with('/') || name.contains('\\') { name.to_string() } else { format!("/usr/share/fonts/truetype/dejavu/{name}") };
+            std::fs::read(path).ok()
+        }).collect();
+        let found = !files.is_empty();
+        let system = painting_font_context(files.into_iter());
         assert_eq!(width(crate::style::font_context(), latin), width(system.clone(), latin));
         // With a system symbol face on this machine, ↗ is drawn from it, not as lfm's empty box.
-        if !crate::style::system_faces(crate::style::SYSTEM_FACES).is_empty() {
+        if found {
             assert_ne!(width(crate::style::font_context(), "↗"), width(system, "↗"));
         }
         // A page lfm's font covers needs no system font; one with ↗ or 日本 does, emoji their face.

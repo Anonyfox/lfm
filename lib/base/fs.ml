@@ -133,7 +133,7 @@ let sync_file f =
 
 let sync_folder d = try sync_file d with Unix.Unix_error _ -> ()
 
-let write_atomic ?(through_link = false) ?(durable = false) f s =
+let write_atomic ?(readonly = false) ?(through_link = false) ?(durable = false) f s =
   (* Only where asked is a link written through: the user's own config, kept as a link by stow or
      chezmoi. Anywhere else a link is replaced, so a link planted in a project (.lfm/index pointing
      at a shell profile) never makes lfm write outside it. A dangling link is replaced. *)
@@ -150,7 +150,8 @@ let write_atomic ?(through_link = false) ?(durable = false) f s =
   (* A failed write (a full disk) or rename leaves no temporary file behind. *)
   try
     Out_channel.with_open_bin tmp (fun oc -> Out_channel.output_string oc s);
-    Option.iter (Unix.chmod tmp) perm;
+    if readonly then Unix.chmod tmp ((Unix.stat tmp).st_perm land 0o555)
+    else Option.iter (Unix.chmod tmp) perm;
     if durable then sync_file tmp;
     Sys.rename tmp f;
     if durable then sync_folder (Filename.dirname f)
@@ -160,6 +161,8 @@ let write_atomic ?(through_link = false) ?(durable = false) f s =
     Printexc.raise_with_backtrace e bt
 
 (* Something else may remove a part first (another cleanup, a user): what is gone is done. *)
+let install path data = write_atomic ~readonly:true path data
+
 let entries dir =
   let names =
     match Sys.readdir dir with

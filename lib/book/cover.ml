@@ -102,33 +102,27 @@ let store path (info : Img.info) bytes =
   let jpeg = match info.format with Img.Jpeg -> true | _ -> false in
   if jpeg && (not info.cmyk) && String.length bytes <= max_bytes then Ok bytes
   else
-    let tmp = Filename.temp_file "lfm-cover" ".jpg" in
-    Fun.protect
-      ~finally:(fun () -> try Sys.remove tmp with Sys_error _ -> ())
-      (fun () ->
-        let rec go quality =
-          let job =
-            {
-              Img.src = path;
-              outs = [ ((), Img.out ~quality ~kind:Img.Jpeg ~width:info.width tmp) ];
-              fonts = [];
-              images = None;
-            }
-          in
-          match Img.encode [ job ] with
-          | Ok [ (_, Ok [ (_, Ok ()) ]) ] -> (
-              match Fs.read tmp with
-              | Some b when String.length b <= max_bytes -> Ok b
-              | Some _ when quality > 60. -> go (quality -. 8.)
-              | Some _ -> Error "it stays above 5 MB as a JPEG"
-              | None -> Error "the JPEG could not be read back")
-          | Ok [ (_, Ok [ (_, Error (Img.Bad_image e | Img.Not_written e)) ]) ]
-          | Ok [ (_, Error e) ]
-          | Error e ->
-              Error e
-          | Ok _ -> Error "the encoder gave no answer"
-        in
-        go 92.)
+    let rec go quality =
+      let job =
+        {
+          Img.src = path;
+          outs = [ ((), Img.out ~quality ~kind:Img.Jpeg ~width:info.width "cover.jpg") ];
+          fonts = [];
+          images = None;
+        }
+      in
+      match Img.encode ~emit:(fun _ bytes -> bytes) [ job ] with
+      | Ok [ (_, Ok [ (_, Ok bytes) ]) ] ->
+          if String.length bytes <= max_bytes then Ok bytes
+          else if quality > 60. then go (quality -. 8.)
+          else Error "it stays above 5 MB as a JPEG"
+      | Ok [ (_, Ok [ (_, Error (Img.Bad_image e | Img.Not_written e)) ]) ]
+      | Ok [ (_, Error e) ]
+      | Error e ->
+          Error e
+      | Ok _ -> Error "the encoder gave no answer"
+    in
+    go 92.
 
 let esc = Lfm_lang.Markdown.Book.escape
 let paragraphs md = List.map (fun (b : Lfm_lang.Prose.block) -> b.text) (Lfm_lang.Prose.of_text md)
