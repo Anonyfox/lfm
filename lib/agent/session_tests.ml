@@ -266,3 +266,21 @@ let%test "an early notice suppresses only that drawing, never the next edit of t
   build [ w ] [];
   Sessions.frames t [ w ] [ "/other" ];
   Lfm_base.Text.contains (answer t "a") ".lfm/frames/other/" && answer t "a" = ""
+
+let%test "a fresh listener restores the two editors from the ledger without reviving calls" =
+  site @@ fun t a b build ->
+  build [] [];
+  let changes = [ edit t "alice" a; edit t "bob" b ] in
+  let one = error a "first" and two = error b "second" in
+  build changes [ one; two ];
+  tool t "alice" Pre [];
+  let root = Filename.dirname (Filename.dirname a) in
+  let next = Sessions.create ~root ~url:"replacement" in
+  Sessions.update next
+    (Option.get (Sessions.graph t))
+    []
+    { Lfm_compile.Compile.no_work with findings = [ one; two ] };
+  Sessions.by next one = "alice"
+  && Sessions.by next two = "bob"
+  && Sessions.authors [ Sessions.observe next b ] = "person"
+  && Sessions.people next = []

@@ -153,14 +153,14 @@ external resident : unit -> int = "lfm_resident"
 external detach : string -> string -> string array -> Unix.file_descr -> Unix.file_descr -> unit
   = "lfm_detach"
 
-let environment () =
+let environment entries =
   let keep s =
     let k = String.sub s 0 (String.index s '=') in
     List.mem k [ "PATH"; "HOME"; "XDG_STATE_HOME"; "LANG"; "LANGUAGE" ]
     || String.starts_with ~prefix:"LC_" k
     || String.starts_with ~prefix:"LFM_" k
   in
-  Array.of_list (List.filter keep (Array.to_list (Unix.environment ())))
+  Array.of_list (List.filter keep (Array.to_list entries))
 
 let name = "dev.sock"
 let address = Unix.ADDR_UNIX name
@@ -193,16 +193,18 @@ let bind root =
     Unix.close fd;
     raise e
 
-let connect root =
+let connect_if trusted root =
   let fd = socket () in
   try
     Unix.set_nonblock fd;
     relative root (fun () -> Unix.connect fd address);
-    if not (same_user fd) then raise End_of_file;
+    if not (trusted fd) then raise End_of_file;
     Some fd
   with Unix.Unix_error _ | End_of_file ->
     Unix.close fd;
     None
+
+let connect = connect_if same_user
 
 exception Timeout
 
@@ -267,12 +269,13 @@ let attach root ~show =
 
 (* A private, one-shot reply from the child. Waiting for the socket alone
    cannot distinguish a slow watch installation from a failed one. *)
-let start root until fd =
+let start_with detach root until fd =
   let rd, wr = Unix.pipe ~cloexec:true () in
   Fun.protect ~finally:(fun () -> Unix.close rd) @@ fun () ->
   Fun.protect
     ~finally:(fun () -> Unix.close wr)
-    (fun () -> detach (Fs.absolute Sys.executable_name) root (environment ()) fd wr);
+    (fun () ->
+      detach (Fs.absolute Sys.executable_name) root (environment (Unix.environment ())) fd wr);
   if Unix.select [ rd ] [] [] (max 0. (until -. now ())) = ([], [], []) then
     Error "timed out setting up the site watch and listener"
   else
@@ -284,7 +287,7 @@ let start root until fd =
 
 (* The first successful flock passes through exec. Other callers only wait for the
    listener, never for a PID or for the starter to finish compiling. *)
-let ask ?(sent = ignore) ~deadline ~fallback root r =
+let ask_using ~connect ~start ~pause ?(sent = ignore) ~deadline ~fallback root r =
   let started = ref false in
   let rec attempt until =
     (* Only a missing listener needs the starter election. A warm hook
@@ -320,10 +323,15 @@ let ask ?(sent = ignore) ~deadline ~fallback root r =
   and retry until =
     if now () >= until then `Unavailable "lfm dev did not open its socket"
     else (
-      Unix.sleepf 0.005;
+      pause ();
       attempt until)
   in
   attempt (min deadline (now () +. 10.))
+
+let ask ?sent ~deadline ~fallback root r =
+  ask_using ~connect ~start:(start_with detach)
+    ~pause:(fun () -> Unix.sleepf 0.005)
+    ?sent ~deadline ~fallback root r
 
 let%test "the local protocol requires a build and preserves the file and session" =
   let r = request ~lease:"a" ~files:[ "a\nb" ] ~session:"s" ~call:"c" (Check Hook) in
@@ -345,3 +353,157 @@ let%test "a long checkout has a private socket, with the same user on both ends"
       let peer, _ = Unix.accept listener in
       Fun.protect ~finally:(fun () -> Unix.close peer) @@ fun () ->
       same_user peer && same_user client
+
+let%test "only locale, lfm settings and the named process paths cross startup" =
+  let allowed =
+    [
+      "PATH=/bin";
+      "HOME=/home";
+      "XDG_STATE_HOME=/state";
+      "LANG=en";
+      "LANGUAGE=de";
+      "LC_TIME=en";
+      "LFM_DOMAINS=1";
+    ]
+  in
+  let private_ =
+    [
+      "CLAUDECODE=1";
+      "CODEX_THREAD_ID=a";
+      "PWD=/elsewhere";
+      "SANDBOX=x";
+      "HOME_EXTRA=value";
+      "LFM=other";
+      "LANGUAGE_ID=b";
+    ]
+  in
+  environment (Array.of_list (private_ @ allowed)) = Array.of_list allowed
+
+let%test "startup distinguishes readiness, rejection, child death and an expired channel" =
+  Lfm_testkit.with_temp_dir "lfm-start" @@ fun root ->
+  let reply msg =
+    let child _ _ _ _ wr =
+      Option.iter (fun s -> ignore (Unix.write_substring wr s 0 (String.length s))) msg
+    in
+    Lock.try_start ~root (start_with child root (now () +. 1.))
+  in
+  let retained = ref None in
+  let silent _ _ _ _ wr = retained := Some (Unix.dup ~cloexec:true wr) in
+  let expired =
+    Fun.protect
+      ~finally:(fun () -> Option.iter Unix.close !retained)
+      (fun () -> Lock.try_start ~root (start_with silent root 0.))
+  in
+  expired = Ok (Error "timed out setting up the site watch and listener")
+  && reply None
+     = Ok (Error "startup channel closed without a reply (child killed or failed to initialise)")
+  && reply (Some "watch refused") = Ok (Error "watch refused")
+  && reply (Some "+") = Ok (Ok ())
+  && Lock.try_start ~root ignore = Ok ()
+
+let%test
+    "two starters elect one, only it gets the URL, and the last inherited close permits restart" =
+  Lfm_testkit.with_temp_dir "lfm-election" @@ fun root ->
+  let listener = Atomic.make false and inherited = ref None in
+  let run id start pause =
+    let peer = ref None in
+    let connect _ =
+      if not (Atomic.get listener) then None
+      else
+        let client, server = Unix.socketpair ~cloexec:true Unix.PF_UNIX Unix.SOCK_STREAM 0 in
+        peer := Some server;
+        let response = encode (Answer ("preview", Feedback id)) in
+        transfer server (now () +. 1.) true (Bytes.of_string response);
+        Some client
+    in
+    Fun.protect ~finally:(fun () -> Option.iter Unix.close !peer) @@ fun () ->
+    let r = request ~lease:id ~session:id (Check Hook) in
+    let answer =
+      ask_using ~connect ~start ~pause ~deadline:(now () +. 1.) ~fallback:ignore root r
+    in
+    let buf = Bytes.create 1024 in
+    let n = Unix.read (Option.get !peer) buf 0 1024 in
+    (answer, parse (Bytes.sub_string buf 0 n))
+  in
+  let close () =
+    Option.iter Unix.close !inherited;
+    inherited := None
+  in
+  Fun.protect ~finally:close @@ fun () ->
+  let other = ref None in
+  let start _ _ fd =
+    let copy = Unix.dup ~cloexec:true fd in
+    inherited := Some copy;
+    if not (Lock.inherited ~root copy) then failwith "inherited lock";
+    (* The second caller reaches retry only after its own descriptor lost
+       the election. Its retry event makes the fake listener available. *)
+    other :=
+      Some
+        (Domain.join
+           (Domain.spawn (fun () ->
+                run "second"
+                  (fun _ _ _ -> failwith "second starter")
+                  (fun () -> Atomic.set listener true))));
+    Ok ()
+  in
+  let first = run "first" start (fun () -> failwith "missing listener") in
+  let checked id starter url (answer, sent) =
+    answer = `Answer (Feedback id, url)
+    && sent = Some { (request ~lease:id ~session:id (Check Hook)) with starter }
+  in
+  let busy = match Lock.try_start ~root ignore with Error (Busy _) -> true | _ -> false in
+  close ();
+  Atomic.set listener false;
+  let restart =
+    run "third"
+      (fun _ _ _ ->
+        Atomic.set listener true;
+        Ok ())
+      (fun () -> failwith "retry")
+  in
+  busy
+  && checked "first" true (Some "preview") first
+  && checked "second" false None (Option.get !other)
+  && checked "third" true (Some "preview") restart
+
+let%test "a rejected peer is closed, a stale socket can be replaced, a user file survives" =
+  Lfm_testkit.with_temp_dir "lfm-peer" @@ fun root ->
+  Fs.mkdir_p (Filename.concat root ".lfm");
+  let old = bind root in
+  Unix.close old;
+  clear root;
+  let listener = bind root in
+  let rejected =
+    Fun.protect ~finally:(fun () -> Unix.close listener) @@ fun () ->
+    let refused = connect_if (fun _ -> false) root = None in
+    Unix.set_nonblock listener;
+    let peer, _ = Unix.accept listener in
+    Fun.protect ~finally:(fun () -> Unix.close peer) @@ fun () ->
+    Unix.set_nonblock peer;
+    refused && Unix.read peer (Bytes.create 1) 0 1 = 0
+  in
+  clear root;
+  let path = Filename.concat root ".lfm/dev.sock" in
+  Fs.write_atomic path "mine";
+  rejected
+  && match clear root with exception Sys_error _ -> Fs.read path = Some "mine" | () -> false
+
+let%test "a starter that fails or never opens its socket gives a bounded failure and frees the lock"
+    =
+  Lfm_testkit.with_temp_dir "lfm-start" @@ fun root ->
+  let attempts = ref 0 in
+  let run response =
+    ask_using ~deadline:0. ~fallback:ignore
+      ~connect:(fun _ -> None)
+      ~start:(fun _ _ _ ->
+        incr attempts;
+        response)
+      ~pause:(fun () -> failwith "expired")
+      root (request (Check Gate))
+  in
+  run (Error "startup failed") = `Unavailable "startup failed"
+  && run (Ok ()) = `Unavailable "lfm dev did not open its socket"
+  && Lock.try_start ~root (fun _ -> run (Ok ()))
+     = Ok (`Unavailable "lfm dev did not open its socket")
+  && !attempts = 2
+  && Lock.try_start ~root ignore = Ok ()

@@ -223,3 +223,46 @@ let%test "idle exit follows requests, sessions, browsers and terminals" =
   ordinary && session && browser
   && idle_until t = 910.
   && idle_until (create ~root:"." ~url:"" Terminal) = infinity
+
+let%test "another build replaces a hook, borrows a terminal through EOF, and can always compile" =
+  Eio_main.run @@ fun env ->
+  let clock = Eio.Stdenv.clock env in
+  let run origin build action expected =
+    Eio.Switch.run @@ fun sw ->
+    let t = create ~root:"." ~url:"preview" origin in
+    let server, client = Eio_unix.Net.socketpair_stream ~sw () in
+    let calls = ref 0 and held = ref false and borrowed = ref false in
+    let exclusive f =
+      held := true;
+      Fun.protect ~finally:(fun () -> held := false) f
+    in
+    let check _ =
+      incr calls;
+      R.Feedback "ok"
+    in
+    let request_line =
+      Printf.sprintf {|["%s","%s","lease","id","",[],false,false]|} build action ^ "\n"
+    in
+    let response = R.encode expected in
+    let received = ref "" in
+    Eio.Time.with_timeout_exn clock 1. (fun () ->
+        Eio.Fiber.both
+          (fun () -> request t ~clock ~check ~exclusive server)
+          (fun () ->
+            Eio.Flow.copy_string request_line client;
+            let reader = Eio.Buf_read.of_flow ~max_size:65536 client in
+            received := Eio.Buf_read.take (String.length response) reader;
+            borrowed := !held;
+            Eio.Flow.shutdown client `Send));
+    !received = response && (not !held) && t.waiting = 0
+    && !borrowed = (expected = R.Local)
+    && Eio.Promise.is_resolved t.done_ = (expected = R.Replace)
+    && !calls = match expected with Answer _ -> 1 | _ -> 0
+  in
+  let normal = R.Answer ("preview", Feedback "ok") in
+  run Hook "different" "hook" Replace
+  && run Terminal "different" "gate" Local
+  && run Hook "different" "compile" normal
+  && run Terminal "different" "compile" normal
+  && run Hook Stage.build_id "hook" normal
+  && run Terminal Stage.build_id "gate" normal
