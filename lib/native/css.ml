@@ -3,7 +3,14 @@ open Engine
 
 type sheet = { path : string; code : string }
 type url = { placeholder : string; url : string; file : string; line : int; column : int }
-type result = { code : string; errors : problem list; warnings : problem list; urls : url list }
+
+type result = {
+  code : string;
+  errors : problem list;
+  warnings : problem list;
+  inputs : string list;
+  urls : url list;
+}
 
 let bundle ~minify ~root (sheets : ('k * sheet) list) =
   if sheets = [] then Ok []
@@ -31,6 +38,10 @@ let bundle ~minify ~root (sheets : ('k * sheet) list) =
                 code = blob x "code_blob";
                 errors = problems "errors" x;
                 warnings = problems "warnings" x;
+                inputs =
+                  List.map
+                    (function `String f -> f | _ -> malformed "CSS import")
+                    (list "inputs" x);
                 urls =
                   List.map
                     (fun u ->
@@ -64,7 +75,10 @@ let%test
              } );
          ])
   with
-  | [ ((), r) ] -> r.errors = [] && r.code = "body{margin:0}.a{color:red}.a .b{color:#00f}"
+  | [ ((), r) ] ->
+      r.inputs = [ Filename.concat tmp "base.css" ]
+      && r.errors = []
+      && r.code = "body{margin:0}.a{color:red}.a .b{color:#00f}"
   | _ -> false
 
 let%test "css: every url() is a placeholder, attributed to the file that wrote it" =

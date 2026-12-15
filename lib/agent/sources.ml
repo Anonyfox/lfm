@@ -20,7 +20,7 @@ let skipped project =
   fun rel ->
     let name = Filename.basename rel in
     (name <> "" && name.[0] = '.')
-    || name = "node_modules"
+    || Fs.temporary name || name = "node_modules"
     || List.mem (Filename.concat root rel) outs
 
 (* What the stamps file remembers of a file: its stamp as text and its content's hash. *)
@@ -45,7 +45,13 @@ let write_stamps file stamps =
   Fs.write_atomic file (Buffer.contents b)
 
 (* The digest, and the files read: [(relative path, stamp)] in path order. *)
-let scan project =
+let scan ?visit project =
+  (* Empty folders matter too: a new component without a template is a finding. *)
+  let dirs = ref [] in
+  let visit path entries =
+    dirs := path :: !dirs;
+    Option.iter (fun f -> f path entries) visit
+  in
   let root = State.root project in
   let skip = skipped project in
   let file = State.file root "sources" in
@@ -66,7 +72,7 @@ let scan project =
               match Digest.file (Filename.concat root rel) with
               | h -> Some (rel, { stamp; hash = Digest.to_hex h }, Fs.settled ~now e.stamp)
               | exception Sys_error _ -> None))
-      (Fs.walk ~follow:true ~enter:(fun rel -> not (skip rel)) root)
+      (Fs.walk ~visit ~follow:true ~enter:(fun rel -> not (skip rel)) root)
   in
   let stamps = List.map (fun (rel, k, _) -> (rel, k)) read in
   let kept = List.filter_map (fun (rel, k, keep) -> if keep then Some (rel, k) else None) read in
@@ -76,7 +82,15 @@ let scan project =
   in
   (if changed then try write_stamps file kept with Sys_error _ | Unix.Unix_error _ -> ());
   let b = Buffer.create (List.length stamps * 48) in
+  Buffer.add_string b (Lfm_compile.Build.ambient (Lfm_research.Day.today ()));
+  List.sort compare !dirs |> List.iter (fun d -> Printf.bprintf b "%s/\000" d);
   List.iter (fun (rel, s) -> Printf.bprintf b "%s\000%s\n" rel s.hash) stamps;
   (Digest.to_hex (Digest.string (Buffer.contents b)), stamps)
 
 let digest project = fst (scan project)
+
+let snapshot project =
+  let t = Snapshot.create (State.root project) in
+  let digest = fst (scan ~visit:(Snapshot.visit t) project) in
+  Stage.snapshot t;
+  digest

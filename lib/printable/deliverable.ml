@@ -337,45 +337,18 @@ let make_fresh ~par (i : Build.input) =
           in
           { built; laid; pdfs; listing = images; findings = findings @ leveled (proven @ painted) }
 
-(* What a printable is made from, as one digest: its config, the page's and site's values, its
-   components, and the content of every file in its folder and theirs (a stamp can repeat within a
-   second; a few megabytes of fonts and images digest in milliseconds). *)
-let key (i : Build.input) =
-  let stamps dir =
-    List.map
-      (fun rel ->
-        (rel, try Some (Digest.file (Filename.concat dir rel)) with Sys_error _ -> None))
-      (Fs.files_under dir)
-  in
-  Digest.string
-    (Marshal.to_string
-       ( i.dir,
-         Option.map (fun c -> Json.to_string (Lfm_site.Config.to_json c)) i.config,
-         i.page,
-         i.site,
-         (i.lang, i.title, i.seller),
-         i.look,
-         i.copy,
-         Option.map Json.to_string i.rules,
-         List.map
-           (fun (c : Lfm_tmpl.Component.t) -> (c.name, stamps (Filename.dirname c.file)))
-           i.components,
-         stamps i.dir )
-       [])
-
-(* Each printable's last result in this process, by folder: an unchanged printable answers at once
-   in lfm dev and the agent's hook, as pages do. *)
-let memo : (string, Digest.t * t) Hashtbl.t = Hashtbl.create 8
-let memo_lock = Mutex.create ()
+let memo = Stage.create ()
 
 let make ?(par = Lfm_par.sequential) (i : Build.input) =
-  let k = key i in
-  match Mutex.protect memo_lock (fun () -> Hashtbl.find_opt memo i.dir) with
-  | Some (k', t) when k' = k -> t
-  | _ ->
-      let t = make_fresh ~par i in
-      Mutex.protect memo_lock (fun () -> Hashtbl.replace memo i.dir (k, t));
-      t
+  if Stage.active () then make_fresh ~par i
+  else
+    Stage.run ~scope:i.dir ~ambient:(Stage.ambient ~date:"" ~options:[]) @@ fun () ->
+    Stage.get memo i.dir i @@ fun () ->
+    Stage.sources i.dir;
+    List.iter
+      (fun (c : Lfm_tmpl.Component.t) -> Stage.sources (Filename.dirname c.file))
+      i.components;
+    make_fresh ~par i
 
 (* ── Tests: each layout check, its smallest case and the nearest that stays quiet ── *)
 

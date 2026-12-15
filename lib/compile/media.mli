@@ -37,13 +37,18 @@ type result = {
 val run :
   ?par:Lfm_par.t ->
   ?now:float ->
+  ?model:Lfm_tmpl.Value.t ->
+  ?note:(string -> unit) ->
   mode:Bundling.mode ->
   root:string ->
   outdir:string ->
   site:Lfm_site.Url.base option ->
   comp_dir:(string -> string) ->
   render_svg:
-    (owner:string option -> file:string -> (string, Lfm_base.Diagnostic.t list) Stdlib.result) ->
+    (note:(string -> unit) ->
+    owner:string option ->
+    file:string ->
+    (string, Lfm_base.Diagnostic.t list) Stdlib.result) ->
   page list ->
   Lfm_native.Css.url list ->
   result

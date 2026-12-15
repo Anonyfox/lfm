@@ -75,12 +75,7 @@ let identifier n =
 
 let load_data dir =
   let data = Filename.concat dir "data" in
-  let names =
-    match Sys.readdir data with
-    | a ->
-        List.sort compare (List.filter (fun f -> Filename.check_suffix f ".json") (Array.to_list a))
-    | exception Sys_error _ -> []
-  in
+  let names = List.filter (fun f -> Filename.check_suffix f ".json") (Fs.entries data) in
   List.fold_left
     (fun (vals, errs) f ->
       let path = Filename.concat data f in

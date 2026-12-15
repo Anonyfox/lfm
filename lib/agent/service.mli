@@ -24,6 +24,7 @@ val judge :
   ?on_wait:(unit -> unit) ->
   ?wait:float ->
   ?fresh:bool ->
+  ?previous:Lfm_site.Discover.project ->
   string ->
   (Lfm_site.Discover.project option * Verdict.t * [ `Stored | `Compiled ], string) result
 (** The verdict of what is at this root now, discovered on every call: what the hook and lfm dev ask

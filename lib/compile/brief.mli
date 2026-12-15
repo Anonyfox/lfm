@@ -32,7 +32,7 @@ val check :
   (Lfm_site.Discover.page
   * Lfm_base.Intensity.t
   * (Lfm_base.Rule_id.t -> Lfm_check.Page.level option)
-  * bool)
+  * Lfm_site.Config.t)
   list ->
   Lfm_base.Diagnostic.t list * page list
 

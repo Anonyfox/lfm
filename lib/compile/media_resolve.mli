@@ -11,15 +11,23 @@ type img_use = {
 }
 
 type t
+type collected
+
+val collect :
+  par:Lfm_par.t ->
+  model:Lfm_tmpl.Value.t ->
+  comp_dir:(string -> string) ->
+  Media_state.page list ->
+  collected list
 
 val run :
-  ?par:Lfm_par.t ->
   Media_state.t ->
   site:Lfm_site.Url.base option ->
   comp_dir:(string -> string) ->
   render_svg:
     (owner:string option -> file:string -> (string, Lfm_base.Diagnostic.t list) Stdlib.result) ->
   Media_state.page list ->
+  collected list ->
   Lfm_native.Css.url list ->
   t
 
@@ -42,7 +50,7 @@ val others : t -> (string * Refs.kind) list
 val css : t -> (Lfm_native.Css.url * (string * string) option) list
 (** Each CSS [url()] with its source and fragment, when it resolved. *)
 
-val home_first : t -> Media_state.page list
+val home_first : Media_state.page list -> Media_state.page list
 (** The pages, the home page first: who names the site's icon and manifest. *)
 
 val site_icon : t -> string option

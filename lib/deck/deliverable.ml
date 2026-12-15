@@ -159,7 +159,7 @@ let make_fresh ?(par = Lfm_par.sequential) (i : input) =
         List.filter
           (fun n ->
             let p = Filename.concat i.dir n in
-            Sys.is_directory p
+            Fs.directory p
             && (not (List.mem n reserved))
             &&
             if Lang_tag.folder n then true

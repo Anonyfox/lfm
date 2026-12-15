@@ -153,7 +153,7 @@ let make ?copy ?art ?seller ~file ~dir ~lang ~offer ~(settings : D.Settings.t) (
 let product ?par ?(id = "printable") ~site ~site_shape ~components ~page ~title ~look
     (c : Lfm_deliver.Context.t) =
   let dir = Lfm_deliver.Context.folder c id in
-  if not (Sys.file_exists (Filename.concat dir Build.file)) then None
+  if not (Fs.exists (Filename.concat dir Build.file)) then None
   else
     let i = Lfm_deliver.Context.input c id in
     let copy = Option.value ~default:Lfm_check.Page.no_copy c.copy in

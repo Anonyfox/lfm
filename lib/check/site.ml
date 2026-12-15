@@ -306,6 +306,17 @@ let report (s : summary) rule at m ~fix =
   | Some (Page.On severity) -> Some (Rule.at_level severity rule ~at m ~fix)
   | None -> Some (Rule.report rule ~at m ~fix)
 
+(* Keep the estimate with its page. Only the missing pages go through the engines, in one batch.
+   Locations and levels are applied below from this run's summaries. *)
+let estimates = Stage.create ()
+
+let analyze model pages =
+  let inputs = List.map (fun s -> (s.file, (fst s.prose, List.map fst (snd s.prose)))) pages in
+  Stage.batch estimates
+    ~key:(fun (file, input) -> (file, (model, input)))
+    ~make:(fun missing -> Lfm_lang.Machine.analyze ~model (List.map snd missing))
+    ~record:ignore inputs
+
 let check ?(model = Lfm_lang.Machine_model.fitted) summaries =
   let out = ref [] in
   let add = function Some d -> out := d :: !out | None -> () in
@@ -388,10 +399,7 @@ let check ?(model = Lfm_lang.Machine_model.fitted) summaries =
        (fun s -> snd s.prose <> [] && s.level (Rule.id machine) <> Some Page.Off)
        summaries
    in
-   match
-     Lfm_lang.Machine.analyze ~model
-       (List.map (fun s -> (fst s.prose, List.map fst (snd s.prose))) pages)
-   with
+   match analyze model pages with
    | Error e ->
        add
          (Some

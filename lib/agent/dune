@@ -3,7 +3,15 @@
 
 (library
  (name lfm_agent)
- (libraries lfm_base lfm_site lfm_compile lfm_par digestif unix lfm_testkit)
+ (libraries
+  lfm_base
+  lfm_research
+  lfm_site
+  lfm_compile
+  lfm_par
+  digestif
+  unix
+  lfm_testkit)
  (inline_tests
   (backend fennec_hunt_runner))
  (preprocess

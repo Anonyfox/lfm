@@ -27,7 +27,6 @@ type t = {
   others : (string * Refs.kind) list;
   css : (Lfm_native.Css.url * (string * string) option) list;
   site_icon : string option;
-  home_first : page list;
 }
 
 (* Template syntax in a file: only then is an SVG rendered (5.5); any other SVG ships as it is. *)
@@ -53,14 +52,63 @@ let lookup t ?social p ~origin ~dir raw =
 let imgs t = t.imgs
 let others t = t.others
 let css t = t.css
-let home_first t = t.home_first
+
+let home_first pages =
+  List.filter (fun (p : page) -> p.path = "/") pages
+  @ List.filter (fun (p : page) -> p.path <> "/") pages
+
 let site_icon t = t.site_icon
 let own_icon t (p : page) = Hashtbl.mem t.page_icon p.path
 
 let icon_of t (p : page) =
   match Hashtbl.find_opt t.page_icon p.path with Some a -> Some a | None -> t.site_icon
 
-let run ?(par = Lfm_par.sequential) st ~site ~comp_dir ~render_svg (pages : page list) css_urls =
+type collected = string * string * reference list * string list list
+
+let collected = Stage.create ()
+
+let collect ~par ~model ~comp_dir pages =
+  let extract (p : page) =
+    let refs = ref [] in
+    let el ~dir ~origin name attrs =
+      match name with
+      | "link" when List.mem "icon" (A.tokens attrs "rel") -> (
+          match A.get attrs "href" with
+          | Some u when Refs.local u -> refs := Icon_link (origin, dir, u) :: !refs
+          | _ -> ())
+      | "img" -> (
+          match A.get attrs "src" with
+          | Some u when Refs.local u -> refs := Img (origin, dir, u, attrs) :: !refs
+          | _ -> ())
+      | _ -> ()
+    in
+    let f ~dir ~origin ~kind u =
+      let raw = H.unescape u in
+      (* A plain link to a missing file is the link checker's, unless it has an extension. *)
+      let link_to_page =
+        kind = Refs.File && not (String.contains (Filename.basename (fst (Refs.split raw))) '.')
+      in
+      if kind <> Refs.Img && Refs.local raw && not link_to_page then
+        refs := Other (origin, dir, kind, raw) :: !refs
+    in
+    let dir_of o = if o = "" then p.dir else comp_dir o in
+    Refs.iter ~dir_of ~el ~f ~origin:"" p.html;
+    List.rev !refs
+  in
+  Lfm_par.map par
+    (fun (p : page) ->
+      Stage.get collected p.dir (model, p.html) (fun () ->
+          let refs = extract p in
+          let folders =
+            List.map
+              (function
+                | Img (_, _, u, _) | Other (_, _, _, u) | Icon_link (_, _, u) -> p.config_dirs u)
+              refs
+          in
+          (p.path, p.dir, refs, folders)))
+    pages
+
+let run st ~site ~comp_dir ~render_svg (pages : page list) extracted css_urls =
   let root = S.root st and outdir = S.outdir st in
   let report = S.report st in
   (* lfm's own folders: the output, the two beside it while publishing, and the cache; each by its
@@ -69,7 +117,7 @@ let run ?(par = Lfm_par.sequential) st ~site ~comp_dir ~render_svg (pages : page
     let dirs = [ outdir; outdir ^ ".next"; outdir ^ ".old"; Filename.concat root ".lfm" ] in
     let dirs =
       dirs
-      @ List.filter_map (fun d -> try Some (Unix.realpath d) with Unix.Unix_error _ -> None) dirs
+      @ List.filter_map (fun d -> try Some (Fs.realpath d) with Unix.Unix_error _ -> None) dirs
     in
     fun p -> List.exists (fun d -> Fs.is_under ~dir:d p) dirs
   in
@@ -79,7 +127,7 @@ let run ?(par = Lfm_par.sequential) st ~site ~comp_dir ~render_svg (pages : page
     let path, frag = Refs.split u in
     let at d = Fs.absolute (Filename.concat d (Lfm_base.Href.percent_decode path)) in
     let abs =
-      match List.find_opt (fun d -> Sys.file_exists (at d)) (dir :: also) with
+      match List.find_opt (fun d -> Fs.exists (at d)) (dir :: also) with
       | Some d -> at d
       | None -> at dir
     in
@@ -97,7 +145,7 @@ let run ?(par = Lfm_par.sequential) st ~site ~comp_dir ~render_svg (pages : page
         (Printf.sprintf "%s points into lfm's own output or cache." u)
         "Reference the source file, not a compiled one."
     else
-      match Unix.stat abs with
+      match Fs.stat abs with
       | exception Unix.Unix_error _ ->
           bad Compile_rules.missing
             (Printf.sprintf "%s does not exist (looked for %s)." u abs)
@@ -107,7 +155,7 @@ let run ?(par = Lfm_par.sequential) st ~site ~comp_dir ~render_svg (pages : page
             (Printf.sprintf "%s is a folder, not a file." u)
             "Name the file inside it."
       | _ -> (
-          match Unix.realpath abs with
+          match Fs.realpath abs with
           | real when not (Fs.is_under ~dir:(S.real_root st) real) ->
               bad Compile_rules.outside
                 (Printf.sprintf "%s is a symlink to %s, outside the site." u real)
@@ -178,34 +226,6 @@ let run ?(par = Lfm_par.sequential) st ~site ~comp_dir ~render_svg (pages : page
         Hashtbl.replace memo k r;
         r
   in
-  let extract (p : page) =
-    let refs = ref [] in
-    let el ~dir ~origin name attrs =
-      match name with
-      | "link" when List.mem "icon" (A.tokens attrs "rel") -> (
-          match A.get attrs "href" with
-          | Some u when Refs.local u -> refs := Icon_link (origin, dir, u) :: !refs
-          | _ -> ())
-      | "img" -> (
-          match A.get attrs "src" with
-          | Some u when Refs.local u -> refs := Img (origin, dir, u, attrs) :: !refs
-          | _ -> ())
-      | _ -> ()
-    in
-    let f ~dir ~origin ~kind u =
-      let raw = H.unescape u in
-      (* A plain link to a missing file is the link checker's, unless it has an extension. *)
-      let link_to_page =
-        kind = Refs.File && not (String.contains (Filename.basename (fst (Refs.split raw))) '.')
-      in
-      if kind <> Refs.Img && Refs.local raw && not link_to_page then
-        refs := Other (origin, dir, kind, raw) :: !refs
-    in
-    let dir_of o = if o = "" then p.dir else comp_dir o in
-    Refs.iter ~dir_of ~el ~f ~origin:"" p.html;
-    (p, List.rev !refs)
-  in
-  let extracted = Prof.stage "    collect" (fun () -> Lfm_par.map par extract pages) in
   let page_icon = Hashtbl.create 8 and imgs = ref [] and others = ref [] in
   List.iter
     (fun ((p : page), refs) ->
@@ -238,7 +258,7 @@ let run ?(par = Lfm_par.sequential) st ~site ~comp_dir ~render_svg (pages : page
                   others := (abs, kind) :: !others)
                 (resolve ?social p ~origin ~dir raw))
         refs)
-    extracted;
+    (List.map2 (fun p (_, _, refs, _) -> (p, refs)) pages extracted);
   let css =
     List.map
       (fun (u : Lfm_native.Css.url) ->
@@ -259,10 +279,7 @@ let run ?(par = Lfm_par.sequential) st ~site ~comp_dir ~render_svg (pages : page
       css_urls
   in
   (* The site's icon: the home page's, else the first page's that has one, else an identicon. *)
-  let home_first =
-    List.filter (fun (p : page) -> p.path = "/") pages
-    @ List.filter (fun (p : page) -> p.path <> "/") pages
-  in
+  let home_first = home_first pages in
   let site_icon =
     match List.find_map (fun (p : page) -> Hashtbl.find_opt page_icon p.path) home_first with
     | Some abs -> Some abs
@@ -280,13 +297,4 @@ let run ?(par = Lfm_par.sequential) st ~site ~comp_dir ~render_svg (pages : page
             path)
           (S.write_cached st ~file (Digest.to_hex (Digest.string svg) ^ ".svg") svg)
   in
-  {
-    comp_dir;
-    memo;
-    page_icon;
-    imgs = List.rev !imgs;
-    others = List.rev !others;
-    css;
-    site_icon;
-    home_first;
-  }
+  { comp_dir; memo; page_icon; imgs = List.rev !imgs; others = List.rev !others; css; site_icon }

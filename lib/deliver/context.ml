@@ -52,8 +52,8 @@ let kind_of id =
 let ids (c : t) =
   let dir = Filename.concat c.dir "deliverables" in
   let folders =
-    if Sys.file_exists dir && Sys.is_directory dir then
-      List.filter (fun n -> Sys.is_directory (Filename.concat dir n)) (Lfm_base.Fs.entries dir)
+    if Lfm_base.Fs.directory dir then
+      List.filter (fun n -> Lfm_base.Fs.directory (Filename.concat dir n)) (Lfm_base.Fs.entries dir)
     else []
   in
   let keys =
@@ -93,7 +93,7 @@ let folder (c : t) kind = Filename.concat c.dir (Filename.concat "deliverables" 
 
 let exists c kind =
   let d = folder c kind in
-  Sys.file_exists d && Sys.is_directory d
+  Lfm_base.Fs.directory d
 
 let distribution (c : t) kind =
   match String.split_on_char '/' c.path |> List.filter (( <> ) "") with

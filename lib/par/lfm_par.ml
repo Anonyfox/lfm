@@ -105,7 +105,9 @@ let map ?(light = false) ?(heavy = false) t f l =
         (* Each chunk fills its own slot: nothing is shared between chunks. A failure keeps the
            backtrace of the domain it happened on. *)
         let results = Array.make chunks (Ok [||]) in
+        let worker = Lfm_base.Stage.worker () in
         let work c =
+          worker @@ fun () ->
           let lo = c * size in
           results.(c) <-
             (match Array.init (min n (lo + size) - lo) (fun k -> f a.(lo + k)) with

@@ -109,41 +109,18 @@ let run ?only project =
 
 (* What compile tells about formatting: each file fmt would change, one finding each, the same
    message so the report collapses them. *)
-(* Whether each file was canonical, by its path and stamp: in lfm dev only a saved file is read and
-   judged again. A file changed just before the run may still change under the same stamp
-   (Fs.settled), so it is judged but not kept. *)
-let known : bool Memo.t = Memo.create ()
+let known = Stage.create ()
 
 let unformatted ?(par = Lfm_par.sequential) project =
-  let started = Unix.gettimeofday () in
-  let scope = match (project : D.project) with Standalone p -> p.dir | Site { root; _ } -> root in
-  Fun.protect ~finally:(fun () -> Memo.advance known ~scope) @@ fun () ->
   Lfm_par.map ~light:true par
     (fun file ->
-      match Fs.stamp file with
-      | None -> None
-      | Some st -> (
-          let key = file ^ "\000" ^ Fs.stamp_text st in
-          let ok =
-            match Memo.find known ~scope key ~valid:(fun _ -> true) with
-            | Some ok -> Some ok
-            | None ->
-                Option.map
-                  (fun src ->
-                    let ok = formatted file src in
-                    if Fs.settled ~now:started st then Memo.add known ~scope key ok;
-                    ok)
-                  (Fs.read file)
-          in
-          match ok with
-          | Some false ->
-              Some
-                (Rule.at Compile_rules.unformatted file
-                   "This file is not in lfm fmt's canonical form."
-                   ~fix:
-                     "Run lfm fmt on the site or page; it changes only how tags and config are \
-                      written.")
-          | _ -> None))
+      match Stage.get known file () (fun () -> Option.map (formatted file) (Fs.read file)) with
+      | Some false ->
+          Some
+            (Rule.at Compile_rules.unformatted file "This file is not in lfm fmt's canonical form."
+               ~fix:
+                 "Run lfm fmt on the site or page; it changes only how tags and config are written.")
+      | _ -> None)
     (candidates project)
   |> List.filter_map Fun.id
 

@@ -16,34 +16,47 @@ type page = {
 type t = { pages : page list; fields : string list; unused : Diagnostic.t list }
 
 let none = { pages = []; fields = []; unused = [] }
+let parsed = Stage.create ()
 
 let components root names =
   List.fold_left
     (fun (acc, errs) name ->
       let dir = Filename.concat (Filename.concat root "_shared") name in
       let file = Filename.concat dir (name ^ ".html") in
-      match Lfm_tmpl.Check.component_name name with
-      | Error (what, fix) -> (acc, Rule.at Compile_rules.component_name dir what ~fix :: errs)
-      | Ok () -> (
-          match Fs.read file with
-          | None ->
-              ( acc,
-                Rule.at Compile_rules.component_missing file
-                  (Printf.sprintf "_shared/%s/ has no %s.html." name name)
-                  ~fix:(Printf.sprintf "Add %s.html, or remove the folder." name)
-                :: errs )
-          | Some src -> (
-              match Result.bind (Lfm_tmpl.Parser.parse ~file src) Lfm_tmpl.Structure.build with
-              | Error d -> (acc, d :: errs)
-              | Ok nodes -> (
-                  match Lfm_tmpl.Check.infer ~name ~file nodes with
-                  | Ok c -> (c :: acc, errs)
-                  | Error ds -> (acc, List.rev_append ds errs)))))
+      let result =
+        Stage.get parsed file () @@ fun () ->
+        match Lfm_tmpl.Check.component_name name with
+        | Error (what, fix) -> Error [ Rule.at Compile_rules.component_name dir what ~fix ]
+        | Ok () -> (
+            match Fs.read file with
+            | None ->
+                Error
+                  [
+                    Rule.at Compile_rules.component_missing file
+                      (Printf.sprintf "_shared/%s/ has no %s.html." name name)
+                      ~fix:(Printf.sprintf "Add %s.html, or remove the folder." name);
+                  ]
+            | Some src -> (
+                match Result.bind (Lfm_tmpl.Parser.parse ~file src) Lfm_tmpl.Structure.build with
+                | Error d -> Error [ d ]
+                | Ok nodes -> Lfm_tmpl.Check.infer ~name ~file nodes))
+      in
+      match result with Ok c -> (c :: acc, errs) | Error ds -> (acc, List.rev_append ds errs))
     ([], []) names
 
 (* ── Rendering one page: the fields it reads, the components it used, its tree or findings ── *)
 
+let reads_site nodes =
+  let found = ref false in
+  Lfm_tmpl.Structure.iter nodes ~expr:(fun (e : Lfm_tmpl.Ast.expr) ->
+      match e.e with Var "site" -> found := true | _ -> ());
+  !found
+
 let render_page ~site ~site_shape ~comps ((p : Discover.page), page_v) =
+  (* JSON-LD may itself contain template expressions. *)
+  let sees_site =
+    ref (match page_v with Lfm_tmpl.Value.Map m -> List.mem_assoc "jsonld" m | _ -> false)
+  in
   let warnings = ref [] in
   let used = ref [] and fields = ref [] and calls = ref None and empty = ref [] in
   let file = Discover.template p in
@@ -52,7 +65,7 @@ let render_page ~site ~site_shape ~comps ((p : Discover.page), page_v) =
     | None ->
         Error
           [
-            (if Sys.file_exists file then
+            (if Fs.exists file then
                Rule.at Compile_rules.page_missing file "page.html cannot be read."
                  ~fix:"Check the file's permissions."
              else
@@ -63,6 +76,7 @@ let render_page ~site ~site_shape ~comps ((p : Discover.page), page_v) =
         match Result.bind (Lfm_tmpl.Parser.parse ~file src) Lfm_tmpl.Structure.build with
         | Error d -> Error [ d ]
         | Ok nodes -> (
+            if reads_site nodes then sees_site := true;
             fields := Lfm_tmpl.Check.fields nodes;
             calls := Some (Lfm_tmpl.Check.calls nodes);
             match
@@ -89,7 +103,8 @@ let render_page ~site ~site_shape ~comps ((p : Discover.page), page_v) =
                     | Error ds -> Error ds)
                 | Error d -> Error [ d ])))
   in
-  { page = p; value = page_v; result; warnings = !warnings; fields = !fields; calls = !calls }
+  ( { page = p; value = page_v; result; warnings = !warnings; fields = !fields; calls = !calls },
+    !sees_site )
 
 (* template.unused: when the whole site rendered and every page parsed, a component no page and no
    component calls, in any branch. *)
@@ -117,8 +132,47 @@ let unused ~comps pages =
                  (Printf.sprintf "Call %s(…) where it belongs, or delete _shared/%s/." c.name c.name)))
       comps
 
+let rendered = Stage.create ()
+
 let run ?(par = Lfm_par.sequential) ~site ~site_shape ~comps ~whole pages =
-  let pages = Lfm_par.map par (render_page ~site ~site_shape ~comps) pages in
+  (* Include calls in untaken branches and in the bodies of components, even when a missing
+     component stopped the checker. A cycle is already a finding. *)
+  let graph =
+    List.map (fun (c : Lfm_tmpl.Component.t) -> (c.name, (c, Lfm_tmpl.Check.calls c.nodes))) comps
+  in
+  let reached calls =
+    let rec visit seen name =
+      if List.mem_assoc name seen then seen
+      else
+        match List.assoc_opt name graph with
+        | None -> (name, None) :: seen
+        | Some (c, next) -> List.fold_left visit ((name, Some c) :: seen) next
+    in
+    List.fold_left visit [] (Option.value calls ~default:[])
+  in
+  let pages =
+    Lfm_par.map par
+      (fun ((p, v) as args) ->
+        let valid_value (page, used, model) =
+          Option.fold ~none:true ~some:(fun seen -> compare site seen = 0) model
+          && compare used (reached page.calls) = 0
+        in
+        let page, _, _ =
+          Stage.get ~valid_value rendered (Discover.template p) (p, v) (fun () ->
+              let page, sees_site = render_page ~site ~site_shape ~comps args in
+              let used = reached page.calls in
+              let reads =
+                sees_site
+                || List.exists
+                     (function
+                       | _, Some (c : Lfm_tmpl.Component.t) -> reads_site c.nodes | _ -> false)
+                     used
+              in
+              (page, used, if reads then Some site else None))
+        in
+        page)
+      pages
+  in
   {
     pages;
     fields =

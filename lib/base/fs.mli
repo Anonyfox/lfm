@@ -53,9 +53,14 @@ val list : ?follow:bool -> string -> entry list option
 (** A folder's entries with their stamps, in one call ([follow] by default); [None] when the folder
     cannot be read. An entry that cannot be stated is left out; a folder's size may be 0. *)
 
-val walk : ?follow:bool -> ?enter:(string -> bool) -> string -> (string * entry) list
+val walk :
+  ?visit:(string -> entry list option -> unit) ->
+  ?follow:bool ->
+  ?enter:(string -> bool) ->
+  string ->
+  (string * entry) list
 (** [files_under] with each path's entry: its stamp as {!stamp} would give it, without stating the
-    file again. *)
+    file again. [visit] sees each listing before links are followed. *)
 
 val files_under : ?follow:bool -> ?enter:(string -> bool) -> string -> string list
 (** Every file under a folder, as paths relative to it, sorted; FIFOs, sockets and devices are left
@@ -73,3 +78,25 @@ val is_under : dir:string -> string -> bool
 
 val relative : base:string -> string -> string
 (** [p] relative to the folder [base] when it lies inside it, otherwise [p] unchanged. *)
+
+val read_exn : string -> string
+val identity : string -> (int * int) option
+val stat : string -> Unix.stats
+val exists : string -> bool
+val directory : string -> bool
+val realpath : string -> string
+val temporary : string -> bool
+
+(** The inputs observed by a stage, including unsuccessful lookups. A directory listing depends on
+    names and kinds. A consumer of an entry's contents also reads the entry itself. *)
+type observation =
+  | Lookup of stamp option
+  | Contents of stamp * string
+  | Identity of (int * int) option
+  | Names of string list
+  | Listing of bool * (string * kind) list option
+  | Real of string option
+
+val listing : entry list option -> (string * kind) list option
+val observing : unit -> (string -> observation -> unit) option
+val observing_with : (string -> observation -> unit) option -> (unit -> 'a) -> 'a

@@ -4,3 +4,6 @@
     directory. *)
 
 val digest : Lfm_site.Discover.project -> string
+
+val snapshot : Lfm_site.Discover.project -> string
+(** The digest, keeping the walk for this run’s validation. *)

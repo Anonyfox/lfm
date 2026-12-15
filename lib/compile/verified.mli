@@ -30,20 +30,15 @@ type page = {
 val pages :
   ?par:Lfm_par.t ->
   ?interact:(string -> bool) ->
-  scope:string ->
-  today:string ->
   served:Served.t ->
   page:
     (Oracle.read ->
     Lfm_native.Style.doc option ->
     asset:(string -> string option) ->
     shipped:(string -> Lfm_check.Page.shipped option) ->
+    made:(string -> Lfm_native.Provenance.t) ->
     Lfm_check.Page.t) ->
   page list ->
   (page * t) list * int * Lfm_base.Diagnostic.t list
 (** Every page, in order, with its result; how many were verified now (the rest answered from
-    memory); and engine failures no page owns. [scope] is the site (its root), [today] joins every
-    key (date-bound checks), [page] makes a page for the catalogue. *)
-
-val forget : scope:string -> unit
-(** Drops everything kept for this site: its next compile verifies every page. *)
+    memory); and engine failures no page owns. [page] makes a page for the catalogue. *)

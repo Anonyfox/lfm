@@ -10,6 +10,7 @@ module R = Media_resolve
 module P = Media_plan
 
 type t = {
+  findings : Diagnostic.t list;
   pages : (string * H.node list) list;
   css : (string * string) list;
   files : Output.t list;
@@ -22,6 +23,8 @@ type t = {
    state's lock (files, what ships, each source's variants). *)
 type placer = {
   st : S.t;
+  warnings : Diagnostic.t list ref;
+  mutable checks : (placer -> S.page -> bool) list;
   res : R.t;
   plan : P.t;
   mode : Bundling.mode;
@@ -41,6 +44,7 @@ type placer = {
       (** By output path, or by the data: URL an image is inlined as. *)
   copied : (string, string) Hashtbl.t;
   data_urls : (string, string option) Hashtbl.t;
+  titles : (string, string) Hashtbl.t;
   manifests : (string, string) Hashtbl.t;
   ships : (string, Refs.kind) Hashtbl.t;
       (** Each local file that ships at an address of its own, by what references it. *)
@@ -54,7 +58,15 @@ let pixels (s : S.source) =
 let provenance (s : S.source) =
   match s.info with Some (Ok i) -> i.provenance | _ -> Lfm_native.Provenance.Unknown
 
-let placer st res plan ~mode ~site =
+let placer st res plan ~mode ~site pages =
+  let titles = Hashtbl.create 4 in
+  List.iter
+    (fun (p : S.page) ->
+      match R.icon_of res p with
+      | Some src when not (Hashtbl.mem titles src) ->
+          Option.iter (Hashtbl.add titles src) (Head.title p.html)
+      | _ -> ())
+    (R.home_first pages);
   let source_pixels = Hashtbl.create 32 and source_made = Hashtbl.create 32 in
   List.iter
     (fun (s : S.source) ->
@@ -70,6 +82,8 @@ let placer st res plan ~mode ~site =
     (R.others res);
   {
     st;
+    warnings = ref [];
+    checks = [];
     res;
     plan;
     mode;
@@ -84,6 +98,7 @@ let placer st res plan ~mode ~site =
     made = Hashtbl.create 32;
     copied = Hashtbl.create 16;
     data_urls = Hashtbl.create 16;
+    titles;
     manifests = Hashtbl.create 4;
     ships;
   }
@@ -129,7 +144,7 @@ let copy pl (s : S.source) =
       in
       Hashtbl.replace pl.files (Output.asset name) (Output.Copy { src = s.abs; stamp = s.stamp });
       made_as pl (Output.asset name) s.abs;
-      (match Unix.stat s.abs with
+      (match Fs.stat s.abs with
       | st ->
           Hashtbl.replace pl.shipped (Output.asset name)
             { Lfm_check.Page.bytes = st.st_size; pixels = pixels s }
@@ -171,9 +186,7 @@ let variant_data_url pl (v : Variant.t) =
 
 (* An image shipped as it is (SVG, animated GIF) is inlined by the same rule as an encoded one. *)
 let inline_copy pl ~shared (s : S.source) =
-  let size =
-    match Unix.stat s.abs with st -> st.st_size | exception Unix.Unix_error _ -> max_int
-  in
+  let size = match Fs.stat s.abs with st -> st.st_size | exception Unix.Unix_error _ -> max_int in
   Ext.image s.display && Bundling.inline pl.mode ~shared ~bytes:size
 
 let inline_variant pl ~shared (v : Variant.t) =
@@ -181,9 +194,27 @@ let inline_variant pl ~shared (v : Variant.t) =
 
 let shared pl abs = List.length (S.source pl.st abs).pages > 1
 
+(* The plan is shared. Record only the answers used in this page, including a failed
+   resolution and whether another page shares a source. Checks close over the question
+   and its answer, never the old plan or site. *)
+let read pl p ask =
+  let value = ask pl p in
+  pl.checks <- (fun current page -> compare (ask current page) value = 0) :: pl.checks;
+  value
+
+let lookup pl p ?(social = false) ~origin ~dir raw =
+  read pl p (fun pl p ->
+      R.lookup pl.res ?social:(if social then Some p else None) p ~origin ~dir raw)
+
+let source pl abs =
+  let s = S.source pl.st abs in
+  (s.display, s.info, s.stamp, shared pl abs)
+
+let other pl p abs kind = fst (read pl p (fun pl _ -> (P.other pl.plan abs kind, source pl abs)))
+
 (* A reference other than an <img>'s src: where what it names ships, or [None] to leave it. *)
-let place_other pl (abs, (kind : Refs.kind)) frag =
-  match (P.other pl.plan abs kind, kind) with
+let place_other pl p (abs, (kind : Refs.kind)) frag =
+  match (other pl p abs kind, kind) with
   | Some (Single v), Social when Variant.ok v -> Some (pl.absolute_url (as_file pl v))
   | Some (Single v), Picture when Variant.ok v && inline_variant pl ~shared:(shared pl abs) v ->
       Some (variant_data_url pl v)
@@ -195,17 +226,14 @@ let place_other pl (abs, (kind : Refs.kind)) frag =
   | _ -> None
 
 (* One manifest per icon source, named after the first page that uses it (the home page first). *)
+let manifest_name pl src = Option.value ~default:"Site" (Hashtbl.find_opt pl.titles src)
+
 let manifest_for pl src set =
   locked pl @@ fun () ->
   match Hashtbl.find_opt pl.manifests src with
   | Some url -> url
   | None ->
-      let name =
-        Option.value ~default:"Site"
-          (List.find_map
-             (fun (p : S.page) -> if R.icon_of pl.res p = Some src then Head.title p.html else None)
-             (R.home_first pl.res))
-      in
+      let name = manifest_name pl src in
       let icon (v : Variant.t) maskable = (ship pl v, v.width, maskable) in
       let body =
         Icons.manifest ~name
@@ -236,8 +264,8 @@ let hints pl (p : S.page) html =
                 let path, frag = Refs.split raw in
                 let abs = Fs.absolute (Filename.concat dir (Lfm_base.Href.percent_decode path)) in
                 let url =
-                  match Hashtbl.find_opt pl.ships abs with
-                  | Some kind -> place_other pl (abs, kind) frag
+                  match read pl p (fun current _ -> Hashtbl.find_opt current.ships abs) with
+                  | Some kind -> place_other pl p (abs, kind) frag
                   | None -> None
                 in
                 match url with
@@ -245,7 +273,7 @@ let hints pl (p : S.page) html =
                     Some (H.with_attrs n (A.set "href" (H.escape_text u) e.attrs))
                 | _ ->
                     locked pl (fun () ->
-                        S.report pl.st
+                        (fun d -> pl.warnings := d :: !(pl.warnings))
                           (Rule.at Compile_rules.hint e.at.file ~line:e.at.line
                              (Printf.sprintf
                                 "The %s hint names %s, which ships at no address of its own; lfm \
@@ -267,14 +295,14 @@ let hints pl (p : S.page) html =
 let img pl (p : S.page) ~dir ~origin attrs =
   match A.get attrs "src" with
   | Some u when Refs.local u -> (
-      match R.lookup pl.res p ~origin ~dir u with
+      match lookup pl p ~origin ~dir u with
       | Error () -> attrs
       | Ok (abs, frag) -> (
           (* An inlined image is one variant: srcset is for files. An authored srcset keeps its
              image a file, except in compact, where everything is inline. *)
           let may_inline = (not (A.mem attrs "srcset")) || pl.mode = Compact in
           let inlined src = A.set "src" src (A.remove [ "srcset"; "sizes" ] attrs) in
-          match P.img pl.plan p abs attrs with
+          match fst (read pl p (fun pl p -> (P.img pl.plan p abs attrs, source pl abs))) with
           | Some (Copied s) when may_inline && frag = "" && inline_copy pl ~shared:(shared pl abs) s
             ->
               inlined (file_data_url pl s)
@@ -306,9 +334,9 @@ let source_type pl (p : S.page) ~dir ~origin attrs =
       let webp (u, _) =
         Refs.local u
         &&
-        match R.lookup pl.res p ~origin ~dir u with
+        match lookup pl p ~origin ~dir u with
         | Ok (abs, _) -> (
-            match P.other pl.plan abs Refs.Candidates with Some (Single _) -> true | _ -> false)
+            match other pl p abs Refs.Candidates with Some (Single _) -> true | _ -> false)
         | Error () -> false
       in
       let cands = Refs.candidates set in
@@ -332,9 +360,13 @@ let og_size_metas og_size html =
 
 (* Icons: the links this page lacks, from its icon's set. *)
 let icon_links pl (p : S.page) html =
-  match R.icon_of pl.res p with
+  match read pl p (fun pl p -> R.icon_of pl.res p) with
   | Some src -> (
-      match P.icons pl.plan src with
+      match
+        fst
+          (read pl p (fun pl p ->
+               (P.icons pl.plan src, (source pl src, R.own_icon pl.res p, manifest_name pl src))))
+      with
       | Some set when List.for_all Variant.ok (Icons.to_list set) ->
           let own = R.own_icon pl.res p and svg = Ext.svg (S.source pl.st src).display in
           let links =
@@ -359,16 +391,15 @@ let rewrite pl (p : S.page) =
     let raw = H.unescape u in
     if kind = Refs.Img || not (Refs.local raw) then u
     else
-      let social = if kind = Refs.Social then Some p else None in
-      match R.lookup pl.res ?social p ~origin ~dir raw with
+      match lookup pl p ~social:(kind = Refs.Social) ~origin ~dir raw with
       | Error () -> u
       | Ok (abs, frag) -> (
           (if kind = Refs.Social && !og_size = None then
-             match P.other pl.plan abs kind with
+             match other pl p abs kind with
              | Some (Single v) when Variant.ok v -> og_size := Variant.box v
              | Some (Copied { info = Some (Ok i); _ }) -> og_size := Some (i.width, i.height)
              | _ -> ());
-          match place_other pl (abs, kind) frag with Some url -> H.escape_text url | None -> u)
+          match place_other pl p (abs, kind) frag with Some url -> H.escape_text url | None -> u)
   in
   let html = Refs.walk ~dir_of:(R.dir_of pl.res p) ~el ~f ~origin:"" p.html in
   let html = hints pl p html in
@@ -396,18 +427,76 @@ let css_urls pl =
       (u.placeholder, url))
     (R.css pl.res)
 
+let rewritten = Stage.create ()
+
+(* A page contributes its tree and its own files. Replaying a contribution must also account
+   for every variant used to choose the smallest preview, and for removed references. *)
+let contribution pl ~site (p : S.page) =
+  let valid_value (_, checks) = List.for_all (fun check -> check pl p) checks in
+  fst
+    (Stage.get ~valid_value rewritten p.path (site, pl.mode, p.dir, p.html) (fun () ->
+         let local =
+           {
+             pl with
+             checks = [];
+             files = Hashtbl.create 32;
+             shipped = Hashtbl.create 32;
+             made = Hashtbl.create 8;
+             by_source = Hashtbl.create 8;
+             of_variant = Hashtbl.create 8;
+             manifests = Hashtbl.create 1;
+             copied = Hashtbl.create 8;
+             warnings = ref [];
+           }
+         in
+         let page = rewrite local p in
+         ( ( page,
+             local.files,
+             local.shipped,
+             local.made,
+             local.by_source,
+             local.of_variant,
+             List.rev !(local.warnings) ),
+           List.rev local.checks )))
+
 let run ?(par = Lfm_par.sequential) st (res : R.t) (plan : P.t) ~(mode : Bundling.mode) ~site
     (pages : S.page list) =
-  let pl = placer st res plan ~mode ~site in
+  let pl = placer st res plan ~mode ~site pages in
   (* /favicon.ico at the output's root, where crawlers look: the site's icon. *)
   (match Option.bind (R.site_icon res) (P.icons plan) with
   | Some set when Variant.ok set.Icons.ico ->
       Hashtbl.replace pl.files "favicon.ico" (Output.Link (Output.file set.ico.cache_file))
   | _ -> ());
-  let pages = Prof.stage "    rewrite" (fun () -> Lfm_par.map par (rewrite pl) pages) in
+  let parts = Prof.stage "    rewrite" (fun () -> Lfm_par.map par (contribution pl ~site) pages) in
+  let merge dst src = Hashtbl.iter (Hashtbl.replace dst) src in
+  let pages =
+    List.map
+      (fun (page, files, shipped, made, by_source, of_variant, _) ->
+        merge pl.files files;
+        merge pl.shipped shipped;
+        merge pl.made made;
+        merge pl.of_variant of_variant;
+        Hashtbl.iter
+          (fun src variants ->
+            Hashtbl.replace pl.by_source src
+              (variants @ Option.value ~default:[] (Hashtbl.find_opt pl.by_source src)))
+          by_source;
+        page)
+      parts
+  in
+  let seen = Hashtbl.create 4 in
+  let findings =
+    List.concat_map (fun (_, _, _, _, _, _, ds) -> ds) parts
+    |> List.filter (fun d ->
+        if Hashtbl.mem seen d then false
+        else (
+          Hashtbl.add seen d ();
+          true))
+  in
   let css = css_urls pl in
   {
     pages;
+    findings;
     css;
     files =
       Hashtbl.fold (fun path body acc -> { Output.path; body } :: acc) pl.files []

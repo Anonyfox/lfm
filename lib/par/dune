@@ -1,5 +1,6 @@
 (library
  (name lfm_par)
+ (libraries lfm_base)
  (inline_tests
   (backend fennec_hunt_runner))
  (preprocess

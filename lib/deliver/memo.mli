@@ -1,7 +1,5 @@
-(** Each deliverable's last result in this process, by folder: an unchanged deliverable answers at
-    once in lfm dev and the agent's hook. What it is made from is one digest: every file in its
-    folder, its input and what else the kind names. The download folder's check depends on the site,
-    so a remembered result whose folder the site now takes is made again. *)
+(** Standalone builds use the same recorded reads as a compile. Within a compile the product stage
+    owns the answer. A taken download path invalidates the remembered result. *)
 
 type 'a t
 

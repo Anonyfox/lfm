@@ -115,6 +115,12 @@ let visible_urls html =
   List.iter (walk 0) html;
   List.rev !out
 
+let summaries = Stage.create ()
+
+let summary p =
+  Stage.get summaries p.file (p.path, p.html) (fun () ->
+      (ids p.html, hrefs p.html, visible_urls p.html))
+
 let check ?(par = Lfm_par.sequential) ?base ?(unread = []) ?(free = fun _ -> false) ~slash ~declared
     pages =
   (* Page paths are where pages are served (Model.served): under the base URL's path, if it has one.
@@ -129,9 +135,8 @@ let check ?(par = Lfm_par.sequential) ?base ?(unread = []) ?(free = fun _ -> fal
   in
   (* Every page with its ids, computed once in parallel; read-only while the pages are checked. *)
   let by_path = Hashtbl.create (List.length pages) in
-  List.iter
-    (fun ((p, _) as entry) -> Hashtbl.replace by_path p.path entry)
-    (Lfm_par.map par (fun p -> (p, ids p.html)) pages);
+  let links = Lfm_par.map par summary pages in
+  List.iter2 (fun p (ids, _, _) -> Hashtbl.replace by_path p.path (p, ids)) pages links;
   (* Pages that exist but did not render: their own error says why, so links to them are fine and
      only their fragments cannot be checked. *)
   let unread_paths = Hashtbl.create 8 in
@@ -148,7 +153,7 @@ let check ?(par = Lfm_par.sequential) ?base ?(unread = []) ?(free = fun _ -> fal
   (* Each page's links are checked in parallel into its own findings and targets, merged after. *)
   let per_page =
     Lfm_par.map par
-      (fun p ->
+      (fun (p, (_, hrefs, _)) ->
         let linked = ref [] and findings = ref [] in
         let add d = findings := d :: !findings in
         let mark path = linked := path :: !linked in
@@ -253,9 +258,9 @@ let check ?(par = Lfm_par.sequential) ?base ?(unread = []) ?(free = fun _ -> fal
                          (Printf.sprintf "%s is a relative link to the page %s." href t.path)
                          (Printf.sprintf "Write the root path: %s." t.path))
                 | None, None -> ()))
-          (hrefs p.html);
+          hrefs;
         (List.rev !findings, !linked))
-      pages
+      (List.combine pages links)
   in
   let linked = Hashtbl.create 64 and seen = Hashtbl.create 64 and findings = ref [] in
   let add d =
@@ -269,8 +274,8 @@ let check ?(par = Lfm_par.sequential) ?base ?(unread = []) ?(free = fun _ -> fal
       List.iter (fun l -> Hashtbl.replace linked l ()) ls)
     per_page;
   (* URLs typed into the copy: one the config does not declare is as invented as a link to it. *)
-  List.iter
-    (fun p ->
+  List.iter2
+    (fun p (_, _, visible) ->
       List.iter
         (fun (url, line) ->
           if not (declared url) then
@@ -280,8 +285,8 @@ let check ?(par = Lfm_par.sequential) ?base ?(unread = []) ?(free = fun _ -> fal
                  ~fix:
                    "Put the URL in lfm.json (or lfm-root.json) and print it from there, as a link \
                     where visitors should follow it."))
-        (visible_urls p.html))
-    pages;
+        visible)
+    pages links;
   (* Orphans: pages no other page links to; the home page is exempt. *)
   if List.length pages > 1 then
     List.iter
@@ -319,6 +324,8 @@ let noindex html =
     html;
   !found
 
+let indexing = Stage.create ()
+
 let sitemap ~base pages =
   if base = None then None
   else
@@ -328,7 +335,7 @@ let sitemap ~base pages =
        <urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n";
     List.iter
       (fun p ->
-        if not (noindex p.html) then
+        if not (Stage.get indexing p.file p.html (fun () -> noindex p.html)) then
           Buffer.add_string b
             ("  <url><loc>" ^ H.escape_text (Url.absolute base p.path) ^ "</loc></url>\n"))
       (List.sort (fun a b -> compare a.path b.path) pages);

@@ -1,41 +1,35 @@
 open Lfm_base
 
-type 'a t = { table : (string, Digest.t * 'a) Hashtbl.t; lock : Mutex.t }
+type 'a t = (Digest.t, 'a) Stage.t
 
-let create () = { table = Hashtbl.create 8; lock = Mutex.create () }
-
-let key ?(also = "") (i : Context.input) =
-  let files =
-    List.map
-      (fun rel ->
-        (rel, try Some (Digest.file (Filename.concat i.dir rel)) with Sys_error _ -> None))
-      (try Fs.files_under i.dir with _ -> [])
-  in
-  Digest.string
-    (Marshal.to_string
-       ( i.dir,
-         i.page,
-         i.pictured,
-         Option.map (fun c -> Json.to_string (Lfm_site.Config.to_json c)) i.config,
-         i.config_file,
-         i.offers,
-         i.offer,
-         i.lang,
-         i.seller,
-         i.copy,
-         i.today,
-         also,
-         files )
-       [])
+let create = Stage.create
 
 let find_or_make m ?also ~path (i : Context.input) make =
-  let k = key ?also i in
-  match Mutex.protect m.lock (fun () -> Hashtbl.find_opt m.table i.dir) with
-  | Some (k', t) when k' = k && match path t with Some p -> not (i.taken p) | None -> true -> t
-  | _ ->
-      let t = make () in
-      Mutex.protect m.lock (fun () -> Hashtbl.replace m.table i.dir (k, t));
-      t
+  (* During a compile the product stage already owns the result and all its reads. *)
+  if Stage.active () then make ()
+  else
+    let date = Lfm_research.Day.to_string i.today in
+    Stage.run ~scope:i.dir ~ambient:(Stage.ambient ~date ~options:[]) @@ fun () ->
+    let key =
+      Digest.string
+        (Marshal.to_string
+           ( i.id,
+             i.page,
+             i.pictured,
+             i.config,
+             i.config_file,
+             i.offers,
+             i.offer,
+             i.lang,
+             i.seller,
+             i.copy,
+             also )
+           [])
+    in
+    let valid_value t = match path t with Some p -> not (i.taken p) | None -> true in
+    Stage.get ~valid_value m i.dir key (fun () ->
+        Stage.sources i.dir;
+        make ())
 
 let%test "an unchanged folder answers from memory; a changed file or a taken path makes it again" =
   Lfm_testkit.with_temp_dir "memo" @@ fun root ->

@@ -13,20 +13,23 @@ let finding rule file message fix = Rule.at rule file message ~fix
 (* Every file under [dir], as (path relative to it, absolute path), dot-folders like .well-known
    included, symlinked folders followed while they stay inside the site: one that leads out is
    listed itself, reported once, never walked. *)
+let folders = Stage.create ()
+
 let files ~real_root dir =
+  Stage.get folders dir real_root @@ fun () ->
   let inside r =
-    match Unix.realpath (Filename.concat dir r) with
+    match Fs.realpath (Filename.concat dir r) with
     | real -> Fs.is_under ~dir:real_root real
     | exception Unix.Unix_error _ -> false
   in
   Fs.files_under ~follow:true ~enter:inside dir
-  |> List.filter (fun r -> not (junk (Filename.basename r)))
+  |> List.filter (fun r -> not (junk (Filename.basename r) || Fs.temporary (Filename.basename r)))
   |> List.map (fun r -> (r, Filename.concat dir r))
 
 (* [folders]: (source folder, output prefix) pairs, e.g. ("site/_public", "") and
    ("site/about/public", "about/"). [root]: nothing may lead outside it through a symlink. *)
 let collect ~root ~folders (outputs : Output.t list) =
-  let real_root = try Unix.realpath root with Unix.Unix_error _ -> root in
+  let real_root = try Fs.realpath root with Unix.Unix_error _ -> root in
   (* Paths compare without case: on a case-insensitive file system (macOS, Windows) Robots.txt and
      robots.txt are one file, and which one survives would depend on the order of the writes. *)
   let key = String.lowercase_ascii in
@@ -40,7 +43,7 @@ let collect ~root ~folders (outputs : Output.t list) =
         (fun (rel, full) ->
           let path = prefix ^ rel in
           let shown = Filename.concat (Filename.basename dir) rel in
-          match Unix.realpath full with
+          match Fs.realpath full with
           | real when not (Fs.is_under ~dir:real_root real) ->
               findings :=
                 finding Compile_rules.public_outside full

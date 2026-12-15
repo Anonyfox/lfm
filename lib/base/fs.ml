@@ -1,12 +1,92 @@
-let read f = try Some (In_channel.with_open_bin f In_channel.input_all) with Sys_error _ -> None
-
 type stamp = { size : int; mtime : float; ctime : float; ino : int; dev : int }
 
 let stamp_of_stats (st : Unix.stats) =
   { size = st.st_size; mtime = st.st_mtime; ctime = st.st_ctime; ino = st.st_ino; dev = st.st_dev }
 
+type kind = File | Dir | Link | Other
+type entry = { name : string; kind : kind; stamp : stamp }
+
+type observation =
+  | Lookup of stamp option
+  | Contents of stamp * string
+  | Identity of (int * int) option
+  | Names of string list
+  | Listing of bool * (string * kind) list option
+  | Real of string option
+
+let observer = Domain.DLS.new_key (fun () -> None)
+let observing () = Domain.DLS.get observer
+
+let observing_with callback f =
+  let before = observing () in
+  Domain.DLS.set observer callback;
+  Fun.protect ~finally:(fun () -> Domain.DLS.set observer before) f
+
+let observe file event = Option.iter (fun record -> record file event) (observing ())
+
+let stat f =
+  match Unix.stat f with
+  | st ->
+      observe f (Lookup (Some (stamp_of_stats st)));
+      st
+  | exception (Unix.Unix_error _ as exn) ->
+      observe f (Lookup None);
+      raise exn
+
+let identity f =
+  let id =
+    try
+      let st = Unix.stat f in
+      Some (st.st_dev, st.st_ino)
+    with Unix.Unix_error _ -> None
+  in
+  observe f (Identity id);
+  id
+
+let exists f =
+  try
+    ignore (stat f);
+    true
+  with Unix.Unix_error _ -> false
+
+let directory f = try (stat f).st_kind = Unix.S_DIR with Unix.Unix_error _ -> false
+
+let realpath f =
+  match Unix.realpath f with
+  | path ->
+      observe f (Real (Some path));
+      path
+  | exception (Unix.Unix_error _ as exn) ->
+      observe f (Real None);
+      raise exn
+
 let stamp f =
-  match Unix.stat f with st -> Some (stamp_of_stats st) | exception Unix.Unix_error _ -> None
+  match stat f with st -> Some (stamp_of_stats st) | exception Unix.Unix_error _ -> None
+
+let read_exn f =
+  match observing () with
+  | None -> In_channel.with_open_bin f In_channel.input_all
+  | Some record -> (
+      (* Stamp the open file: a rename between lookup and open must never pair one file's
+       stamp with another's bytes. The recorder hashes recent bytes before discarding them. *)
+      try
+        In_channel.with_open_bin f (fun ic ->
+            let st = Unix.fstat (Unix.descr_of_in_channel ic) in
+            let bytes = In_channel.input_all ic in
+            record f (Contents (stamp_of_stats st, bytes));
+            bytes)
+      with Sys_error _ as exn ->
+        (* When open raced creation, an absent read must be retried even if the file
+           is already there again. *)
+        record f (Lookup None);
+        raise exn)
+
+let read f = try Some (read_exn f) with Sys_error _ -> None
+
+let temporary name =
+  String.starts_with ~prefix:".#" name
+  || String.ends_with ~suffix:"~" name
+  || String.ends_with ~suffix:".swp" name
 
 let stamp_text s = Printf.sprintf "%d:%h:%h:%d:%d" s.size s.mtime s.ctime s.ino s.dev
 
@@ -86,11 +166,15 @@ let write_atomic ?(through_link = false) ?(durable = false) f s =
 
 (* Something else may remove a part first (another cleanup, a user): what is gone is done. *)
 let entries dir =
-  match Sys.readdir dir with
-  | names ->
-      Array.sort compare names;
-      Array.to_list names
-  | exception Sys_error _ -> []
+  let names =
+    match Sys.readdir dir with
+    | names ->
+        Array.sort compare names;
+        Array.to_list names
+    | exception Sys_error _ -> []
+  in
+  observe dir (Names names);
+  names
 
 let rec rm_rf p =
   let gone f = try f () with Unix.Unix_error (ENOENT, _, _) -> () in
@@ -103,30 +187,55 @@ let rec rm_rf p =
   | _ -> gone (fun () -> Unix.unlink p)
   | exception Unix.Unix_error (ENOENT, _, _) -> ()
 
-type kind = File | Dir | Link | Other
-type entry = { name : string; kind : kind; stamp : stamp }
-
 external dir_list : string -> bool -> (string * int * int * float * float * int * int) array option
   = "lfm_dir_list"
 
-let list ?(follow = true) dir =
-  Option.map
-    (fun a ->
-      Array.fold_right
-        (fun (name, k, size, mtime, ctime, ino, dev) acc ->
-          let kind = match k with 0 -> File | 1 -> Dir | 2 -> Link | _ -> Other in
-          { name; kind; stamp = { size; mtime; ctime; ino; dev } } :: acc)
-        a [])
-    (dir_list dir follow)
+let listing = Option.map (fun es -> List.map (fun e -> (e.name, e.kind)) es |> List.sort compare)
 
-let walk ?(follow = false) ?(enter = fun _ -> true) dir =
+let list ?(follow = true) dir =
+  let result =
+    Option.map
+      (fun a ->
+        Array.fold_right
+          (fun (name, k, size, mtime, ctime, ino, dev) acc ->
+            let kind = match k with 0 -> File | 1 -> Dir | 2 -> Link | _ -> Other in
+            { name; kind; stamp = { size; mtime; ctime; ino; dev } } :: acc)
+          a [])
+      (dir_list dir follow)
+  in
+  Option.iter (fun record -> record dir (Listing (follow, listing result))) (observing ());
+  result
+
+let walk ?visit ?(follow = false) ?(enter = fun _ -> true) dir =
   (* Folders already walked, by device and inode: a symlink cycle is walked once. *)
   let walked = Hashtbl.create 64 in
   let rec folder rel (s : stamp) acc =
     if Hashtbl.mem walked (s.dev, s.ino) then acc
     else (
       Hashtbl.replace walked (s.dev, s.ino) ();
-      match list ~follow (if rel = "" then dir else Filename.concat dir rel) with
+      let path = if rel = "" then dir else Filename.concat dir rel in
+      let entries =
+        match visit with
+        | None -> list ~follow path
+        | Some inspect ->
+            let raw = list ~follow:false path in
+            inspect path raw;
+            if not follow then raw
+            else
+              Option.map
+                (List.filter_map (fun e ->
+                     if e.kind <> Link then Some e
+                     else
+                       match stat (Filename.concat path e.name) with
+                       | st ->
+                           let kind =
+                             match st.st_kind with S_REG -> File | S_DIR -> Dir | _ -> Other
+                           in
+                           Some { e with kind; stamp = stamp_of_stats st }
+                       | exception Unix.Unix_error _ -> None))
+                raw
+      in
+      match entries with
       | Some entries ->
           List.fold_left
             (fun acc e ->
@@ -141,7 +250,7 @@ let walk ?(follow = false) ?(enter = fun _ -> true) dir =
       | None -> acc)
   in
   (* The folder itself is followed even without [follow]: a link to a folder is that folder. *)
-  match Unix.stat dir with
+  match stat dir with
   | { st_kind = S_DIR; _ } as st ->
       List.sort (fun (a, _) (b, _) -> compare a b) (folder "" (stamp_of_stats st) [])
   | _ | (exception Unix.Unix_error _) -> []

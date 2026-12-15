@@ -74,9 +74,10 @@ let around project run =
 (* The verdict of the sources as they are: stored, or compiled now under the site's lock. Waiting
    for another compile usually means it compiled these very sources: after a wait the digest is
    taken again and a verdict it stored is reused, so parallel hooks of one edit compile once. *)
-let verdict ?(par = Lfm_par.sequential) ?(on_wait = ignore) ?(wait = 60.) ?(fresh = false) project =
+let resolve ?scanned ?(par = Lfm_par.sequential) ?(on_wait = ignore) ?(wait = 60.) ?(fresh = false)
+    project =
   let root = State.root project in
-  let digest = Sources.digest project in
+  let digest = match scanned with Some d -> d | None -> Sources.snapshot project in
   match if fresh then None else Verdict.find root digest with
   | Some v -> Ok (v, `Stored)
   | None -> (
@@ -86,7 +87,7 @@ let verdict ?(par = Lfm_par.sequential) ?(on_wait = ignore) ?(wait = 60.) ?(fres
         on_wait ()
       in
       let locked () =
-        let digest = if !waited then Sources.digest project else digest in
+        let digest = if !waited then Sources.snapshot project else digest in
         match if !waited && not fresh then Verdict.find root digest else None with
         | Some v -> (v, `Stored)
         | None ->
@@ -98,15 +99,28 @@ let verdict ?(par = Lfm_par.sequential) ?(on_wait = ignore) ?(wait = 60.) ?(fres
       | Ok r -> Ok r
       | Error (Busy m | Cannot_open m) -> Error m)
 
+let verdict ?par ?on_wait ?wait ?fresh project = resolve ?par ?on_wait ?wait ?fresh project
+
 (* The verdict of whatever is at [root] now, discovered afresh: a page added or removed since the
    last call is in it. A folder lfm cannot read as a site is a verdict of its structure findings,
    reported like any other and never stored. *)
-let judge ?par ?on_wait ?wait ?fresh root =
-  match Lfm_site.Discover.discover Lfm_compile.Project.fs root with
+let judge ?par ?on_wait ?wait ?fresh ?previous root =
+  Lfm_base.Stage.run ~scope:root ~ambient:(Lfm_compile.Build.ambient (Lfm_research.Day.today ()))
+  @@ fun () ->
+  (* The walk needed for the digest also validates discovery on a running site. If the
+     project changed type or root, its output exclusions differ: take the digest again. *)
+  let before =
+    Option.map (fun p -> (Lfm_compile.Build.output_dir p, Sources.snapshot p)) previous
+  in
+  match Lfm_base.Prof.stage "discover" (fun () -> Lfm_compile.Project.discover root) with
   | Ok project ->
       Result.map
         (fun (v, how) -> (Some project, v, how))
-        (verdict ?par ?on_wait ?wait ?fresh project)
+        (let scanned =
+           Option.bind before (fun (out, d) ->
+               if out = Lfm_compile.Build.output_dir project then Some d else None)
+         in
+         resolve ?scanned ?par ?on_wait ?wait ?fresh project)
   | Error ds ->
       Ok
         ( None,

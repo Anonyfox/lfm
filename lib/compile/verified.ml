@@ -5,7 +5,7 @@
 open Lfm_base
 module Html = Lfm_html.Html
 
-type dep = Asset of string | Shipped of string
+type dep = Asset of string | Shipped of string | Made of string
 
 type t = {
   bytes : string;
@@ -22,20 +22,24 @@ type t = {
 
 type run = { pages : (string * t) list; engine : Diagnostic.t list }
 
-let memo : t Memo.t = Memo.create ()
+type page = {
+  file : string;
+  url : string option;
+  tree : Html.node list;
+  bytes : string;
+  inputs : string;
+}
 
-let forget ~scope =
-  Memo.advance memo ~scope;
-  Memo.advance memo ~scope
-
+let memo = Stage.create ()
 let digest v = Digest.string (Marshal.to_string v [])
 
-let fingerprint ~asset ~shipped = function
+let fingerprint ~asset ~shipped ~made = function
   | Asset url -> digest (asset url : string option)
+  | Made url -> digest (made url : Lfm_native.Provenance.t)
   | Shipped url -> digest (shipped url : Lfm_check.Page.shipped option)
 
-let valid ~asset ~shipped v =
-  List.for_all (fun (d, fp) -> Digest.equal (fingerprint ~asset ~shipped d) fp) v.deps
+let valid ~asset ~shipped ~made v =
+  List.for_all (fun (d, fp) -> Digest.equal (fingerprint ~asset ~shipped ~made d) fp) v.deps
 
 let located file (d : Diagnostic.t) =
   match d.location with Some l -> l.file = file | None -> false
@@ -72,7 +76,7 @@ let read ~par (pages : Oracle.page list) =
             ~fix:"Report this page to lfm: compaction must never change a page.")
         fine )
 
-let run ~par ~interact ~scope ~base ~files ~paths ~sizes ~asset ~shipped ~page ~served misses =
+let run ~par ~interact ~base ~files ~paths ~sizes ~asset ~shipped ~made ~page ~served misses =
   if misses = [] then { pages = []; engine = [] }
   else
     let repairs, reads, compaction = read ~par (List.map snd misses) in
@@ -115,11 +119,16 @@ let run ~par ~interact ~scope ~base ~files ~paths ~sizes ~asset ~shipped ~page ~
     let recorder file =
       let deps = List.assoc file deps in
       let record dep url v =
-        if not (String.starts_with ~prefix:assets_url url) then deps := (dep, digest v) :: !deps;
+        if
+          match dep with
+          | Made _ | Shipped _ -> true
+          | Asset _ -> not (String.starts_with ~prefix:assets_url url)
+        then deps := (dep, digest v) :: !deps;
         v
       in
       ( (fun url -> record (Asset url) url (asset url)),
-        fun url -> record (Shipped url) url (shipped url) )
+        (fun url -> record (Shipped url) url (shipped url)),
+        fun url -> record (Made url) url (made url) )
     in
     (* Image dimensions ({!Sizes}): decided from the page as styled, written, and the page styled
        again, so the load the metrics simulate is the one that ships. The layout is the same; a
@@ -131,10 +140,11 @@ let run ~par ~interact ~scope ~base ~files ~paths ~sizes ~asset ~shipped ~page ~
           (fun (r : Oracle.read) ->
             match List.assoc_opt r.page.file styles with
             | Some (Ok d) when Sizes.unsized r.browser ->
-                let asset', shipped' = recorder r.page.file in
+                let asset', shipped', made' = recorder r.page.file in
                 let t =
                   Sizes.decide ~shipped:shipped'
-                    (Lfm_check.Ctx.make (page r (Some d) ~asset:asset' ~shipped:shipped'))
+                    (Lfm_check.Ctx.make
+                       (page r (Some d) ~asset:asset' ~shipped:shipped' ~made:made'))
                 in
                 if t = Sizes.none then None
                 else
@@ -249,7 +259,7 @@ let run ~par ~interact ~scope ~base ~files ~paths ~sizes ~asset ~shipped ~page ~
         (fun (r : Oracle.read) ->
           let file = r.page.file in
           let deps = List.assoc file deps in
-          let asset', shipped' = recorder file in
+          let asset', shipped', made' = recorder file in
           let style, style_error =
             match List.assoc_opt file styles with
             | Some (Ok d) -> (Some d, Compile_rules.metrics_failed file d)
@@ -271,7 +281,8 @@ let run ~par ~interact ~scope ~base ~files ~paths ~sizes ~asset ~shipped ~page ~
           let hints =
             match style with
             | Some _ ->
-                Hints.decide (Lfm_check.Ctx.make (page r style ~asset:asset' ~shipped:shipped'))
+                Hints.decide
+                  (Lfm_check.Ctx.make (page r style ~asset:asset' ~shipped:shipped' ~made:made'))
             | None -> Hints.none
           in
           let r =
@@ -291,7 +302,7 @@ let run ~par ~interact ~scope ~base ~files ~paths ~sizes ~asset ~shipped ~page ~
               }
           in
           let findings, summary =
-            Lfm_check.Catalogue.run_page (page r style ~asset:asset' ~shipped:shipped')
+            Lfm_check.Catalogue.run_page (page r style ~asset:asset' ~shipped:shipped' ~made:made')
           in
           let findings =
             match Option.bind style Lfm_native.Style.critical with
@@ -326,9 +337,13 @@ let run ~par ~interact ~scope ~base ~files ~paths ~sizes ~asset ~shipped ~page ~
     let pages =
       List.map2
         (fun (key, _) ((r : Oracle.read), style, v) ->
-          (* Only a complete answer is kept: the parser and the style engine both answered. *)
-          if r.at <> None && style <> None then Memo.add memo ~scope key v;
-          (key, v))
+          (* A per-page error is a completed answer, but has no script read set. In that
+             case keep all the engine inputs. Never keep a batch failure. *)
+          let file = r.page.file in
+          (if r.at <> None && List.mem_assoc file styles then
+             let guard = if Option.is_some style then None else Some (files, paths, sizes) in
+             ignore (Stage.compute memo file key (fun () -> (v, guard))));
+          (file, v))
         misses checked
     in
     {
@@ -339,17 +354,10 @@ let run ~par ~interact ~scope ~base ~files ~paths ~sizes ~asset ~shipped ~page ~
 
 (* ── The stage: every page a compile ships ── *)
 
-type page = {
-  file : string;
-  url : string option;
-  tree : Html.node list;
-  bytes : string;
-  inputs : string;
-}
-
-let pages ?(par = Lfm_par.sequential) ?(interact = fun _ -> true) ~scope ~today ~served ~page ins =
+let pages ?(par = Lfm_par.sequential) ?(interact = fun _ -> true) ~served ~page ins =
   let base = Served.base served in
   let asset = Served.asset served and shipped = Served.shipped served in
+  let made = Served.made served in
   let files = Served.styles served
   and paths = Served.paths served
   and sizes = Served.sizes served in
@@ -366,28 +374,23 @@ let pages ?(par = Lfm_par.sequential) ?(interact = fun _ -> true) ~scope ~today 
               else [ f.url; Digest.string f.data ])
             files))
   in
-  let key p =
-    Digest.to_hex
-      (Digest.string
-         (String.concat "\000"
-            [
-              p.file;
-              Option.value ~default:"" p.url;
-              p.inputs;
-              today;
-              loose;
-              Marshal.to_string p.tree [];
-            ]))
+  let valid_value (v, guard) =
+    valid ~asset ~shipped ~made v
+    && Option.fold ~none:true ~some:(fun inputs -> compare inputs (files, paths, sizes) = 0) guard
   in
-  let keyed = Prof.stage "keys" (fun () -> Lfm_par.map par (fun p -> (p, key p)) ins) in
   let known =
-    List.map (fun (p, k) -> (p, k, Memo.find memo ~scope k ~valid:(valid ~asset ~shipped))) keyed
+    Prof.stage "keys" (fun () ->
+        Lfm_par.map par
+          (fun p ->
+            let k = (loose, p) in
+            (p, k, Option.map fst (Stage.find ~valid_value memo p.file k)))
+          ins)
   in
   let urls = Hashtbl.create 64 in
   List.iter (fun p -> Option.iter (Hashtbl.replace urls p.file) p.url) ins;
   let fresh =
     Prof.stage "verify" (fun () ->
-        run ~par ~interact ~scope ~base ~files ~paths ~sizes ~asset ~shipped ~page
+        run ~par ~interact ~base ~files ~paths ~sizes ~asset ~shipped ~made ~page
           ~served:(Hashtbl.find_opt urls)
           (List.filter_map
              (fun (p, k, v) ->
@@ -396,10 +399,12 @@ let pages ?(par = Lfm_par.sequential) ?(interact = fun _ -> true) ~scope ~today 
                | None -> Some (k, { Oracle.file = p.file; tree = p.tree; bytes = p.bytes }))
              known))
   in
-  Memo.advance memo ~scope;
+  Prof.count "pages verified" (List.length fresh.pages);
   (* [run] answers every page it was given, by its key. *)
   let by_key = Hashtbl.create 64 in
   List.iter (fun (k, v) -> Hashtbl.replace by_key k v) fresh.pages;
-  ( List.map (fun (p, k, v) -> (p, match v with Some v -> v | None -> Hashtbl.find by_key k)) known,
+  ( List.map
+      (fun (p, _, v) -> (p, match v with Some v -> v | None -> Hashtbl.find by_key p.file))
+      known,
     List.length fresh.pages,
     fresh.engine )

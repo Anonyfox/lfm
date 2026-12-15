@@ -25,3 +25,5 @@ val config :
   Lfm_site.Discover.page ->
   (Lfm_site.Config.t, Lfm_base.Diagnostic.t list) result
 (** One page's effective config, its root loaded too: for a single page, as [lfm config] asks. *)
+
+val discover : string -> (Lfm_site.Discover.project, Lfm_base.Diagnostic.t list) result

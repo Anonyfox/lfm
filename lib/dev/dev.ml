@@ -269,7 +269,7 @@ let overview ~output project (v : Verdict.t option) ~compiling =
 (* ── The server ── *)
 
 type t = {
-  project : D.project;
+  mutable project : D.project;
   output : string;
   port : int;
   mutable verdict : Verdict.t option;
@@ -590,9 +590,12 @@ let run ?(par = Lfm_par.sequential) ?(port = 8080) ?(open_ = false) ~log project
           Sys.set_signal Sys.sigint (stop 130);
           Sys.set_signal Sys.sigterm (stop 143);
           Fun.protect ~finally:cleanup @@ fun () ->
-          match Lfm_agent.Service.verdict ~par ~fresh:true project with
+          let day () = int_of_float (Unix.gettimeofday () /. 86400.) in
+          let last = ref (day ()) in
+          match Lfm_agent.Service.judge ~par ~fresh:true ~previous:t.project root with
           | Error why -> Failed ("cannot compile the site: " ^ why)
-          | Ok (v, _) -> (
+          | Ok (current, v, _) -> (
+              Option.iter (fun project -> t.project <- project) current;
               t.verdict <- Some v;
               t.compiling <- false;
               t.served <- pages_of t.output;
@@ -635,20 +638,26 @@ let run ?(par = Lfm_par.sequential) ?(port = 8080) ?(open_ = false) ~log project
                     match
                       Eio_unix.run_in_systhread (fun () -> Lfm_native.Watch.next ~timeout:1.0 w)
                     with
-                    | Ok [] -> loop ()
+                    | Ok paths
+                      when List.for_all (fun p -> Fs.temporary (Filename.basename p)) paths
+                           && !last = day () ->
+                        loop ()
                     | Error e -> Failed ("the watch ended: " ^ e)
                     | Ok paths ->
+                        last := day ();
                         t.compiling <- true;
                         (* The site as it is now (a page added or removed since start included),
                            compiled off the event loop: pages, /_dev/ and the event stream keep
                            answering, and /_dev/ can show the compile running. *)
                         let result =
-                          Eio_unix.run_in_systhread (fun () -> Lfm_agent.Service.judge ~par root)
+                          Eio_unix.run_in_systhread (fun () ->
+                              Lfm_agent.Service.judge ~par ~fresh:true ~previous:t.project root)
                         in
                         t.compiling <- false;
                         (match result with
                         | Error why -> print ("not compiled: " ^ why)
-                        | Ok (_, v, how) ->
+                        | Ok (current, v, how) ->
+                            Option.iter (fun project -> t.project <- project) current;
                             (* The same sources as the verdict shown last (a folder touched, a file saved
                                unchanged): nothing to tell anyone. A stored verdict of other sources (an
                                edit undone, a known error again) is news. *)

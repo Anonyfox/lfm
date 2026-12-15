@@ -18,7 +18,10 @@ let preview ~width ~height bytes =
   Buffer.add_string b bytes;
   Buffer.contents b
 
+let served = Lfm_base.Stage.create ()
+
 let make ?(par = Lfm_par.sequential) ~base_url ~known ?(made = []) ?(previews = []) files =
+  Lfm_base.Stage.get served "" (base_url, known, made, previews, files) @@ fun () ->
   let base =
     match base_url with Some b -> Lfm_site.Url.to_string b | None -> "https://lfm.invalid"
   in

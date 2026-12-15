@@ -127,118 +127,148 @@ type item = { shared : bool; code : string; kind : kind }
 (* ── JS bundles kept between compiles of one process: the same request answers the same while the
    files esbuild read from disk are unchanged ── *)
 
-let bundles : (N.Js.result * (string * Fs.stamp option) list) Memo.t = Memo.create ()
+let bundles = Stage.create ()
 
+(* esbuild splits chunks across entries. Keep the whole answer together. Besides the files it
+   loaded, a new sibling can win extension resolution, and a package manifest can redirect it. *)
 let bundle ~splitting ~outdir ~root ~modules entries =
-  let key =
-    Digest.to_hex
-      (Digest.string
-         (Marshal.to_string
-            ( splitting,
-              outdir,
-              root,
-              List.map (fun (e : N.Js.entry) -> (e.id, e.path, e.code, e.loader)) (modules @ entries)
-            )
-            []))
-  in
-  let valid (_, stamps) = List.for_all (fun (f, s) -> Fs.stamp f = s) stamps in
-  let r =
-    match Memo.find bundles ~scope:root key ~valid with
-    | Some (r, _) -> Ok r
-    | None ->
-        let started = Unix.gettimeofday () in
-        let r = N.Js.bundle ~minify:true ~splitting ~outdir ~root ~modules entries in
-        (* Kept only when every file read was older than the build: one written while esbuild read it
-           could hold other bytes than its stamp says. An answer with errors is not kept either: what
-           it failed on may not be a file it read. *)
-        (match r with
-        | Ok js when js.errors = [] ->
-            let stamps = List.map (fun f -> (f, Fs.stamp f)) js.inputs in
-            if
-              List.for_all
-                (function _, Some st -> Fs.settled ~now:started st | _, None -> false)
-                stamps
-            then Memo.add bundles ~scope:root key (js, stamps)
-        | _ -> ());
-        r
-  in
-  Memo.advance bundles ~scope:root;
+  let keep = function Ok (r : N.Js.result) -> r.errors = [] | Error _ -> false in
+  Stage.get ~keep bundles root (splitting, outdir, modules, entries) @@ fun () ->
+  let r = N.Js.bundle ~minify:true ~splitting ~outdir ~root ~modules entries in
+  Result.iter
+    (fun (js : N.Js.result) ->
+      let seen = Hashtbl.create 32 in
+      let rec folder d =
+        if (not (Hashtbl.mem seen d)) && Fs.is_under ~dir:root d then (
+          Hashtbl.add seen d ();
+          ignore (Fs.entries d);
+          List.iter
+            (fun file -> ignore (Fs.stamp (Filename.concat d file)))
+            [ "package.json"; "tsconfig.json"; "jsconfig.json" ];
+          if d <> root then folder (Filename.dirname d))
+      in
+      List.iter
+        (fun f ->
+          ignore (Fs.stamp f);
+          folder (Filename.dirname f))
+        js.inputs;
+      List.iter (fun (e : N.Js.entry) -> folder (Filename.dirname e.path)) modules)
+    r;
   r
 
 (* ── Assembly, stage by stage: each stage returns its findings ── *)
 
 (* Components' CSS or JS templates, rendered with [site]. *)
+let component = Stage.create ()
+
 let component_sources ~note ~site ~site_shape ~comp_dir used ext ~lang =
   List.fold_left
     (fun (ok, found) name ->
       let file = Filename.concat (comp_dir name) (name ^ ext) in
-      match Fs.read file with
+      let result, fields =
+        Stage.get component file site @@ fun () ->
+        let fields = ref [] in
+        let note f = fields := f :: !fields in
+        let result =
+          Option.map
+            (template ~note ~file ~lang
+               ~vars:[ ("site", site_shape) ]
+               ~globals:[ ("site", site) ]
+               ~site)
+            (Fs.read file)
+        in
+        (result, List.rev !fields)
+      in
+      List.iter note fields;
+      match result with
       | None -> (ok, found)
-      | Some src -> (
-          match
-            template ~note ~file ~lang
-              ~vars:[ ("site", site_shape) ]
-              ~globals:[ ("site", site) ]
-              ~site src
-          with
+      | Some answer -> (
+          match answer with
           | Ok code -> (ok @ [ (name, file, code) ], found)
           | Error ds -> (ok, List.rev_append ds found)))
     ([], []) used
 
 (* Each page's own page.css and script entry, rendered with [page] and [site]: (page, css, js, the
    fields read, findings). *)
+let sources = Stage.create ()
+
 let page_sources ~par ~site ~site_shape pages =
   Lfm_par.map par
     (fun p ->
-      let fields = ref [] and found = ref [] in
-      let render ~file ~lang src =
-        match
-          template
-            ~note:(fun f -> fields := f :: !fields)
-            ~file ~lang
-            ~vars:[ ("page", Lfm_tmpl.Check.shape_of p.value); ("site", site_shape) ]
-            ~globals:[ ("page", p.value); ("site", site) ]
-            ~site src
-        with
-        | Ok code -> Some code
-        | Error ds ->
-            found := List.rev_append ds !found;
-            None
-      in
-      let css =
-        let file = Filename.concat p.page.dir "page.css" in
-        Option.bind (Fs.read file) (fun src ->
-            Option.map (fun code -> (file, code)) (render ~file ~lang:Css src))
-      in
-      let js =
-        let scripts =
-          List.filter_map
-            (fun (f, loader) ->
-              let file = Filename.concat p.page.dir f in
-              Option.map (fun s -> (file, loader, s)) (Fs.read file))
-            [
-              ("page.js", N.Js.Js);
-              ("page.jsx", N.Js.Jsx);
-              ("page.ts", N.Js.Ts);
-              ("page.tsx", N.Js.Tsx);
-            ]
+      let css, js, fields, found =
+        Stage.get sources p.page.dir (site, p.value) @@ fun () ->
+        let fields = ref [] and found = ref [] in
+        let render ~file ~lang src =
+          match
+            template
+              ~note:(fun f -> fields := f :: !fields)
+              ~file ~lang
+              ~vars:[ ("page", Lfm_tmpl.Check.shape_of p.value); ("site", site_shape) ]
+              ~globals:[ ("page", p.value); ("site", site) ]
+              ~site src
+          with
+          | Ok code -> Some code
+          | Error ds ->
+              found := List.rev_append ds !found;
+              None
         in
-        match scripts with
-        | [] -> None
-        | [ (file, loader, src) ] ->
-            Option.map (fun code -> (file, loader, code)) (render ~file ~lang:Js src)
-        | _ ->
-            found :=
-              Rule.at Compile_rules.js p.page.dir
-                "The page has more than one script entry (page.js, page.jsx, page.ts, page.tsx)."
-                ~fix:"Keep one; import the others from it."
-              :: !found;
-            None
+        let css =
+          let file = Filename.concat p.page.dir "page.css" in
+          Option.bind (Fs.read file) (fun src ->
+              Option.map (fun code -> (file, code)) (render ~file ~lang:Css src))
+        in
+        let js =
+          let scripts =
+            List.filter_map
+              (fun (f, loader) ->
+                let file = Filename.concat p.page.dir f in
+                Option.map (fun s -> (file, loader, s)) (Fs.read file))
+              [
+                ("page.js", N.Js.Js);
+                ("page.jsx", N.Js.Jsx);
+                ("page.ts", N.Js.Ts);
+                ("page.tsx", N.Js.Tsx);
+              ]
+          in
+          match scripts with
+          | [] -> None
+          | [ (file, loader, src) ] ->
+              Option.map (fun code -> (file, loader, code)) (render ~file ~lang:Js src)
+          | _ ->
+              found :=
+                Rule.at Compile_rules.js p.page.dir
+                  "The page has more than one script entry (page.js, page.jsx, page.ts, page.tsx)."
+                  ~fix:"Keep one; import the others from it."
+                :: !found;
+              None
+        in
+        (css, js, List.rev !fields, List.rev !found)
       in
-      (p, css, js, List.rev !fields, List.rev !found))
+      (p, css, js, fields, found))
     pages
 
 (* One Lightning CSS call; each answer comes back under its sheet's owner. *)
+let stylesheets = Stage.create ()
+
+let css_batch ~bounds sheets =
+  let boundary = try Fs.realpath bounds with Unix.Unix_error _ -> bounds in
+  let make missing =
+    Prof.count "sheets bundled" (List.length missing);
+    Result.map (List.map snd) (N.Css.bundle ~minify:true ~root:bounds missing)
+  in
+  let record (r : N.Css.result) =
+    List.iter
+      (fun file ->
+        match Fs.realpath file with
+        | real when not (Fs.is_under ~dir:boundary real) -> ()
+        | _ | (exception Unix.Unix_error _) -> ignore (Fs.stamp file))
+      r.inputs
+  in
+  Stage.batch stylesheets ~make ~record
+    ~key:(fun (_, (sheet : N.Css.sheet)) -> (sheet.path, (boundary, sheet.code)))
+    sheets
+  |> Result.map (List.combine (List.map fst sheets))
+
 let bundle_css ~bounds comp_css per_page =
   let sheets =
     List.map (fun (n, file, code) -> (Component n, { N.Css.path = file; code })) comp_css
@@ -247,7 +277,7 @@ let bundle_css ~bounds comp_css per_page =
           Option.map (fun (file, code) -> (Page p.page.path, { N.Css.path = file; code })) css)
         per_page
   in
-  match Prof.stage "  css" (fun () -> N.Css.bundle ~minify:true ~root:bounds sheets) with
+  match Prof.stage "  css" (fun () -> css_batch ~bounds sheets) with
   | Error e ->
       ( [],
         [
@@ -432,6 +462,8 @@ let reachable pl out =
   List.rev (go [] out)
 
 (* One page placed: its stylesheets and scripts inlined or linked, its files, its findings. *)
+let placed_pages = Stage.create ()
+
 let place pl p =
   let files = ref [] and found = ref [] in
   let file name bytes =
@@ -578,8 +610,8 @@ let assemble ?(par = Lfm_par.sequential) ~(mode : Bundling.mode) ~root ~outdir ~
         | Some r, _ -> r
         | None, p :: _ -> p.page.dir
         | None, [] -> Sys.getcwd ())
-      ~outdir ~site:base
-      ~render_svg:(svg_renderer ~note ~site ~site_shape pages)
+      ~outdir ~site:base ~model:site ~note
+      ~render_svg:(fun ~note -> svg_renderer ~note ~site ~site_shape pages)
       ~comp_dir
       (List.map
          (fun p ->
@@ -598,7 +630,39 @@ let assemble ?(par = Lfm_par.sequential) ~(mode : Bundling.mode) ~root ~outdir ~
   add js_found;
   (* ── Placement: per page, in parallel; everything it reads is computed before ── *)
   let pl = placing ~mode ~asset_url ~used_comps ~sheet_code js media pages in
-  let placed = Prof.stage "  place" (fun () -> Lfm_par.map par (place pl) pages) in
+  let placed =
+    Prof.stage "  place" @@ fun () ->
+    Lfm_par.map par
+      (fun p ->
+        let sheets =
+          List.filter_map
+            (fun name ->
+              if List.mem name p.used then
+                Some
+                  ( name,
+                    Hashtbl.find_opt pl.comp_users name,
+                    Hashtbl.find_opt sheet_code (Component name) )
+              else None)
+            used_comps
+        in
+        let scripts =
+          Option.map
+            (fun path ->
+              List.map (fun f -> (f, Hashtbl.find_opt pl.js_code f)) (path :: reachable pl path))
+            (Hashtbl.find_opt pl.js_entries p.page.path)
+        in
+        let input =
+          ( base,
+            mode,
+            Hashtbl.find_opt pl.media_html p.page.path,
+            p.value,
+            sheets,
+            Hashtbl.find_opt sheet_code (Page p.page.path),
+            scripts )
+        in
+        Stage.get placed_pages p.page.path input (fun () -> place pl p))
+      pages
+  in
   let files = Hashtbl.create 64 in
   List.iter
     (fun (_, _, mine, found) ->

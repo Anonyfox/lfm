@@ -30,19 +30,37 @@ type result = {
   stats : stats;
 }
 
-let run ?(par = Lfm_par.sequential) ?now ~(mode : Bundling.mode) ~root ~outdir ~site ~comp_dir
-    ~render_svg (pages : page list) css_urls =
-  let st = S.create ~root ~outdir in
-  let res =
-    Prof.stage "    resolve" (fun () ->
-        Media_resolve.run ~par st ~site ~comp_dir ~render_svg pages css_urls)
+let plans = Stage.create ()
+
+(* All references to an image decide together how it ships (sharing, sizes, the smallest
+   preview). Keep this plan across text edits. The trees themselves are placed separately. *)
+let run ?(par = Lfm_par.sequential) ?now ?(model = Lfm_tmpl.Value.Map []) ?(note = ignore)
+    ~(mode : Bundling.mode) ~root ~outdir ~site ~comp_dir ~render_svg (pages : page list) css_urls =
+  let refs =
+    Prof.stage "    collect" (fun () -> Media_resolve.collect ~par ~comp_dir ~model pages)
   in
-  Prof.stage "    probe" (fun () -> S.probe st);
-  let plan = Prof.stage "    plan" (fun () -> Media_plan.run st res pages) in
+  let fresh = ref false in
+  let st, res, plan, fields, used =
+    Stage.get plans root (model, site, outdir, refs, css_urls) @@ fun () ->
+    fresh := true;
+    let fields = ref [] in
+    let render_svg = render_svg ~note:(fun field -> fields := field :: !fields) in
+    let st = S.create ~root ~outdir in
+    let res =
+      Prof.stage "    resolve" (fun () ->
+          Media_resolve.run st ~site ~comp_dir ~render_svg pages refs css_urls)
+    in
+    Prof.stage "    probe" (fun () -> S.probe st);
+    let plan = Prof.stage "    plan" (fun () -> Media_plan.run st res pages) in
+    let used = Media_plan.used plan @ S.written st in
+    List.iter (fun file -> ignore (Fs.stamp (Filename.concat (S.cache st) file))) used;
+    (st, res, plan, List.rev !fields, used)
+  in
+  List.iter note fields;
   let placed =
     Prof.stage "    place" (fun () -> Media_place.run ~par st res plan ~mode ~site pages)
   in
-  Prof.stage "    index" (fun () -> S.save_index ?now st);
+  if !fresh then Prof.stage "    index" (fun () -> S.save_index ?now st);
   {
     pages = placed.pages;
     css = placed.css;
@@ -50,14 +68,14 @@ let run ?(par = Lfm_par.sequential) ?now ~(mode : Bundling.mode) ~root ~outdir ~
     shipped = placed.shipped;
     made = placed.made;
     previews = placed.previews;
-    findings = S.findings st;
+    findings = S.findings st @ placed.findings;
     stats =
       {
         cache = S.cache st;
-        used = Media_plan.used plan @ S.written st;
-        encoded = Media_plan.encoded plan;
-        seconds = Media_plan.seconds plan;
-        read = S.read st;
+        used;
+        encoded = (if !fresh then Media_plan.encoded plan else 0);
+        seconds = (if !fresh then Media_plan.seconds plan else 0.);
+        read = (if !fresh then S.read st else 0);
       };
   }
 
@@ -141,7 +159,7 @@ let%test "references resolve, plan, encode, cache and place by mode [budget 600m
       ~mode ~root ~outdir:(p "_output")
       ~site:(Lfm_site.Url.base "https://x.test")
       ~comp_dir:(fun n -> p ("_shared/" ^ n))
-      ~render_svg:(fun ~owner:_ ~file:_ -> Error [])
+      ~render_svg:(fun ~note:_ ~owner:_ ~file:_ -> Error [])
       [ page ] [ css_url; css_missing ]
   in
   let r = go Dynamic in

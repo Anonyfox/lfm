@@ -86,7 +86,7 @@ let run st (res : R.t) (pages : S.page list) =
     | Some (Error _) when Ext.of_path s.abs = "avif" -> true
     | Some (Error e) ->
         let empty =
-          match Unix.stat s.abs with
+          match Fs.stat s.abs with
           | { st_size = 0; _ } -> true
           | _ | (exception Unix.Unix_error _) -> false
         in
@@ -143,17 +143,9 @@ let run st (res : R.t) (pages : S.page list) =
   (* A share card's text is set in the site's own fonts: TrueType and OpenType files beside the
      template and in the components' folders. *)
   let fonts_for svg =
-    let in_dir d =
-      match Sys.readdir d with
-      | names -> Array.to_list names |> List.filter Ext.font |> List.map (Filename.concat d)
-      | exception Sys_error _ -> []
-    in
+    let in_dir d = Fs.entries d |> List.filter Ext.font |> List.map (Filename.concat d) in
     let shared = Filename.concat (S.root st) "_shared" in
-    let comps =
-      match Sys.readdir shared with
-      | names -> Array.to_list names |> List.map (Filename.concat shared)
-      | exception Sys_error _ -> []
-    in
+    let comps = Fs.entries shared |> List.map (Filename.concat shared) in
     List.sort_uniq compare (in_dir (Filename.dirname svg) @ List.concat_map in_dir comps)
   in
   let plan_other ~file (s : S.source) (kind : Refs.kind) =

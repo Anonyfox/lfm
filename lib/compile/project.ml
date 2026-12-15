@@ -1,3 +1,4 @@
+open Lfm_base
 open Lfm_site
 
 let fs : Discover.fs =
@@ -10,25 +11,25 @@ let fs : Discover.fs =
               (List.map
                  (fun (e : Lfm_base.Fs.entry) ->
                    { Discover.name = e.name; is_dir = e.kind = Lfm_base.Fs.Dir })
-                 entries))
+                 (List.filter (fun (e : Fs.entry) -> not (Fs.temporary e.name)) entries)))
           (Lfm_base.Fs.list path));
     file =
       (fun path ->
-        match Unix.stat path with
+        match Fs.stat path with
         | { st_kind = S_REG; _ } -> true
         | _ | (exception Unix.Unix_error _) -> false);
     id =
-      (fun path ->
-        match Unix.stat path with
-        | st -> Some (Printf.sprintf "%d:%d" st.st_dev st.st_ino)
-        | exception Unix.Unix_error _ -> None);
+      (fun path -> Option.map (fun (dev, ino) -> Printf.sprintf "%d:%d" dev ino) (Fs.identity path));
     cwd = Sys.getcwd;
   }
 
-let read file =
-  try Ok (In_channel.with_open_bin file In_channel.input_all) with Sys_error e -> Error e
+let discovered = Stage.create ()
+let discover root = Stage.get discovered root () (fun () -> Discover.discover fs root)
+let read file = try Ok (Fs.read_exn file) with Sys_error e -> Error e
+let configs = Stage.create ()
 
 let load file =
+  Stage.get configs file () @@ fun () ->
   match read file with
   | Error e ->
       Error
@@ -45,7 +46,10 @@ let root_config : Discover.project -> (Config.t option, Lfm_base.Diagnostic.t li
 
 type loaded = { own : Config.t; effective : Config.t }
 
+let merged = Stage.create ()
+
 let page_config ~root (page : Discover.page) =
+  Stage.get merged page.dir root @@ fun () ->
   Result.map
     (fun own ->
       {

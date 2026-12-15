@@ -38,10 +38,10 @@ let create ~root ~outdir =
   let root = Fs.absolute root in
   {
     root;
-    real_root = (try Unix.realpath root with Unix.Unix_error _ -> root);
+    real_root = (try Fs.realpath root with Unix.Unix_error _ -> root);
     outdir = Fs.absolute outdir;
     cache = Filename.concat root ".lfm/img";
-    index = Index.load (Filename.concat root ".lfm/index");
+    index = Fs.observing_with None (fun () -> Index.load (Filename.concat root ".lfm/index"));
     sources = Hashtbl.create 64;
     lock = Mutex.create ();
     findings = [];

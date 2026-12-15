@@ -2,6 +2,9 @@ open Lfm_base
 module Config = Lfm_site.Config
 module C = Lfm_check.Commerce_rules
 
+let config = Stage.create ()
+let scanned = Stage.create ()
+
 let scan ?(par = Lfm_par.sequential) ~configs ~template ~body outputs =
   let found = Hashtbl.create 4 in
   let report (at : Diagnostic.location) =
@@ -11,15 +14,19 @@ let scan ?(par = Lfm_par.sequential) ~configs ~template ~body outputs =
       Some (Rule.report C.secrets ~at C.secret_message ~fix:C.secret_fix))
   in
   let in_config =
-    List.concat_map
-      (fun c ->
-        List.filter_map
-          (fun (_, (v : Config.t)) ->
-            match v.value with
-            | String s when C.secret_at s <> None -> report (Config.location v.origin)
-            | _ -> None)
-          (Config.flatten c))
-      configs
+    let locations =
+      Stage.get config "" configs @@ fun () ->
+      List.concat_map
+        (fun c ->
+          List.filter_map
+            (fun (_, (v : Config.t)) ->
+              match v.value with
+              | String s when C.secret_at s <> None -> Some (Config.location v.origin)
+              | _ -> None)
+            (Config.flatten c))
+        configs
+    in
+    List.filter_map report locations
   in
   (* Files are scanned on [par]; findings are made in order, each place once. *)
   let places =
@@ -27,7 +34,12 @@ let scan ?(par = Lfm_par.sequential) ~configs ~template ~body outputs =
       (fun (o : Output.t) ->
         if not (Ext.text o.path) then None
         else
-          match Option.bind (body o) (fun b -> Option.map (fun at -> (b, at)) (C.secret_at b)) with
+          match
+            Option.bind (body o) (fun b ->
+                Option.map
+                  (fun at -> (b, at))
+                  (Stage.get scanned o.path b (fun () -> C.secret_at b)))
+          with
           | None -> None
           | Some (b, at) -> (
               match template o.path with

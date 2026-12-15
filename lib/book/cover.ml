@@ -7,7 +7,7 @@ let find dir =
   List.find_map
     (fun n ->
       let p = Filename.concat (Filename.concat dir "images") n in
-      if Sys.file_exists p then Some (n, p) else None)
+      if Fs.exists p then Some (n, p) else None)
     names
 
 let probe path =

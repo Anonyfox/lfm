@@ -273,9 +273,13 @@ let printable_look (briefs : Brief.page list) (p : Discover.page) id =
       else None)
     briefs
 
-let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
-  (* One day for the whole compile: research dates and every page's key agree on it. *)
-  let today = Lfm_research.Day.today () in
+let model_stage = Stage.create ()
+let serialization = Stage.create ()
+let products_stage = Stage.create ()
+let product_ids = Stage.create ()
+let ambient today = Stage.ambient ~date:(Lfm_research.Day.to_string today) ~options:[]
+
+let pipeline ~par ~today (project : Discover.project) =
   let pages, comp_names, root, scope =
     match project with
     | Standalone p -> ([ p ], [], None, [ p.path ])
@@ -297,12 +301,16 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
   let cfg_errs, loaded, own =
     Prof.stage "configs" (fun () -> load_configs ~par ~root_errs ~root_cfg pages)
   in
-  let model = Prof.stage "model" (fun () -> Model.build ~root:root_cfg loaded) in
+  let model, site_shape, settings, settings_findings, config_dirs, declared =
+    Prof.stage "model" (fun () ->
+        Stage.get model_stage "" (root_cfg, loaded) @@ fun () ->
+        let model = Model.build ~root:root_cfg loaded in
+        let settings, findings = settings_of loaded in
+        let config_dirs, declared = config_strings loaded in
+        (model, Lfm_tmpl.Check.shape_of model.site, settings, findings, config_dirs, declared))
+  in
   let template = Discover.template in
-  let settings, settings_findings = settings_of loaded in
   let site_cfg = model.settings and slash = model.slash and base_url = model.base_url in
-  let site_shape = Lfm_tmpl.Check.shape_of model.site in
-  let config_dirs, declared = config_strings loaded in
   (* ── The brief: the research and concept each page in scope stands on ── *)
   let brief_findings, briefs =
     Prof.stage "brief" (fun () ->
@@ -312,7 +320,7 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
                if not (in_scope l.page) then None
                else
                  let s = settings (template l.page) in
-                 Some (l.page, s.intensity, s.level, Brief.stores_only ~config:l.config l.page.dir))
+                 Some (l.page, s.intensity, s.level, l.config))
              loaded))
   in
   (* ── Render: every page, in parallel; only the scope reports and ships ── *)
@@ -342,6 +350,7 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
               | _ :: first :: _ -> Hashtbl.replace firsts first ()
               | _ -> ())
             model.pages;
+          let paths = List.map (fun ((p : Discover.page), _) -> p.path) model.pages in
           let taken path = String.starts_with ~prefix:"_" path || Hashtbl.mem firsts path in
           (* Every kind a page sells, made once; a page out of scope only when a bundle holds
              one of its deliverables. *)
@@ -382,8 +391,25 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
                   ( ctx,
                     List.filter_map
                       (fun (id, kind) ->
+                        let folder = Lfm_deliver.Context.folder ctx id in
+                        let printable =
+                          if kind = "printable" then
+                            Some (model.site, comps, printable_look briefs p id)
+                          else None
+                        in
+                        Stage.get products_stage folder
+                          (ctx.config, p.path, paths, ctx.base, ctx.served, printable)
+                        @@ fun () ->
+                        (* Native layouts can open fonts and images directly. *)
+                        Stage.sources folder;
+                        if kind = "printable" then
+                          List.iter
+                            (fun (c : Lfm_tmpl.Component.t) ->
+                              Stage.sources (Filename.dirname c.file))
+                            comps;
                         Prof.tally ("deliverable " ^ kind) (fun () -> make ~id kind))
-                      (Lfm_deliver.Context.ids ctx) )
+                      (Stage.get product_ids p.dir ctx.config (fun () ->
+                           Lfm_deliver.Context.ids ctx)) )
                 in
                 Hashtbl.replace made p.path r;
                 r
@@ -401,9 +427,7 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
               if not (in_scope p) then []
               else
                 let ctx, own = of_page page in
-                let bundles, loose =
-                  Prof.tally "deliverable bundle" (fun () -> Lfm_bundle.Bundle.all ~own ~find ctx)
-                in
+                let bundles, loose = Products.all ~paths ~own ~find ctx in
                 unsold := loose @ !unsold;
                 own @ bundles)
             model.pages)
@@ -535,8 +559,12 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
           rendered
         |> Lfm_par.map par (fun ((p : Discover.page), html) ->
             (* Comments never ship; the rules check the tree as it ships. *)
-            let html = Lfm_html.Html.without_comments html in
-            (p, html, Lfm_html.Html.compact html)))
+            let tree, bytes =
+              Stage.get serialization p.dir html (fun () ->
+                  let tree = Lfm_html.Html.without_comments html in
+                  (tree, Lfm_html.Html.compact tree))
+            in
+            (p, tree, bytes)))
   in
   let concepts = concepts_of briefs in
   let urls = urls_of model.pages in
@@ -555,6 +583,7 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
   in
   (* ── Verify: each page as a browser reads it, styled, and checked at its config's levels ── *)
   let served =
+    Prof.stage "served" @@ fun () ->
     Served.make ~par ~base_url ~known:assets.shipped ~made:assets.made ~previews:assets.previews
       files
   in
@@ -571,15 +600,13 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
   let verified, fresh, engine =
     Verified.pages ~par
       ~interact:(fun f -> Intensity.compare (settings f).intensity Balanced >= 0)
-      ~scope:(match project with Standalone p -> p.dir | Site { root; _ } -> root)
-      ~today:(Lfm_research.Day.to_string today)
       ~served
-      ~page:(fun (r : Oracle.read) styles ~asset ~shipped ->
+      ~page:(fun (r : Oracle.read) styles ~asset ~shipped ~made ->
         let f = r.page.file in
         let s = settings f in
         Lfm_check.Page.v ?at:r.at ~level:s.level ?url:(urls f) ~budget:s.budget ~offers:s.offers
-          ~intensity:s.intensity ~copy:s.copy ?concept:(concepts f) ?styles ~asset ~shipped
-          ~made:(Served.made served) ~file:f ~bytes:r.page.bytes r.browser)
+          ~intensity:s.intensity ~copy:s.copy ?concept:(concepts f) ?styles ~asset ~shipped ~made
+          ~file:f ~bytes:r.page.bytes r.browser)
       (List.map
          (fun ((p : Discover.page), tree, bytes) ->
            let f = template p in
@@ -712,6 +739,12 @@ let compile ?(par = Lfm_par.sequential) (project : Discover.project) =
           })
         shipped verified;
   }
+
+let compile ?(par = Lfm_par.sequential) ?(today = Lfm_research.Day.today ())
+    (project : Discover.project) =
+  (* One day for the whole compile: research dates and every page's key agree on it. *)
+  let scope = match project with Standalone p -> p.dir | Site { root; _ } -> root in
+  Stage.run ~scope ~ambient:(ambient today) @@ fun () -> pipeline ~par ~today project
 
 (* ── The result never depends on scheduling ── *)
 
@@ -1195,7 +1228,7 @@ let%test
     match Discover.discover Project.fs root with Ok p -> compile p | Error _ -> failwith "no site"
   in
   let same (x : result) (y : result) = x.findings = y.findings && x.outputs = y.outputs in
-  let forget () = Verified.forget ~scope:root in
+  let forget () = Stage.forget root in
   let first = compile () in
   let again = compile () in
   write "b/page.html" (page {|<meta name="robots" content="noindex">|});
@@ -1285,7 +1318,7 @@ let%test
   match run () with
   | None -> false
   | Some first -> (
-      Verified.forget ~scope:root;
+      Stage.forget root;
       match run () with
       | None -> false
       | Some again ->
@@ -1881,3 +1914,108 @@ let%test
       && Text.contains m "XMP DigitalSourceType: trainedAlgorithmicMedia"
       && Text.contains m "shows a person (\"founder\")"
   | _ -> false
+
+(* Keep one uninterrupted sequence of warm runs. Its oracle runs the same pipeline outside
+   Stage.run, so it neither reads nor populates the incremental memory. *)
+let%fixture edit_sequence seed par =
+  Lfm_testkit.with_temp_dir "lfm-edits" @@ fun root ->
+  let file = Filename.concat root in
+  let write rel s = Fs.write_atomic (file rel) s in
+  let day = ref (Lfm_research.Day.carry 2026 12 15) in
+  let html text =
+    {|<!doctype html><html lang="en"><head><title>{{ page.title }}</title></head><body><main><h1>{{ page.title }}</h1>|}
+    ^ text ^ "</main></body></html>"
+  in
+  let add name =
+    write (name ^ "/lfm.json") (Printf.sprintf {|{"title":"Page %s"}|} name);
+    write (name ^ "/page.html") (html "{{ card() }}")
+  in
+  write "lfm-root.json" {|{"url":"https://edit.test","language":"en","description":"Test page."}|};
+  write "_shared/card/card.html" "<article>{{ tag() }}</article>";
+  write "_shared/tag/tag.html" "<p>Today</p>";
+  List.iter add [ "a"; "b"; "c"; "d"; "e"; "f"; "g"; "h" ];
+  write "a/page.html" (html {|{% for p in site.pages %}<p>{{ p.title }}</p>{% endfor %}|});
+  write "b/page.html" (html {|<img src="pic.png" alt="">|});
+  write "b/pic.png" (png 6 4);
+  write "c/page.css" {|@import "./ink.css";|};
+  write "c/ink.css" "p{color:red}";
+  let warm () =
+    Stage.run ~scope:root ~ambient:(ambient !day) @@ fun () ->
+    let t = Snapshot.create root in
+    ignore (Fs.walk ~visit:(Snapshot.visit t) ~follow:true root);
+    Stage.snapshot t;
+    compile ~par ~today:!day (Result.get_ok (Project.discover root))
+  in
+  let answer (r : result) =
+    let outputs = List.map (fun (o : Output.t) -> (o.path, Output.read o.body)) in
+    ( List.map (fun d -> Json.to_string (Diagnostic.to_json d)) r.findings,
+      outputs r.outputs,
+      outputs r.distribution,
+      outputs r.previews,
+      r.briefs,
+      r.scored,
+      r.pages,
+      r.partial,
+      r.deliverables,
+      r.hinted,
+      r.sized,
+      r.critical )
+  in
+  let check label =
+    let actual = warm () in
+    let expected = pipeline ~par ~today:!day (Result.get_ok (Discover.discover Project.fs root)) in
+    if answer actual <> answer expected then failwith ("incremental difference after " ^ label);
+    if label = "midnight" && actual.verified <> expected.verified then failwith "stale date"
+  in
+  check "initial build";
+  let random = Random.State.make [| seed |] in
+  let edit rel text () =
+    write rel text;
+    check rel
+  in
+  let edits =
+    [
+      edit "e/page.html" (html "<p>After</p>");
+      edit "_shared/tag/tag.html" "<p>Tomorrow</p>";
+      edit "g/lfm.json" {|{"title":"Updated"}|};
+      edit "b/pic.png" (png 9 5);
+      edit "c/ink.css" "p{color:tan}";
+      edit "e/concept.md" "# Concept";
+      (fun () ->
+        write "f/data.json" "[1]";
+        edit "f/page.js" {|import data from './data.json'; console.log(data)|} ();
+        edit "f/data.json" "[2]" ());
+      (fun () ->
+        add "new";
+        check "added";
+        Sys.rename (file "new") (file "moved");
+        check "renamed";
+        Fs.rm_rf (file "moved");
+        check "removed");
+      (fun () ->
+        day := Lfm_research.Day.add !day 1;
+        check "midnight");
+      (fun () ->
+        let pending = Atomic.make true in
+        let during path _ =
+          if path = file "d/page.css" && Atomic.compare_and_set pending true false then
+            write "d/page.html" (html "<p>Saved again</p>")
+        in
+        write "d/page.html" (html "<p>Saving</p>");
+        write "d/page.css" "p{color:red}";
+        ignore (Fs.observing_with (Some during) warm);
+        if Atomic.get pending then failwith "edit did not run";
+        check "rewrite during compile");
+    ]
+  in
+  List.map (fun f -> (Random.State.bits random, f)) edits
+  |> List.sort (fun (a, _) (b, _) -> Int.compare a b)
+  |> List.iter (fun (_, f) -> f ());
+  Stage.forget root;
+  true
+
+let%prop
+    "after every edit a warm site equals a cold compile on one and all domains [budget 20000ms: \
+     116 site compiles, images and scripts]" =
+  Fennec_hunt_prop.forall ~count:2 (Fennec_hunt_prop.Gen.int_range 0 1000000) (fun seed ->
+      edit_sequence seed Lfm_par.sequential && Lfm_par.run (edit_sequence seed))

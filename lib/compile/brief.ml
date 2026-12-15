@@ -33,7 +33,7 @@ let read_layer ~today ~layer dir =
     RC.read ~today ~layer ~dir ?voices:(text R.voices_file) ?competitors:(text R.competitors_file)
       ()
   in
-  let names = try Array.to_list (Sys.readdir dir) with Sys_error _ -> [] in
+  let names = Fs.entries dir in
   (l, ds @ RC.strays ~dir names)
 
 let starter dir =
@@ -43,34 +43,19 @@ let starter dir =
 
 (* The products a page plans in its concept's Deliverables: its folders in deliverables/, by name.
    A book plans its Spark in its own concept (rewrite/book.md §3), so it is not asked twice. *)
-let deliverables dir =
+let folders dir =
   let d = Filename.concat dir "deliverables" in
-  match Sys.readdir d with
-  | names ->
-      Array.to_list names
-      |> List.filter (fun n ->
-          n.[0] <> '.'
-          && n.[0] <> '_'
-          (* A book plans itself; a bundle is made of products planned on their own. *)
-          && (not (List.mem (Lfm_deliver.Context.kind_of n) [ Some "book"; Some "bundle" ]))
-          && try Sys.is_directory (Filename.concat d n) with Sys_error _ -> false)
-      |> List.sort compare
-  | exception Sys_error _ -> []
+  Fs.entries d
+  |> List.filter (fun n -> n.[0] <> '.' && n.[0] <> '_' && Fs.directory (Filename.concat d n))
 
-(* Whether every product the page sells goes to shops or stores, so the page itself is optional:
-   a book always (its stores), any other kind when its config says [sell: shops]. *)
+let deliverables dir =
+  List.filter
+    (fun n -> not (List.mem (Lfm_deliver.Context.kind_of n) [ Some "book"; Some "bundle" ]))
+    (folders dir)
+
+(* Whether every product the page sells goes to shops or stores. *)
 let stores_only ~(config : Lfm_site.Config.t) dir =
-  let d = Filename.concat dir "deliverables" in
-  let kinds =
-    match Sys.readdir d with
-    | names ->
-        Array.to_list names
-        |> List.filter (fun n ->
-            n.[0] <> '.'
-            && n.[0] <> '_'
-            && try Sys.is_directory (Filename.concat d n) with Sys_error _ -> false)
-    | exception Sys_error _ -> []
-  in
+  let kinds = folders dir in
   kinds <> []
   && List.for_all
        (fun k ->
@@ -84,19 +69,23 @@ let stores_only ~(config : Lfm_site.Config.t) dir =
 
 (* Whether a relative link written in [file] names a regular file inside [root], links resolved. *)
 let inside ~root ~file target =
-  let real p = try Some (Unix.realpath p) with Unix.Unix_error _ -> None in
+  let real p = try Some (Fs.realpath p) with Unix.Unix_error _ -> None in
   match (real root, real (Filename.concat (Filename.dirname file) target)) with
   | Some r, Some p -> (
       Fs.is_under ~dir:r p
       &&
-      match Unix.stat p with
+      match Fs.stat p with
       | { st_kind = S_REG; _ } -> true
       | _ | (exception Unix.Unix_error _) -> false)
   | _ -> false
 
 (* [pages]: each page in scope with its effective intensity and rule levels. *)
+let checked = Stage.create ()
+
 let check ?(par = Lfm_par.sequential) ~today ~root
-    (pages : (D.page * Intensity.t * (Rule_id.t -> Lfm_check.Page.level option) * bool) list) =
+    (pages :
+      (D.page * Intensity.t * (Rule_id.t -> Lfm_check.Page.level option) * Lfm_site.Config.t) list)
+    =
   let site_layer =
     Option.map (fun r -> read_layer ~today ~layer:R.Site (Filename.concat r "_research")) root
   in
@@ -119,7 +108,9 @@ let check ?(par = Lfm_par.sequential) ~today ~root
      in page order. *)
   let results =
     Lfm_par.map par
-      (fun ((p : D.page), intensity, level, stores_only) ->
+      (fun ((p : D.page), intensity, level, config) ->
+        Stage.get checked p.dir (p, intensity, config, site_layer, site_concept) @@ fun () ->
+        let stores_only = stores_only ~config p.dir in
         let own, own_findings =
           read_layer ~today ~layer:R.Page (Filename.concat p.dir "research")
         in

@@ -55,7 +55,7 @@ let modified dir files =
   let t =
     List.fold_left
       (fun acc f ->
-        try max acc (Unix.stat (Filename.concat dir f)).st_mtime with Unix.Unix_error _ -> acc)
+        try max acc (Fs.stat (Filename.concat dir f)).st_mtime with Unix.Unix_error _ -> acc)
       0. files
   in
   let tm = Unix.gmtime t in
@@ -720,7 +720,7 @@ let packet ~lang ~dir ?row () =
 
 let product ?par ?(id = "book") (c : Lfm_deliver.Context.t) =
   let dir = Lfm_deliver.Context.folder c id in
-  if not (Sys.file_exists (Filename.concat dir Plan.file)) then None
+  if not (Fs.exists (Filename.concat dir Plan.file)) then None
   else
     let i = Lfm_deliver.Context.input c id in
     (* A book sells in stores unless it says otherwise; its author is checked as its own. *)

@@ -70,7 +70,9 @@ type result = {
           encode work (6.4). *)
 }
 
-val compile : ?par:Lfm_par.t -> Lfm_site.Discover.project -> result
+val ambient : Lfm_research.Day.t -> Digest.t
+
+val compile : ?par:Lfm_par.t -> ?today:Lfm_research.Day.t -> Lfm_site.Discover.project -> result
 (** [par] spreads per-page work over cores; the result is the same with or without it. *)
 
 val output_dir : Lfm_site.Discover.project -> string

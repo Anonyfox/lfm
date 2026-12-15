@@ -11,6 +11,7 @@ type result = {
   code : string;
   errors : Engine.problem list;
   warnings : Engine.problem list;
+  inputs : string list;
   urls : url list;
 }
 (** [warnings]: invalid declarations CSS would drop silently. [urls]: every [url()], to be replaced

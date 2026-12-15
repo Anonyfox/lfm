@@ -23,13 +23,13 @@ pub struct Problem { message: String, file: String, line: u32, column: u32 }
 #[derive(Serialize)]
 pub struct Url { placeholder: String, url: String, file: String, line: u32, column: u32 }
 #[derive(Serialize)]
-pub struct Out { #[serde(skip)] code: String, code_blob: Blob, errors: Vec<Problem>, warnings: Vec<Problem>, urls: Vec<Url> }
+pub struct Out { #[serde(skip)] code: String, code_blob: Blob, errors: Vec<Problem>, warnings: Vec<Problem>, urls: Vec<Url>, inputs: Vec<PathBuf> }
 #[derive(Serialize)]
 pub struct Response { sheets: Vec<Out> }
 
 /// Serves the rendered entry from memory and everything it imports from disk, inside `root` only.
 /// `real_root`: where `root` leads once its symlinks are followed, resolved once per call.
-struct Provider<'c> { entry: PathBuf, code: &'c str, root: PathBuf, real_root: Option<PathBuf>, files: Mutex<Vec<Box<str>>> }
+struct Provider<'c> { entry: PathBuf, code: &'c str, root: PathBuf, real_root: Option<PathBuf>, files: Mutex<Vec<Box<str>>>, inputs: Mutex<Vec<PathBuf>> }
 
 /// `.` dropped and `..` resolved by the path alone: `a/./b.css` and `a/b.css` are one file to the
 /// bundler, so it is bundled once.
@@ -65,6 +65,8 @@ impl<'c> SourceProvider for Provider<'c> {
                 format!("@import \"{spec}\" starts at the filesystem root; write it relative to this file")));
         }
         let p = normalize(&from.with_file_name(spec));
+        // A missing import or a link that currently leads outside can be replaced.
+        if p.starts_with(&self.root) { lock(&self.inputs).push(p.clone()); }
         // Inside the site, by its path and, for a file that exists, by where its symlinks lead.
         let real_inside = match (p.canonicalize(), &self.real_root) {
             (Ok(real), Some(root)) => real.starts_with(root),
@@ -94,12 +96,12 @@ fn problem<T: std::fmt::Display>(e: &lightningcss::error::Error<T>, fallback: &s
 
 fn one(s: &Sheet<'_>, minify: bool, root: &Path, real_root: Option<&Path>) -> Out {
     let entry = normalize(Path::new(&s.path));
-    let provider = Provider { entry: entry.clone(), code: s.code, root: normalize(root), real_root: real_root.map(Path::to_path_buf), files: Mutex::new(vec![]) };
+    let provider = Provider { entry: entry.clone(), code: s.code, root: normalize(root), real_root: real_root.map(Path::to_path_buf), files: Mutex::new(vec![]), inputs: Mutex::new(vec![]) };
     // Invalid declarations are dropped by CSS; lfm reports each one instead of losing it silently.
     let warns = Arc::new(RwLock::new(Vec::new()));
     let opts = ParserOptions { filename: s.path.clone(), error_recovery: true, warnings: Some(warns.clone()), ..Default::default() };
     let mut bundler = Bundler::new(&provider, None, opts);
-    let mut out = Out { code: String::new(), code_blob: [0, 0], errors: vec![], warnings: vec![], urls: vec![] };
+    let mut out = Out { code: String::new(), code_blob: [0, 0], errors: vec![], warnings: vec![], urls: vec![], inputs: vec![] };
     match bundler.bundle(&entry) {
         Err(e) => out.errors.push(problem(&e, &s.path)),
         Ok(mut sheet) => {
@@ -120,6 +122,7 @@ fn one(s: &Sheet<'_>, minify: bool, root: &Path, real_root: Option<&Path>) -> Ou
             }
         }
     }
+    out.inputs = std::mem::take(&mut *lock(&provider.inputs));
     out.warnings = warns.read().unwrap_or_else(|e| e.into_inner()).iter().map(|w| problem(w, &s.path)).collect();
     out
 }
@@ -136,7 +139,7 @@ pub fn bundle(frame: &Frame) -> Result<Vec<u8>, String> {
     let mut sheets = par_map(&sheets, |s| one(s, minify, &root, real_root.as_deref()), |s, m| Out {
         code: String::new(), code_blob: [0, 0],
         errors: vec![Problem { message: format!("Lightning CSS failed on this sheet: {m}"), file: s.path.clone(), line: 1, column: 1 }],
-        warnings: vec![], urls: vec![],
+        warnings: vec![], urls: vec![], inputs: vec![],
     });
     // Code goes into the blob area as it is.
     let mut w = Writer::default();
