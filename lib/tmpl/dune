@@ -3,6 +3,7 @@
  (private_modules
   case_table
   text_case
+  differential
   raw_template
   render_error
   render_escape
@@ -12,6 +13,7 @@
  (flags
   (:standard -open Lfm_html))
  (inline_tests
+  (deps ../../test/tmpl/minijinja ../../test/tmpl/corpus.bin)
   (backend fennec_hunt_runner))
  (preprocess
   (pps fennec_hunt_ppx)))

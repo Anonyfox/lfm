@@ -1,7 +1,9 @@
 ; lfm, the OCaml rewrite (rewrite/design.md). The Go implementation still lives beside it until the
-; cut-over; dune never looks into its folders.
+; cut-over. The template oracle reads legacy fixtures as data only.
 
-(dirs :standard \ cmd internal testdata docs scripts spike node_modules)
+(dirs :standard \ cmd docs scripts spike node_modules)
+
+(data_only_dirs internal testdata)
 
 (vendored_dirs vendor)
 

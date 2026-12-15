@@ -39,7 +39,7 @@ let nth l n =
 (* The dotted text of an access path, for messages: page.hero.src *)
 let path_text e = Option.value ~default:"the value" (Ast.path_text e)
 
-type scope = { vars : (string, V.t) Hashtbl.t; parent : scope option }
+type scope = { vars : (string, V.t) Hashtbl.t; parent : scope option; html : bool }
 
 let rec lookup sc x =
   match Hashtbl.find_opt sc.vars x with
@@ -420,7 +420,7 @@ and call env sc loc name kwargs body =
       | false, Some _ -> refuse loc (No_slot name)
       | _ -> ());
       let args = List.map (fun (k, x) -> (k, eval env sc x)) kwargs in
-      let inner = { vars = Hashtbl.create 8; parent = None } in
+      let inner = { vars = Hashtbl.create 8; parent = None; html = sc.html } in
       List.iter (fun (k, v) -> Hashtbl.replace inner.vars k v) args;
       (* A slot's content was written at the call: its paths resolve from the caller's file. *)
       Option.iter
@@ -463,7 +463,7 @@ and present env sc (e : expr) =
    see the language string, before lfm escapes extra script delimiters. *)
 and printed env sc (e : expr) =
   match eval env sc e with
-  | V.Str s when match e.e with Filter { filter = Tojson; _ } -> true | _ -> false ->
+  | V.Str s when sc.html && match e.e with Filter { filter = Tojson; _ } -> true | _ -> false ->
       V.Str (Render_escape.inert_json s)
   | v -> v
 
@@ -532,7 +532,7 @@ and nodes_into env sc acc (ns : Structure.node list) : Html.node list =
                 (Printf.sprintf "%s prints an empty value here." (path_text e))
                 "Supply the content, or guard an optional value with {% if %}."
           | _ -> ());
-          out := Render_escape.text_of e.loc !out v
+          out := Render_escape.text_of ~html:sc.html e.loc !out v
       | Structure.Element { name; attrs = a; children; self_closing; loc } ->
           within env loc (String.length name + 8);
           out :=
@@ -588,7 +588,7 @@ and nodes_into env sc acc (ns : Structure.node list) : Html.node list =
             List.iteri
               (fun i item ->
                 within env loc 0;
-                let inner = { vars = Hashtbl.create 1; parent = Some sc } in
+                let inner = { vars = Hashtbl.create 1; parent = Some sc; html = sc.html } in
                 (match (targets, item) with
                 | One x, v -> Hashtbl.replace inner.vars x v
                 | Pair (k, v), V.List [ a; c ] ->
@@ -611,18 +611,20 @@ and nodes_into env sc acc (ns : Structure.node list) : Html.node list =
       | Structure.Set { name; value; _ } -> Hashtbl.replace sc.vars name (eval env sc value)
       | Structure.Call_block { name; kwargs; body; loc } ->
           (* A call's body is a scope of its own, as a loop's is. *)
-          let inner = nodes env { vars = Hashtbl.create 1; parent = Some sc } body in
+          let inner =
+            nodes env { vars = Hashtbl.create 1; parent = Some sc; html = sc.html } body
+          in
           out := List.rev_append (call env sc loc name kwargs (Some inner)) !out)
     ns;
   !out
 
 let render env ~file ns =
-  match nodes { env with file } { vars = Hashtbl.create 8; parent = None } ns with
+  match nodes { env with file } { vars = Hashtbl.create 8; parent = None; html = true } ns with
   | html -> Ok html
   | exception Fail f -> Error (finding_of file f)
 
 let json env ~file (parts : Structure.part list) =
-  let sc = { vars = Hashtbl.create 4; parent = None } in
+  let sc = { vars = Hashtbl.create 4; parent = None; html = true } in
   let value e =
     match V.to_json (eval env sc e) with
     | Some j -> j
@@ -650,7 +652,7 @@ let json env ~file (parts : Structure.part list) =
   | exception Fail f -> Error (finding_of file f)
 
 let raw env ~file ~(lang : Lit.lang) (parts : Structure.part list) =
-  let sc = { vars = Hashtbl.create 4; parent = None } in
+  let sc = { vars = Hashtbl.create 4; parent = None; html = true } in
   match
     String.concat ""
       (List.map
@@ -1273,3 +1275,13 @@ let%test "refuse only ambiguous remainders, membership and sort order with a pos
   && r "{{ 'y' if '1' in '123' else 'n' }}" = Ok "y"
   && refused "{{ ['ä','Ä','b'] | sort | join }}"
   && r "{{ ['ä','Ä','b'] | sort(case_sensitive=true) | join }}" = Ok "bÄä"
+
+let%test
+    "the accepted language agrees with MiniJinja [budget 5000ms: thousands of framed differential \
+     renders]" =
+  Differential.run ~render:(fun ~file ~globals ~components ns ->
+      let site = List.assoc "site" globals in
+      let env = make_env ~globals ~components ~site () in
+      let sc = { vars = Hashtbl.create 8; parent = None; html = false } in
+      try Ok (Html.to_string (nodes { env with file } sc ns))
+      with Fail f -> Error (finding_of file f))

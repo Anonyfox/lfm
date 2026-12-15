@@ -77,8 +77,8 @@ let balanced s =
 let value_amp = '\000'
 
 (* A value in HTML text: strings are escaped, numbers printed, component HTML spliced. *)
-let text_of loc acc = function
-  | V.Str s -> Html.escaped s :: acc
+let text_of ~html loc acc = function
+  | V.Str s -> (if html then Html.escaped s else Html.source_text s) :: acc
   | V.Markup l -> List.rev_append l acc
   | V.Int i -> Html.escaped (string_of_int i) :: acc
   | V.Float f -> Html.escaped (V.float_text f) :: acc

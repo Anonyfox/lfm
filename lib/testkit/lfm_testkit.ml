@@ -137,7 +137,41 @@ let pieces =
     "<img src=\"a.png\">";
   |]
 
+let template_blocks =
+  [
+    "{{ page.x }}";
+    "{{ page.title | trim | upper }}";
+    "{{ page.tags | reverse | join(',') }}";
+    "{{ page.tags | sort | join }}";
+    "{{ page.tags | first }}{{ page.tags | last }}";
+    "{{ page.x | lower | replace('a','Å') }}";
+    "{{ page.x[-3:] | reverse }}";
+    "{{ page.x | length }}";
+    "{{ page.x | tojson }}";
+    "{{ page.tags | tojson }}";
+    "{{ page.price ~ ' €' }}";
+    "{{ page.zero }} {{ page.ratio }}";
+    "{{ (page.price - 3) * 2 + 1 }}";
+    "{{ 'n' if page.optional is none else 's' }}";
+    "{{ 'yes' if page.flag and not page.other is defined else 'no' }}";
+    "{% if 'a' in page.tags %}a{% elif page.flag %}b{% else %}c{% endif %}";
+    "{% for x in xs %}{{ loop.index }}:{{ x }}{% if not loop.last %},{% endif %}{% else %}empty{% \
+     endfor %}";
+    "{% for k,v in page.labels | items %}{{ k }}={{ v }}{% endfor %}";
+    "{% set a = 1 %}{% for x in xs %}{% set a = x %}{{ a }}{% endfor %}{{ a }}";
+    "{% set a = 'outer' %}{% if page.flag %}{% set a = 'inner' %}{% endif %}{{ a }}";
+    "{{ page.posts | selectattr('draft','eq',false) | map(attribute='t') | join }}";
+    "{{ page.posts | rejectattr('draft') | sort(attribute='t') | map(attribute='t') | join }}";
+    "  {#- trimmed -#}  ";
+    "{% raw %}{{ no }}{% endraw %}";
+    "{{ pill(label=page.title) }}";
+    "{% call card(title=page.title) %}{{ page.price }}{% endcall %}";
+  ]
+
 let template_gen =
-  QCheck2.Gen.(
-    map (String.concat "")
-      (list_size (int_range 0 40) (map (Array.get pieces) (int_bound (Array.length pieces - 1)))))
+  let open QCheck2.Gen in
+  (* Keep the broken fragments for parser recovery. Whole expressions and
+     blocks also reach evaluation, with combinations of scopes and values. *)
+  let fragments = list_size (int_range 0 40) (oneof_array pieces) in
+  let blocks = list_size (int_range 1 6) (oneof_list template_blocks) in
+  map (String.concat "") (oneof [ fragments; blocks ])

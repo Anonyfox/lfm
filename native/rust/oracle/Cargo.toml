@@ -1,0 +1,12 @@
+[package]
+name = "lfm-template-oracle"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+# A separate dependency graph, never a member or dependency of lfm-native.
+[workspace]
+
+[dependencies]
+minijinja = { version = "=2.24.0", features = ["json", "preserve_order", "fuel"] }
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
