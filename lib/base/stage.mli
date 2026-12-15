@@ -73,6 +73,26 @@ val get :
   'b
 (** [get stage page input make] reuses a complete answer while its inputs and reads agree. *)
 
+type retained
+(** The immutable names of cached files used by one stage result. *)
+
+val with_cache : string -> (unit -> 'a) -> 'a * string list
+(** Scope the disk cache to this call. Return the file names used, including nested stage hits and
+    worker jobs. An exception discards the collection. *)
+
+val cache_file : string -> string option
+(** Retain this name for the current result. Return its path when a disk cache is active. *)
+
+val get_with_files :
+  ?equal:('a -> 'a -> bool) ->
+  ?valid_value:('b -> bool) ->
+  ('a, 'b * retained) t ->
+  string ->
+  'a ->
+  (unit -> 'b) ->
+  'b
+(** Like {!get}, remembering the result's cache files and retaining them again on a hit. *)
+
 val find :
   ?equal:('a -> 'a -> bool) -> ?valid_value:('b -> bool) -> ('a, 'b) t -> string -> 'a -> 'b option
 (** The previous result if its inputs, reads and [valid_value] still agree, [None] otherwise. *)

@@ -93,9 +93,45 @@ let forget scope =
 
 let with_run run f = Thread_local.with_value current run f
 
+(* Content-addressed outputs have a different lifetime from source reads. A hit
+   keeps the files its result used, without making them inputs that invalidate it.
+   A worker contributes to the same set as the stage that scheduled it. *)
+module Names = Set.Make (String)
+
+type retained = Names.t
+type cache = { directory : string option; names : retained Atomic.t }
+
+let cache : cache Thread_local.t = Thread_local.create ()
+
+let retain c names =
+  let rec add () =
+    let old = Atomic.get c.names in
+    if not (Atomic.compare_and_set c.names old (Names.union old names)) then add ()
+  in
+  if not (Names.is_empty names) then add ()
+
+let cache_file name =
+  match Thread_local.get cache with
+  | None -> None
+  | Some c ->
+      retain c (Names.singleton name);
+      Option.map (fun d -> Filename.concat d name) c.directory
+
+let collect directory make =
+  let c = { directory; names = Atomic.make Names.empty } in
+  let value = Thread_local.with_value cache (Some c) make in
+  (value, Atomic.get c.names)
+
+let with_cache dir make =
+  let value, names = collect (Some dir) make in
+  (value, Names.elements names)
+
 let worker () =
   let run = Thread_local.get current and observer = Fs.observing () in
-  fun f -> with_run run (fun () -> Fs.observing_with observer f)
+  let files = Thread_local.get cache in
+  fun f ->
+    with_run run (fun () ->
+        Thread_local.with_value cache files (fun () -> Fs.observing_with observer f))
 
 (* The executable's identity is fixed for the lifetime of this process, even if replaced on disk. *)
 let build_id =
@@ -276,6 +312,20 @@ let get ?equal ?valid_value ?keep memo page input make =
   match find ?equal ?valid_value memo page input with
   | Some v -> v
   | None -> compute ?keep memo page input make
+
+(* Capture names even without a disk cache. A memory-only build may warm
+   a stage subsequently used by the same site's publishing compile. *)
+let get_with_files ?equal ?(valid_value = fun _ -> true) memo page input make =
+  let parent = Thread_local.get cache in
+  let directory = Option.bind parent (fun c -> c.directory) in
+  let value, names =
+    get ?equal
+      ~valid_value:(fun (v, _) -> valid_value v)
+      memo page input
+      (fun () -> collect directory make)
+  in
+  Option.iter (fun c -> retain c names) parent;
+  value
 
 (* Native engines return one answer per request, in order. Send only the misses,
    then put them back in their original places. *)

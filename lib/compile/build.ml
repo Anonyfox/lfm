@@ -416,7 +416,7 @@ let pipeline ?schedule ?preview ~par ~today (project : Discover.project) =
                             Some (model.site, comps, printable_look briefs p id)
                           else None
                         in
-                        Stage.get products_stage folder
+                        Stage.get_with_files products_stage folder
                           (ctx.config, p.path, paths, ctx.base, ctx.served, printable)
                         @@ fun () ->
                         (* Native layouts can open fonts and images directly. *)

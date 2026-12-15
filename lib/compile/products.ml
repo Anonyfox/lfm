@@ -12,7 +12,7 @@ let all ~paths ~own ~find (ctx : D.Context.t) =
   in
   let input = ((ctx.config, ctx.path, ctx.base, ctx.served, paths), own) in
   fst
-    (Stage.get ~equal ~valid_value bundles ctx.dir input (fun () ->
+    (Stage.get_with_files ~equal ~valid_value bundles ctx.dir input (fun () ->
          let reads = ref [] in
          let find path id =
            let value = find path id in

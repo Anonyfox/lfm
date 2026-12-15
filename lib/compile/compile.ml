@@ -128,8 +128,10 @@ let brief (b : Brief.page) =
 let held ?(publish = true) ?schedule ?preview ~par project =
   let root = root_of project in
   (* Listing images are kept beside the page images, by their content (design 6.6). *)
-  Lfm_deliver.Painted.at (Filename.concat root ".lfm/listing");
-  let r = Build.compile ?schedule ?preview ~par project in
+  let r, listing =
+    Lfm_deliver.Painted.at (Filename.concat root ".lfm/listing") (fun () ->
+        Build.compile ?schedule ?preview ~par project)
+  in
   Option.iter Schedule.check schedule;
   Prof.count "files probed or hashed" r.images.read;
   let summary =
@@ -155,7 +157,10 @@ let held ?(publish = true) ?schedule ?preview ~par project =
     let live = Option.is_some preview && not r.partial in
     let files = (r.outputs, r.distribution, r.previews) in
     match if live then Stage.find ~equal:same_files swaps dir files else None with
-    | Some published -> { summary with published }
+    | Some published ->
+        (* A live swap hit certifies an unchanged, fully published generation. *)
+        Lfm_deliver.Painted.sweep listing;
+        { summary with published }
     | None -> (
         match
           Prof.stage "publish" (fun () ->
@@ -165,9 +170,7 @@ let held ?(publish = true) ?schedule ?preview ~par project =
         with
         | Ok warnings ->
             (* After a full build, the cache keeps only what this site uses (6.3). *)
-            if not r.partial then (
-              Media.sweep ~cache:r.images.cache ~used:r.images.used;
-              Lfm_deliver.Painted.sweep ());
+            if not r.partial then Media.sweep ~cache:r.images.cache ~used:r.images.used;
             (* Store packages (6.6), published the same way beside the output; a folder left from an
            earlier build is brought up to date too, emptied when nothing sells in shops now. *)
             let shelf = Build.distribution_dir project in
@@ -190,6 +193,7 @@ let held ?(publish = true) ?schedule ?preview ~par project =
                     [ Printf.sprintf "The previews were not written: %s." f ]
             in
             let warnings = warnings @ shelf_warnings @ preview_warnings in
+            if (not r.partial) && warnings = [] then Lfm_deliver.Painted.sweep listing;
             let published = dir :: shelf_published in
             if live && warnings = [] then
               ignore
@@ -766,3 +770,88 @@ let%test "the exemptions line counts data-reason per page, most first; none, no 
   let p name reasons = { Lfm_check.Site.name; scores = Lfm_check.Lighthouse.none; reasons } in
   reasons_line [ p "/a/" 1; p "/b/" 0; p "/c/" 3 ] = Some "data-reason  4 exemptions: /c/ 3, /a/ 1"
   && reasons_line [ p "/a/" 0 ] = None
+
+let%test
+    "only a successful full publication retires old listing files [budget 600ms: four site builds]"
+    =
+  site_with [ "a"; "b" ] @@ fun root ->
+  let file = Filename.concat root (".lfm/listing/" ^ Lfm_deliver.Painted.key [ "old" ] ^ ".jpg") in
+  Fs.write_atomic file "keep";
+  let stays () = Fs.read file = Some "keep" in
+  let page = Filename.concat root "a/page.html" in
+  let html = Fs.read_exn page in
+  let partial = targets [ Filename.concat root "a" ] in
+  let project = Result.get_ok (Discover.discover Project.fs root) in
+  partial.published <> [] && stays ()
+  && (held ~publish:false ~par:Lfm_par.sequential project).published = []
+  && stays ()
+  && (Fs.write_atomic page "{{";
+      (targets [ root ]).published = [] && stays ())
+  &&
+  (Fs.write_atomic page html;
+   (targets [ root ]).published <> [] && not (Sys.file_exists file))
+
+let%test
+    "a shop keeps every listing through full rebuilds, a live swap hit and another page's compile \
+     [budget 6000ms: a real two-language shop, warm builds and removal]" =
+  site_with [ "budget"; "other" ] @@ fun root ->
+  Lfm_deliver.Painted.forget ();
+  let write rel = Fs.write_atomic (Filename.concat root rel) in
+  write "lfm-root.json"
+    {|{"url":"https://c.dev","language":"en","description":"A test page.","seller":{"name":"Fox & Co"}}|};
+  List.iter
+    (fun f ->
+      match Fs.read (Filename.concat "../spreadsheet/testdata/budget" f) with
+      | Some s -> write ("budget/deliverables/spreadsheet/" ^ f) s
+      | None -> failwith f)
+    [ "workbook.json"; "concept.md"; "listing.md"; "listing.de.md" ];
+  let sheets =
+    {|"sheets":{"en":"https://docs.google.com/spreadsheets/d/1AbCdEfGhIjKlMnOpQrStUvWxYz/edit","en-example":"https://docs.google.com/spreadsheets/d/2AbCdEfGhIjKlMnOpQrStUvWxYz/edit","de":"https://docs.google.com/spreadsheets/d/3AbCdEfGhIjKlMnOpQrStUvWxYz/edit","de-example":"https://docs.google.com/spreadsheets/d/4AbCdEfGhIjKlMnOpQrStUvWxYz/edit"}|}
+  in
+
+  write "budget/lfm.json"
+    ({|{"title":"Budget","deliverables":{"spreadsheet":{"sell":"shops",|} ^ sheets ^ "}}}");
+  let dir = Filename.concat root ".lfm/listing" in
+  let files () =
+    Fs.entries dir |> List.sort compare
+    |> List.map (fun name -> (name, Digest.file (Filename.concat dir name)))
+  in
+  let full () =
+    let project = Result.get_ok (Discover.discover Project.fs root) in
+    Stage.run ~scope:root ~ambient:(Build.ambient (Lfm_research.Day.today ())) @@ fun () ->
+    let s = held ~preview:ignore ~par:Lfm_par.sequential project in
+    s.published <> []
+  in
+  let first = full () in
+  let live = files () in
+  let dir_id () = Fs.identity (Filename.concat root "_output") in
+  let first_dir = dir_id () in
+  write (".lfm/listing/" ^ Lfm_deliver.Painted.key [ "obsolete" ] ^ ".jpg") "old";
+  let again () = full () && files () = live in
+  let unchanged = first && List.length live = 14 && again () && dir_id () = first_dir && again () in
+  let partial = targets [ Filename.concat root "other" ] in
+  let preserved = partial.published <> [] && files () = live in
+  Unix.rename (Filename.concat root "budget/deliverables") (Filename.concat root ".removed");
+  write "budget/lfm.json" {|{"title":"Budget"}|};
+  (* Primary publication succeeds, but the old shop cannot be replaced. *)
+  let shelf = Filename.concat root "_distribution" in
+  let blocked = Filename.concat root ".lfm/blocked" in
+  Fs.mkdir_p blocked;
+  Unix.rename shelf (Filename.concat blocked "shop");
+  Unix.symlink (Filename.concat blocked "shop") shelf;
+  let failed =
+    Unix.chmod blocked 0o555;
+    Fun.protect ~finally:(fun () -> Unix.chmod blocked 0o755) (fun () -> targets [ root ])
+  in
+  let retained =
+    failed.published <> []
+    && files () = live
+    && List.exists
+         (fun (d : Diagnostic.t) -> d.rule = Rule.id Compile_rules.leftover)
+         failed.findings
+  in
+  Unix.unlink shelf;
+  Unix.rename (Filename.concat blocked "shop") shelf;
+  let removed = full () && files () = [] in
+  Lfm_deliver.Painted.forget ();
+  unchanged && preserved && retained && removed
