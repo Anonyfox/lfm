@@ -130,8 +130,10 @@ impl Matcher<'_> {
         selectors(list).into_iter().any(|s| {
             let base = base_selector(&s);
             if let Some(&m) = self.cache.get(&base) { return m; }
-            let m = match self.doc.query_selector_all(&base) {
-                Ok(nodes) => nodes.iter().any(|n| self.shown.contains(n)),
+            // Each shown element tested until one matches: the same answer as every match in the
+            // document intersected with them, without walking the rest of the page.
+            let m = match self.doc.try_parse_selector_list(&base) {
+                Ok(sel) => self.shown.iter().any(|&n| self.doc.get_node(n).is_some_and(|x| x.matches_selector_raw(&sel))),
                 Err(_) => true,
             };
             self.cache.insert(base, m);
