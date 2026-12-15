@@ -19,17 +19,23 @@ val gate :
   string option
 (** The reason to block this turn. [None] when the work can finish. *)
 
+type delta
+(** Changes to the findings and phase notes visible to one cursor. *)
+
+val delta :
+  ?present:(string -> bool) ->
+  seen:Set.Make(String).t ->
+  previous_next:string ->
+  previous_progress:string ->
+  progress:string ->
+  next:string option ->
+  (string * Diagnostic.t) list ->
+  Set.Make(String).t * delta
+(** Current visible keys and changes in verdict order. [present] checks the full site when findings
+    are filtered by ownership. [next = None] omits the step when no page is in scope. *)
+
 val difference :
-  root:string ->
-  name:string ->
-  ms:float ->
-  errors:int ->
-  warnings:int ->
-  fresh:Diagnostic.t list ->
-  fixed:int ->
-  tick:bool ->
-  notes:string list ->
-  string
+  root:string -> name:string -> ms:float -> tick:bool -> prefix:string list -> delta -> string
 (** The new or fixed findings, progress or clean tick. Empty when nothing changed. *)
 
 val cap : string -> string

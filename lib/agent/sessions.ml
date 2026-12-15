@@ -268,14 +268,17 @@ let answer t id ~name ~ms ~printed =
     let owned f =
       mine t id c f && (caused id f || (f.born > 0 && (f.born > c.last || S.mem f.key c.seen)))
     in
-    let known = List.filter owned (Ownership.all t.ownership) in
-    let fresh = List.filter_map (fun f -> if S.mem f.key c.seen then None else Some f.d) known in
-    let fixed = S.fold (fun k n -> if Ownership.mem t.ownership k then n else n + 1) c.seen 0 in
-    let errors = List.length (List.filter error known) in
+    let findings =
+      List.filter_map
+        (fun f -> if owned f then Some (f.key, f.d) else None)
+        (Ownership.all t.ownership)
+    in
     let _, next, progress = phase t c.work in
-    let notes =
-      (if progress <> "" && progress <> c.progress then [ progress ] else [])
-      @ if next <> "" && next <> c.next then [ "next  " ^ next ] else []
+    let seen, delta =
+      Feedback.delta ~present:(Ownership.mem t.ownership) ~seen:c.seen ~previous_next:c.next
+        ~previous_progress:c.progress ~progress
+        ~next:(if next = "" then None else Some next)
+        findings
     in
     let old =
       List.filter
@@ -284,33 +287,29 @@ let answer t id ~name ~ms ~printed =
           && not (intersects c.pages f || live t f || S.mem f.key c.named))
         (Ownership.all t.ownership)
     in
-    let notes =
+    let prefix =
       match old with
-      | [] -> notes
+      | [] -> []
       | first :: _ ->
           List.iter (fun f -> c.named <- S.add f.key c.named) old;
           Printf.sprintf "%s already there · %s %s · lfm compile shows all"
             (Human.plural (List.length old) "error")
             (Rule_id.to_string first.d.rule) (Feedback.where t.root first.d)
-          :: notes
+          :: []
     in
     let tick =
       c.tick
       && not (List.exists (fun f -> error f && intersects c.pages f) (Ownership.all t.ownership))
     in
     c.claimed <- false;
-    c.seen <- S.of_list (List.map (fun f -> f.key) known);
+    c.seen <- seen;
     c.last <- t.generation;
     c.next <- next;
     c.progress <- progress;
     c.tick <- false;
     c.reached <- S.empty;
     let text =
-      if printed then ""
-      else
-        Feedback.difference ~root:t.root ~name ~ms ~errors
-          ~warnings:(List.length known - errors)
-          ~fresh ~fixed ~tick ~notes
+      if printed then "" else Feedback.difference ~root:t.root ~name ~ms ~tick ~prefix delta
     in
     let frames = S.elements c.frames in
     c.frames <- S.empty;

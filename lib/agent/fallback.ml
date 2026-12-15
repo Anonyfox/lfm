@@ -1,4 +1,5 @@
 open Lfm_base
+module S = Set.Make (String)
 module D = Lfm_site.Discover
 
 (* How the agent calls the place: the page it edited, else the site's folder. *)
@@ -49,17 +50,15 @@ let feedback ~key ~root ~name ~(cursor : cursor option) (v : Verdict.t) =
   if Option.map (fun (c : cursor) -> c.digest) cursor = Some v.digest then ""
   else
     let was f = match cursor with None -> "" | Some c -> f c in
-    let table keys = List.to_seq keys |> Seq.map (fun k -> (k, ())) |> Hashtbl.of_seq in
-    let seen = table (match cursor with Some c -> c.seen | None -> []) in
-    let keys = table (List.map key v.findings) in
-    let fresh = List.filter (fun d -> not (Hashtbl.mem seen (key d))) v.findings in
-    let fixed = Hashtbl.fold (fun k () n -> if Hashtbl.mem keys k then n else n + 1) seen 0 in
-    let notes =
-      (if v.progress <> "" && v.progress <> was (fun c -> c.progress) then [ v.progress ] else [])
-      @ if v.next <> was (fun c -> c.next) then [ "next  " ^ v.next ] else []
+    let seen = match cursor with None -> S.empty | Some c -> S.of_list c.seen in
+    let _, delta =
+      Feedback.delta ~seen
+        ~previous_next:(was (fun c -> c.next))
+        ~previous_progress:(was (fun c -> c.progress))
+        ~progress:v.progress ~next:(Some v.next)
+        (List.map (fun d -> (key d, d)) v.findings)
     in
-    Feedback.difference ~root ~name ~ms:v.ms ~errors:(Verdict.errors v)
-      ~warnings:(Verdict.warnings v) ~fresh ~fixed ~tick:(cursor = None) ~notes
+    Feedback.difference ~root ~name ~ms:v.ms ~tick:(cursor = None) ~prefix:[] delta
 
 let check ~par ~wait ~borrowed ~printed ~stop ~root ~file ~harness ~session =
   let cf = cursor_file root harness session in
@@ -94,3 +93,52 @@ let check ~par ~wait ~borrowed ~printed ~stop ~root ~file ~harness ~session =
             save v.digest;
             reason
         | None -> "")
+
+let%test "fallback delta keeps multiplicity, counts a fixed key once and orders phase notes" =
+  let key (d : Diagnostic.t) = d.message in
+  let cursor =
+    Some
+      {
+        digest = "old";
+        seen = [ "gone"; "gone"; "kept" ];
+        blocked = "";
+        next = "collect";
+        progress = "one";
+      }
+  in
+  let warning message =
+    Rule.at Lfm_compile.Compile_rules.stale "/site/p" message ~fix:"Review it."
+  in
+  let v : Verdict.t =
+    {
+      digest = "new";
+      pages = 1;
+      ms = 12.;
+      time = 0.;
+      published = false;
+      scores = [];
+      findings = List.map warning [ "kept"; "added"; "added" ];
+      next = "design";
+      progress = "two";
+      unfinished = "design";
+    }
+  in
+  let render v = feedback ~key ~root:"/site" ~name:"site" ~cursor v in
+  let outputs =
+    [
+      render v;
+      render { v with digest = "old" };
+      render { v with findings = [ warning "kept" ]; next = ""; progress = "" };
+    ]
+  in
+  outputs
+  = [
+      "lfm site · 0 errors · 3 warnings (fixed 1, new 2) · 12 ms\n\
+       two\n\
+       next  design\n\
+       warn build.stale p\n\
+       added\n\
+       fix: Review it.";
+      "";
+      "lfm site · 0 errors · 1 warning (fixed 1, new 0) · 12 ms\nnext  ";
+    ]

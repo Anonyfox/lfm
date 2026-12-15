@@ -130,7 +130,36 @@ let gate ~root ~name ~errors ~phase ~next =
               name phase next))
   | [] -> None
 
-let difference ~root ~name ~ms ~errors ~warnings ~fresh ~fixed ~tick ~notes =
+module S = Set.Make (String)
+
+type delta = {
+  errors : int;
+  warnings : int;
+  fresh : Diagnostic.t list;
+  fixed : int;
+  notes : string list;
+}
+
+let delta ?present ~seen ~previous_next ~previous_progress ~progress ~next findings =
+  (* Keep occurrences in verdict order, but count a disappeared identity once.
+     Live ownership can change without a finding leaving the site. *)
+  let current = List.fold_left (fun s (key, _) -> S.add key s) S.empty findings in
+  let present = match present with Some exists -> exists | None -> fun k -> S.mem k current in
+  let fixed = S.fold (fun k n -> if present k then n else n + 1) seen 0 in
+  let fresh = List.filter_map (fun (key, d) -> if S.mem key seen then None else Some d) findings in
+  let errors =
+    List.fold_left
+      (fun n (_, (d : Diagnostic.t)) -> if d.severity = Severity.Error then n + 1 else n)
+      0 findings
+  in
+  let notes =
+    (if progress <> "" && progress <> previous_progress then [ progress ] else [])
+    @ match next with Some step when step <> previous_next -> [ "next  " ^ step ] | _ -> []
+  in
+  (current, { errors; warnings = List.length findings - errors; fresh; fixed; notes })
+
+let difference ~root ~name ~ms ~tick ~prefix { errors; warnings; fresh; fixed; notes } =
+  let notes = prefix @ notes in
   match List.filter (fun (d : Diagnostic.t) -> d.severity = Severity.Error) fresh with
   | first :: rest -> error root first (List.length rest)
   | [] ->

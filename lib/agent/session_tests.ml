@@ -284,3 +284,26 @@ let%test "a fresh listener restores the two editors from the ledger without revi
   && Sessions.by next two = "bob"
   && Sessions.authors [ Sessions.observe next b ] = "person"
   && Sessions.people next = []
+
+let%test "live delta counts only owned fixes and gates once per verdict" =
+  site @@ fun t a b build ->
+  build [] [];
+  let mine = error a "first" and other = error b "second" in
+  build [ edit t "a" a; edit t "b" b ] [ other; mine ];
+  let take () =
+    let first = answer t "a" in
+    let block = gate t "a" in
+    [ first; block; gate t "a" ]
+  in
+  let initial = take () in
+  build [ edit t "b" b ] [ mine ];
+  let again = take () in
+  build [ edit t "a" a ] [];
+  let fixed = take () in
+  let block =
+    "index has 1 error: page.missing index/page.html first Fix it before finishing; lfm compile \
+     shows all."
+  in
+  initial = [ "error page.missing index/page.html\nfirst\nfix: Add the page."; block; "" ]
+  && again = [ ""; block; "" ]
+  && fixed = [ "lfm site · 0 errors · 0 warnings (fixed 1, new 0) · 12 ms"; ""; "" ]
