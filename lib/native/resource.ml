@@ -14,7 +14,7 @@ let resolve ~root file =
       if Fs.is_under ~dir:(Fs.realpath root) real then `Data (Fs.read real) else `Outside
     with Unix.Unix_error _ -> `Data None
 
-let call ~root engine f build decode =
+let call ?(resolve = resolve) ?(initial = []) ~root engine f build decode =
   let root = Fs.absolute root in
   let rec send resources =
     let w = Frame.writer () in
@@ -49,4 +49,4 @@ let call ~root engine f build decode =
         if fresh = [] then Error (engine ^ " requested the same resource twice")
         else send (List.map (fun file -> (file, resolve ~root file)) fresh @ resources)
   in
-  send []
+  send (List.map (fun file -> (file, resolve ~root file)) initial)

@@ -1,0 +1,68 @@
+// Built inside the pinned esbuild internal/fs package. Keep esbuild's path
+// arithmetic and zip wrapper. All source and resolver queries use the frame.
+package fs
+
+import (
+	"encoding/json"
+	"errors"
+	"strings"
+	"syscall"
+)
+
+type lfmFS struct {
+	*realFS
+	lookup func(string) (string, bool)
+}
+
+func LfmFS(read func(string) (string, bool), opts RealFSOptions) (FS, error) {
+	if read == nil {
+		return nil, errors.New("missing lfm filesystem")
+	}
+	fp := goFilepath{cwd: opts.AbsWorkingDir, pathSeparator: '/'}
+	return &zipFS{inner: &lfmFS{&realFS{fp: fp}, read}, zipFiles: make(map[string]*zipFile)}, nil
+}
+
+func (f *lfmFS) ReadDirectory(path string) (DirEntries, error, error) {
+	text, ok := f.lookup("dir:" + path)
+	if !ok {
+		return DirEntries{}, syscall.ENOENT, syscall.ENOENT
+	}
+	var names []struct {
+		Name, Link string
+		Dir        bool
+	}
+	if err := json.Unmarshal([]byte(text), &names); err != nil {
+		return DirEntries{}, err, err
+	}
+	d := MakeEmptyDirEntries(path)
+	for _, n := range names {
+		kind := FileEntry
+		if n.Dir {
+			kind = DirEntry
+		}
+		d.data[strings.ToLower(n.Name)] = &Entry{base: n.Name, kind: kind, symlink: n.Link}
+	}
+	return d, nil, nil
+}
+func (f *lfmFS) ReadFile(path string) (string, error, error) {
+	if b, ok := f.lookup(path); ok {
+		return b, nil, nil
+	}
+	return "", syscall.ENOENT, syscall.ENOENT
+}
+func (f *lfmFS) OpenFile(path string) (OpenedFile, error, error) {
+	b, e, raw := f.ReadFile(path)
+	if e != nil {
+		return nil, e, raw
+	}
+	return &InMemoryOpenedFile{Contents: []byte(b)}, nil, nil
+}
+func (f *lfmFS) ModKey(string) (ModKey, error)           { return ModKey{}, syscall.ENOSYS }
+func (f *lfmFS) EvalSymlinks(path string) (string, bool) { return f.lookup("real:" + path) }
+func (f *lfmFS) kind(dir, base string) (string, EntryKind) {
+	d, _, _ := f.ReadDirectory(dir)
+	if e, _ := d.Get(base); e != nil {
+		return e.symlink, e.kind
+	}
+	return "", 0
+}

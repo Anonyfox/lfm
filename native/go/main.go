@@ -19,6 +19,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"unsafe"
 
 	"github.com/evanw/esbuild/pkg/api"
@@ -51,7 +52,15 @@ type entry struct {
 	code     string
 }
 
+type resource struct {
+	Data    *blob
+	Outside bool
+	text    string
+}
+
 type request struct {
+	Resources map[string]*resource
+	Cwd       string
 	Entries   []entry `json:"entries"`
 	Modules   []entry `json:"modules"` // served from memory like entries, but not entry points
 	Minify    bool    `json:"minify"`
@@ -75,11 +84,12 @@ type output struct {
 }
 
 type response struct {
+	Need     []string            `json:"need,omitempty"`
 	Error    string              `json:"error,omitempty"` // the engine itself failed
 	Outputs  []output            `json:"outputs"`
 	Entries  map[string]string   `json:"entries"` // entry id -> output path
 	Imports  map[string][]string `json:"imports"` // output path -> chunks it imports
-	Inputs   []string            `json:"inputs"`  // files read from disk, absolute: what a cached answer depends on
+	Inputs   []string            `json:"inputs"`  // resolved inputs, absolute: what a cached answer depends on
 	Errors   []message           `json:"errors"`
 	Warnings []message           `json:"warnings"`
 }
@@ -145,29 +155,39 @@ func lfm_js_bundle(req *C.uchar, length C.size_t, outLen *C.size_t) (answer *C.u
 			list[i].code = string(b)
 		}
 	}
+	for _, item := range r.Resources {
+		if item.Data != nil {
+			data, err := f.blob(*item.Data)
+			if err != nil {
+				return reply(response{Error: err.Error()}, outLen)
+			}
+			item.text = string(data)
+		}
+	}
 	return reply(bundle(r), outLen)
 }
 
 func bundle(r request) response {
 	resp := response{Outputs: []output{}, Entries: map[string]string{}, Imports: map[string][]string{}, Inputs: []string{}, Errors: []message{}, Warnings: []message{}}
-	cwd, err := os.Getwd()
-	if err != nil {
-		resp.Error = "no working folder: " + err.Error()
-		return resp
+	cwd := r.Cwd
+	var guard sync.Mutex
+	pending := map[string]bool{}
+	lookup := func(path string) (string, bool) {
+		if item, ok := r.Resources[path]; ok {
+			return item.text, item.Data != nil
+		}
+		guard.Lock()
+		pending[path] = true
+		guard.Unlock()
+		return "", false
 	}
-	// One spelling for every path: a folder reached through a link (macOS's /var is /private/var)
-	// would otherwise name the same file twice, and esbuild's metafile, relative to the working folder,
-	// would no longer match the entries.
-	cwd = canonical(cwd)
 	byPath := map[string]entry{}
 	paths := []string{}
 	for _, e := range r.Entries {
-		e.Path = canonical(e.Path)
 		byPath[e.Path] = e
 		paths = append(paths, e.Path)
 	}
 	for _, m := range r.Modules {
-		m.Path = canonical(m.Path)
 		byPath[m.Path] = m
 	}
 	if len(paths) == 0 {
@@ -175,40 +195,48 @@ func bundle(r request) response {
 	}
 	// Rendered entries and modules need not exist on disk: they resolve to themselves and are served
 	// from memory. One map lookup per path; anything else falls through to esbuild's own resolution.
+	const outside = "this import leads outside the site; keep scripts and packages inside it"
+	escapes := func(p string) bool {
+		rel, err := filepath.Rel(r.Root, p)
+		return err != nil || rel == ".." || strings.HasPrefix(rel, "../")
+	}
 	plugin := api.Plugin{
 		Name: "lfm-rendered-entries",
 		Setup: func(b api.PluginBuild) {
 			b.OnResolve(api.OnResolveOptions{Filter: ".*"}, func(a api.OnResolveArgs) (api.OnResolveResult, error) {
-				if p := canonical(a.Path); filepath.IsAbs(a.Path) {
+				if p := filepath.Clean(a.Path); filepath.IsAbs(a.Path) {
+					// Rendered imports can name the same module through the
+					// site's original spelling, e.g. /var vs /private/var.
+					if _, ok := byPath[p]; !ok {
+						if real, found := lookup("canonical:" + p); found {
+							p = real
+						}
+					}
 					if _, ok := byPath[p]; ok {
 						return api.OnResolveResult{Path: p, Namespace: "file"}, nil
 					}
 				}
+				// Ancestor directories are deliberately absent from the frame.
+				// Reject explicit escapes before the resolver treats them as missing.
+				p := a.Path
+				if strings.HasPrefix(p, "../") || strings.HasPrefix(p, "./") {
+					p = filepath.Join(a.ResolveDir, p)
+				}
+				if filepath.IsAbs(p) && escapes(p) {
+					return api.OnResolveResult{Errors: []api.Message{{Text: outside}}}, nil
+				}
 				return api.OnResolveResult{}, nil
 			})
-			// Every file read from disk lies inside the site, where its symlinks lead included.
-			root := filepath.Clean(r.Root)
-			realRoot, err := filepath.EvalSymlinks(root)
-			if err != nil {
-				realRoot = root
-			}
+			// The resolver supplies canonical paths. The frame also rejects
+			// symlinks across the site boundary when loading the actual bytes.
 			b.OnLoad(api.OnLoadOptions{Filter: ".*", Namespace: "file"}, func(a api.OnLoadArgs) (api.OnLoadResult, error) {
 				if _, ok := byPath[a.Path]; ok {
 					return api.OnLoadResult{}, nil
 				}
-				inside := func(p, base string) bool {
-					rel, err := filepath.Rel(base, p)
-					return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
-				}
-				real, err := filepath.EvalSymlinks(a.Path)
-				if err != nil {
-					real = a.Path
-				}
-				// esbuild hands over paths with symlinks already followed, so both sides are compared
-				// resolved.
-				if !inside(real, realRoot) {
+				item := r.Resources[a.Path]
+				if escapes(a.Path) || (item != nil && item.Outside) {
 					return api.OnLoadResult{Errors: []api.Message{{
-						Text: "this import leads outside the site; keep scripts and packages inside it",
+						Text: outside,
 					}}}, nil
 				}
 				return api.OnLoadResult{}, nil
@@ -229,7 +257,7 @@ func bundle(r request) response {
 			})
 		},
 	}
-	res := api.Build(api.BuildOptions{
+	options := api.BuildOptions{
 		EntryPoints:       paths,
 		Bundle:            true,
 		Splitting:         r.Splitting,
@@ -247,7 +275,24 @@ func bundle(r request) response {
 		Plugins:           []api.Plugin{plugin},
 		LogLevel:          api.LogLevelSilent,
 		AbsWorkingDir:     cwd,
+	}
+	// The ordinary Go toolchain can still test the protocol without the
+	// vendor patch. A bundle without the binding must fail closed.
+	binder, ok := any(&options).(interface {
+		LfmBind(func(string) (string, bool))
 	})
+	if !ok {
+		return response{Error: "esbuild was built without the lfm filesystem binding"}
+	}
+	binder.LfmBind(lookup)
+	res := api.Build(options)
+	if len(pending) > 0 {
+		for name := range pending {
+			resp.Need = append(resp.Need, name)
+		}
+		sort.Strings(resp.Need)
+		return resp
+	}
 	resp.Errors = messages(cwd, res.Errors)
 	resp.Warnings = messages(cwd, res.Warnings)
 	if len(res.Errors) > 0 {
@@ -347,24 +392,3 @@ func init() {
 }
 
 func main() {}
-
-// canonical is a path with the links of its nearest existing folder resolved: rendered entries and
-// modules need not exist on disk, but the folder they sit in does.
-func canonical(p string) string {
-	p = filepath.Clean(p)
-	if !filepath.IsAbs(p) {
-		return p
-	}
-	rest := ""
-	for dir := p; ; {
-		if real, err := filepath.EvalSymlinks(dir); err == nil {
-			return filepath.Join(real, rest)
-		}
-		parent := filepath.Dir(dir)
-		if parent == dir {
-			return p
-		}
-		rest = filepath.Join(filepath.Base(dir), rest)
-		dir = parent
-	}
-}

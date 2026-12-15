@@ -84,7 +84,12 @@ if [ ! -f "$dir/.complete" ]; then
     (cd "$here/rust" && LFM_NATIVE_KEY="$key" CARGO_TARGET_DIR="$target" cargo build --profile "$profile" --locked --quiet)
     cp "$target/$profile/liblfm_native.a" "$tmp/liblfm_rs.a"
     # netgo and osusergo: Go's own resolver and user lookup, so a static binary needs no libc NSS.
-    (cd "$here/go" && CGO_ENABLED=1 go build -mod=readonly -buildmode=c-archive -trimpath -tags netgo,osusergo -ldflags="-s -w" -o "$tmp/liblfm_go.a" .)
+    # esbuild exposes its filesystem internally. Bind it in a temporary
+    # vendor tree, never changing the Go cache or the checkout.
+    cp -R "$here/go" "$tmp/go"
+    (cd "$tmp/go" && go mod vendor && go run -mod=vendor ./bindfs &&
+      CGO_ENABLED=1 go build -mod=vendor -buildmode=c-archive -trimpath -tags netgo,osusergo -ldflags="-s -w" -o "$tmp/liblfm_go.a" .)
+    rm -rf "$tmp/go"
     rm -f "$tmp/liblfm_go.h"
   fi
   touch "$tmp/.complete"

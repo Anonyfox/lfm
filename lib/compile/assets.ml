@@ -124,9 +124,8 @@ type kind =
 
 type item = { shared : bool; code : string; kind : kind }
 
-(* ── JS bundles kept between compiles of one process: the same request answers the same while the
-   files esbuild read from disk are unchanged ── *)
-
+(* One stage for the entire split bundle. The resolver asks Fs for directory
+   entries, config files and transitive imports while actually resolving them. *)
 let bundles = Stage.create ()
 
 (* esbuild splits chunks across entries. Keep the whole answer together. Besides the files it
@@ -134,27 +133,7 @@ let bundles = Stage.create ()
 let bundle ~splitting ~outdir ~root ~modules entries =
   let keep = function Ok (r : N.Js.result) -> r.errors = [] | Error _ -> false in
   Stage.get ~keep bundles root (splitting, outdir, modules, entries) @@ fun () ->
-  let r = N.Js.bundle ~minify:true ~splitting ~outdir ~root ~modules entries in
-  Result.iter
-    (fun (js : N.Js.result) ->
-      let seen = Hashtbl.create 32 in
-      let rec folder d =
-        if (not (Hashtbl.mem seen d)) && Fs.is_under ~dir:root d then (
-          Hashtbl.add seen d ();
-          ignore (Fs.entries d);
-          List.iter
-            (fun file -> ignore (Fs.stamp (Filename.concat d file)))
-            [ "package.json"; "tsconfig.json"; "jsconfig.json" ];
-          if d <> root then folder (Filename.dirname d))
-      in
-      List.iter
-        (fun f ->
-          ignore (Fs.stamp f);
-          folder (Filename.dirname f))
-        js.inputs;
-      List.iter (fun (e : N.Js.entry) -> folder (Filename.dirname e.path)) modules)
-    r;
-  r
+  N.Js.bundle ~minify:true ~splitting ~outdir ~root ~modules entries
 
 (* ── Assembly, stage by stage: each stage returns its findings ── *)
 

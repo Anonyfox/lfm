@@ -1,4 +1,4 @@
-(* esbuild: every page's JS in one call (native/go/main.go). *)
+(* esbuild: one entry per page (native/go/main.go). *)
 open Engine
 
 type loader = Js | Ts | Tsx | Jsx
@@ -16,11 +16,53 @@ type result = {
 
 let loader_name = function Js -> "js" | Ts -> "ts" | Tsx -> "tsx" | Jsx -> "jsx"
 
+open Lfm_base
+
+(* Resolve the nearest existing ancestor. Rendered entries need not exist. *)
+let real path = try Some (Fs.realpath path) with Unix.Unix_error _ -> None
+
+let rec canonical path =
+  match real path with
+  | Some actual -> actual
+  | None ->
+      let parent = Filename.dirname path in
+      if parent = path then path else Filename.concat (canonical parent) (Filename.basename path)
+
+(* esbuild also reads directory entries while resolving extensionless imports
+   and package manifests. Its own resolver selects the files to request. *)
+let resolve ~root name =
+  match (Text.drop_prefix ~prefix:"dir:" name, Text.drop_prefix ~prefix:"real:" name) with
+  (* esbuild walks down from /. Only the next component on the way to
+     the site exists above it. Host npm/config files are never inputs. *)
+  | Some dir, _ when dir <> root && Fs.is_under ~dir root ->
+      let next = List.hd (String.split_on_char '/' (Fs.relative ~base:dir root)) in
+      `Data
+        (Some (Json.to_string (`List [ `Assoc [ ("name", `String next); ("dir", `Bool true) ] ])))
+  | Some dir, _ when not (Fs.is_under ~dir:root dir) -> `Data None
+  | Some dir, _ ->
+      let entry (e : Fs.entry) =
+        let path = Filename.concat dir e.name in
+        let link = if e.kind = Link then real path else None in
+        let directory = e.kind = Dir || (e.kind = Link && Fs.directory path) in
+        `Assoc
+          ([ ("name", `String e.name); ("dir", `Bool directory) ]
+          @ Option.fold ~none:[] ~some:(fun p -> [ ("link", `String p) ]) link)
+      in
+      `Data
+        (Option.map
+           (fun names -> Json.to_string (`List (List.map entry names)))
+           (Fs.list ~follow:false dir))
+  | _, Some file -> `Data (real file)
+  | _ -> (
+      match Text.drop_prefix ~prefix:"canonical:" name with
+      | Some file -> `Data (Some (canonical file))
+      | None -> Resource.resolve ~root name)
+
 let enc w (e : entry) =
   `Assoc
     [
       ("id", `String e.id);
-      ("path", `String e.path);
+      ("path", `String (canonical (Fs.absolute e.path)));
       ("code_blob", Frame.blob w e.code);
       ("loader", `String (loader_name e.loader));
     ]
@@ -30,20 +72,25 @@ let empty = { outputs = []; entries = []; imports = []; inputs = []; errors = []
 let bundle ~minify ~splitting ~outdir ~root ?(modules = []) (entries : entry list) =
   if entries = [] then Ok empty
   else
-    let w = Frame.writer () in
-    let request =
-      Frame.encode w
-        (`Assoc
-           [
-             ("minify", `Bool minify);
-             ("splitting", `Bool splitting);
-             ("outdir", `String outdir);
-             ("root", `String root);
-             ("entries", `List (List.map (enc w) entries));
-             ("modules", `List (List.map (enc w) modules));
-           ])
+    let root = canonical (Fs.absolute root) in
+    let build w =
+      [
+        ("cwd", `String (Fs.absolute "."));
+        ("minify", `Bool minify);
+        ("splitting", `Bool splitting);
+        ("outdir", `String outdir);
+        ("root", `String root);
+        ("entries", `List (List.map (enc w) entries));
+        ("modules", `List (List.map (enc w) modules));
+      ]
     in
-    call "esbuild" js_bundle request (fun v blob ->
+    (* Supply the synthetic parent chain in the first frame so an absolute
+       site path costs no additional requests as it gets deeper. *)
+    let rec parents names path =
+      let parent = Filename.dirname path in
+      if parent = path then names else parents (("dir:" ^ parent) :: names) parent
+    in
+    Resource.call ~resolve ~initial:(parents [] root) ~root "esbuild" js_bundle build (fun v blob ->
         let obj k =
           match opt k v with Some (`Assoc l) -> l | Some `Null | None -> [] | _ -> malformed k
         in
@@ -75,7 +122,7 @@ let%fixture ok = function Ok v -> v | Error e -> failwith e
 let%test
     "js: two entries share a chunk; errors and missing imports are located [budget 300ms: esbuild]"
     =
-  Lfm_testkit.with_temp_dir "lfm-native" @@ fun tmp ->
+  Fs.with_temp_tree "lfm-native" @@ fun tmp ->
   write tmp "shared.js" "export const greet = (n) => 'hi ' + n;";
   let e id code = { id; path = Filename.concat tmp (id ^ ".js"); code; loader = Js } in
   let r =
@@ -98,3 +145,41 @@ let%test
   match bad.errors with
   | e1 :: _ -> e1.line = 1 && e1.column > 1 && Filename.basename e1.file = "c.js"
   | [] -> false
+
+let%test
+    "js: resolve a package and its manifest entirely through Fs [budget 300ms: three esbuild \
+     bundles]" =
+  let open Lfm_base in
+  Fs.with_temp_tree "modules" @@ fun root ->
+  let pkg = Filename.concat root "node_modules/example" in
+  let select file = write pkg "package.json" (Printf.sprintf {|{"main":"%s.js"}|} file) in
+  write pkg "one.js" "export default 11";
+  write pkg "two.js" "export default 22";
+  let entry =
+    {
+      id = "app";
+      path = Filename.concat root "app.js";
+      loader = Js;
+      code = "import x from 'example'; console.log(x)";
+    }
+  in
+  let build () =
+    let r =
+      ok (bundle ~root ~outdir:(Filename.concat root "out") ~minify:true ~splitting:false [ entry ])
+    in
+    assert (r.errors = []);
+    (List.hd r.outputs).code
+  in
+  let memo = Stage.create () and calls = ref 0 in
+  let warm () =
+    Stage.run ~scope:root ~ambient:"same" (fun () ->
+        Stage.get memo root () (fun () ->
+            incr calls;
+            build ()))
+  in
+  select "one";
+  let a = warm () in
+  assert (warm () = a && !calls = 1);
+  select "two";
+  let b = warm () in
+  a <> b && b = build () && !calls = 2
