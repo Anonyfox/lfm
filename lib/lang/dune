@@ -39,9 +39,12 @@
 
 (library
  (name lfm_lang)
- (libraries lfm_base lfm_html lfm_native fennec_hunt_prop)
+ (libraries lfm_vocab lfm_base lfm_html lfm_native fennec_hunt_prop)
  (inline_tests
-  (backend fennec_hunt_runner))
+  (backend fennec_hunt_runner)
+  (deps
+   (glob_files data/pack/*.txt)
+   (glob_files data/tells/*.txt)))
  (preprocess
   (pps fennec_hunt_ppx)))
 
@@ -52,7 +55,7 @@
  (action
   (with-stdout-to
    tells_data.ml
-   (run gen/embed.exe %{deps}))))
+   (run gen/embed.exe --tells %{deps}))))
 
 (rule
  (targets pack_data.ml)
@@ -61,4 +64,4 @@
  (action
   (with-stdout-to
    pack_data.ml
-   (run gen/embed.exe %{deps}))))
+   (run gen/embed.exe --pack %{deps}))))

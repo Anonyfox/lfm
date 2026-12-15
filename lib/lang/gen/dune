@@ -1,3 +1,9 @@
+(library
+ (name lfm_vocab)
+ (modules pack tells)
+ (libraries lfm_base))
+
 (executable
  (name embed)
- (libraries lfm_base))
+ (modules embed)
+ (libraries lfm_base lfm_vocab))

@@ -1,62 +1,9 @@
-(* The vocabulary lives in data/tells/<lang>.txt, in sections; see en.txt for what each holds. *)
+include Lfm_vocab.Tells
 
-type t = {
-  habits : string list;
-  marked : string list;
-  stock : string list;
-  tells : string list;
-  repeated : string list;
-  unsourced : string list;
-}
-
-let parse text =
-  let empty = { habits = []; marked = []; stock = []; tells = []; repeated = []; unsourced = [] } in
-  let t, _ =
-    List.fold_left
-      (fun (t, section) line ->
-        let l = String.trim line in
-        if l = "" || l.[0] = '#' then (t, section)
-        else if l.[0] = '[' then (t, String.sub l 1 (String.length l - 2))
-        else
-          let marked, l =
-            match Lfm_base.Text.drop_prefix ~prefix:"! " l with
-            | Some e -> (true, e)
-            | None -> (false, l)
-          in
-          ( (match section with
-            | "habits" ->
-                {
-                  t with
-                  habits = l :: t.habits;
-                  marked = (if marked then l :: t.marked else t.marked);
-                }
-            | "stock" -> { t with stock = l :: t.stock }
-            | "tells" -> { t with tells = l :: t.tells }
-            | "repeated" -> { t with repeated = l :: t.repeated }
-            | "unsourced" -> { t with unsourced = l :: t.unsourced }
-            | s -> invalid_arg ("Tells: no section [" ^ s ^ "]")),
-            section ))
-      (empty, "") (String.split_on_char '\n' text)
-  in
-  {
-    habits = List.rev t.habits;
-    marked = List.rev t.marked;
-    stock = List.rev t.stock;
-    tells = List.rev t.tells;
-    repeated = List.rev t.repeated;
-    unsourced = List.rev t.unsourced;
-  }
-
-(* A hook needs no vocabularies. Load only the languages a check asks for. *)
+(* Dune emits immutable constants. A lookup touches only the requested language. *)
 let languages = List.map fst Tells_data.files
-let load = Once.table (fun lang -> Option.map parse (List.assoc_opt lang Tells_data.files))
-
-let find tag =
-  let lang = Lfm_base.Lang_tag.primary tag in
-  if List.mem lang languages then load lang else None
-
-let all () = List.map (fun lang -> (lang, Option.get (load lang))) languages
-let union f = List.concat_map (fun (_, t) -> f t) (all ())
+let find tag = List.assoc_opt (Lfm_base.Lang_tag.primary tag) Tells_data.files
+let union f = List.concat_map (fun (_, t) -> f t) Tells_data.files
 let words = Pack.words
 let anywhere = [ {|https?://|}; {|\[[0-9]+\]|} ]
 let sources tag = String.concat "|" (words (Pack.entries ~lang:tag "sources") :: anywhere)
@@ -186,6 +133,13 @@ let findings ?kinds ~lang texts =
     (fun h -> (lines.(h.text), message h, fix h.kind))
     (scan ?kinds ~lang (List.map snd texts))
 
+let%test "the generated tells data matches every source file in order" =
+  let read lang =
+    let text = Lfm_base.Fs.read_exn ("data/tells/" ^ lang ^ ".txt") in
+    (lang, parse text)
+  in
+  Tells_data.files = List.map read languages
+
 let%test "every language's vocabulary folds to ASCII, so names no capital letter" =
   List.for_all
     (fun (lang, t) ->
@@ -199,13 +153,13 @@ let%test "every language's vocabulary folds to ASCII, so names no capital letter
              sources lang;
            ])
       = [])
-    (all ())
+    Tells_data.files
 
 let%test "the eight languages, each with habits; marked words are habits" =
   languages = [ "de"; "en"; "es"; "fr"; "it"; "nl"; "pl"; "pt" ]
   && List.for_all
        (fun (_, t) -> t.habits <> [] && List.for_all (fun m -> List.mem m t.habits) t.marked)
-       (all ())
+       Tells_data.files
 
 let%test "a deliverable's tells: stock phrases, marked words, repeats, unsourced claims" =
   let kinds hs = List.map (fun h -> (h.text, h.kind, h.phrase)) hs in
