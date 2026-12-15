@@ -62,8 +62,9 @@ val folder : output:string -> distribution:string -> t -> string option
 (** Where its files are on disk once published: the download folder in the output folder [output],
     else its folder in the distribution folder [distribution]. *)
 
-val collisions : t list -> Lfm_base.Diagnostic.t list
-(** [deliver.path]: a product whose download or free folder another product already has. *)
+val collisions : ?reserved:(string * Kind.t * string) list -> t list -> Lfm_base.Diagnostic.t list
+(** [deliver.path]: a product whose download or free folder another product already has. [reserved]
+    lists folders, kinds and pages outside a partial build. *)
 
 val leaks : t list -> (string * string) list -> Lfm_base.Diagnostic.t list
 (** [deliver.leak]: a page (its template, the bytes it ships) that names a product's download

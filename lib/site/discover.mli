@@ -19,6 +19,9 @@ type page = {
   path : string;
       (** The page's URL path and ID (section 4): ["/"], ["/pricing"], ["/blog/post"]. *)
   dir : string;  (** Its folder. *)
+  products : string list;
+      (** Restrict this page to these product IDs. Empty selects the page itself and all its
+          products. *)
 }
 
 val template : page -> string

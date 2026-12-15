@@ -23,6 +23,13 @@ type art =
   | Generated  (** Made with an image model. *)
   | No_art  (** None, for a reason the plan gives. *)
 
+val look :
+  page:string * string ->
+  ?site:string * string ->
+  unit ->
+  Lfm_palette.Color.t list * string list * (string * art) list
+(** The merged palette, type and art for a printable without checking the sales page. *)
+
 type plan = Concept_rule.plan = { media : string; moment : string; interaction : string }
 (** What a Spine line plans for its section ([""] where it names nothing). *)
 

@@ -7,6 +7,15 @@
 val folder : string
 (** [deliverables/bundle]: its listing.md, when it sells in shops. *)
 
+val assemble :
+  all:(unit -> Lfm_deliver.Product.t list) ->
+  local:(string -> Lfm_deliver.Product.t option) ->
+  find:(string -> string -> Lfm_deliver.Product.t option) ->
+  id:string ->
+  Lfm_deliver.Context.t ->
+  Lfm_deliver.Product.t * Lfm_deliver.Product.t list
+(** Resolve units on demand. Only an implicit bundle needs all local products. *)
+
 val product :
   own:Lfm_deliver.Product.t list ->
   find:(string -> string -> Lfm_deliver.Product.t option) ->

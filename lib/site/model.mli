@@ -15,7 +15,7 @@ type t = {
   base_url : Url.base option;  (** Its [url] without a trailing slash. *)
 }
 
-val build : root:Config.t option -> page_in list -> t
+val build : ?check:(Discover.page -> bool) -> root:Config.t option -> page_in list -> t
 (** [root] is the site's [lfm-root.json] ([None] for a standalone page, which is a site of one). *)
 
 val served : base_url:Url.base option -> slash:bool -> string -> string

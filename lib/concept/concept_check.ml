@@ -7,6 +7,26 @@ include Concept_rule
 module C = Concept
 module Md = Lfm_research.Md
 
+let look ~page:(file, text) ?site () =
+  let page, _, _ = C.parse ~file text in
+  let doc =
+    match site with
+    | None -> page
+    | Some (file, text) ->
+        let site, _, _ = C.parse ~file text in
+        C.merge ~site page
+  in
+  let colors, families =
+    Concept_sections.style
+      {
+        add = (fun _ _ _ _ _ -> ());
+        sourced = (fun ~file:_ ~line:_ _ -> false);
+        intensity = Intensity.Balanced;
+      }
+      doc
+  in
+  (colors, families, Concept_deliverables.arts doc)
+
 (* A page's concept.md, over its site's when there is one: the parse of both, the sections the merged
    concept misses, and the checks. Findings of the site's file repeat for every page; the caller
    reports each once. *)

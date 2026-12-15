@@ -180,7 +180,10 @@ let commands =
     cmd "compile"
       ~summary:"Check and build everything under the targets: a site, a page or a deliverable"
       ~positionals:
-        [ pos ~many:true "target" "a site, group, page or deliverable folder (default: here)" ]
+        [
+          pos ~many:true "target"
+            "a site, group, page or deliverable folder (default: the whole project)";
+        ]
       ~flags:[ strict ]
       ~doc:
         "Every check and every artifact, every time; nothing is written until verification passes. \

@@ -1,6 +1,8 @@
 (** The concept's sections, each checked for its decision in its shape (section 12), and the
     evidence, open questions, defaults and placeholders across them. *)
 
+val style : Concept_rule.ctx -> Concept.t -> Lfm_palette.Color.t list * string list
+
 val check :
   ?spread:bool ->
   page_file:string ->

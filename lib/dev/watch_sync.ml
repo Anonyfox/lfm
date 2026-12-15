@@ -92,7 +92,7 @@ let barrier t ~clock =
 let check t ~clock ~mode ~drain ~rescan (r : R.request) =
   let scan =
     match (mode, r.action, r.files) with
-    | R.Events, Check (Hook | Gate | Compile), [] -> not (barrier t ~clock)
+    | R.Events, Check Compile, _ | Events, Check (Hook | Gate), [] -> not (barrier t ~clock)
     | Events, _, _ -> false
     | (Rescan | Unknown), _, _ -> true
   in

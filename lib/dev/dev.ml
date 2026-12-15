@@ -221,7 +221,7 @@ let run ~ready ~par ~port ~open_ ~log root =
   let root = Sys.getcwd () in
   let project =
     if Sys.file_exists "lfm-root.json" then D.Site { root; pages = []; scope = []; components = [] }
-    else D.Standalone { dir = root; path = "/" }
+    else D.Standalone { products = []; dir = root; path = "/" }
   in
   let skip = skipped project in
   Eio_main.run @@ fun env ->

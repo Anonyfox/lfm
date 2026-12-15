@@ -30,7 +30,8 @@ type summary = {
 }
 
 type next = {
-  phase : string;  (** [fix], [research], [design], [implementation], [deploy] or [init]. *)
+  phase : string;
+      (** [fix], [research], [design], [implementation], [compile], [deploy] or [init]. *)
   skill : string option;  (** The skill that covers the step. *)
   pages : string list;  (** The pages it is about, by path; [[]] for all. *)
   text : string;  (** The step, as the report's next line says it. *)
@@ -53,6 +54,9 @@ val next_json : next -> Lfm_base.Json.t
 val progress : summary -> string
 (** Where the research of the first page in the research phase stands against its minimums, or [""]:
     ["research 42/60 voices · 4/5 platforms · 8/12 peers"]. *)
+
+val scoped : par:Lfm_par.t -> root:string -> string list -> summary
+(** Compile targets under dev's existing lock on [root]. *)
 
 val targets :
   ?par:Lfm_par.t ->

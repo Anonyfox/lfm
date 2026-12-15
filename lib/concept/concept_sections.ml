@@ -580,6 +580,11 @@ let research_ids (research : RC.stack) =
     (Option.to_list research.site @ [ research.page ]);
   (voices, peers)
 
+let style cx doc =
+  let read name f = match C.find doc name with Some s -> f cx s | None -> [] in
+  let colors = read "Palette" palette_section in
+  (colors, read "Type" type_section)
+
 let check ?(spread = true) ~page_file ~(research : RC.stack) ~intensity ?(source : source option)
     (doc : C.t) =
   let findings = ref [] in
@@ -623,8 +628,7 @@ let check ?(spread = true) ~page_file ~(research : RC.stack) ~intensity ?(source
   let chosen = on "Directions" (directions_section cx) "" in
   on "Concept" (concept_section cx spark) ();
   let planned_media, spine = on "Spine" (spine_section cx) (0, []) in
-  let colors = on "Palette" (palette_section cx) [] in
-  let families = on "Type" (type_section cx) [] in
+  let colors, families = style cx doc in
   on "Form" (form_section cx) ();
   let imagery, images = on "Imagery" (imagery_section cx ~planned_media) (0, []) in
   on "Motion" (motion_section cx) ();

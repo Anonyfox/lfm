@@ -36,7 +36,7 @@ let config_strings (loaded : Model.page_in list) =
    its effective config, and what each page's lfm.json says itself, by path (limits are judged on
    it). Without its root no page has an effective config: each reports only its own file's errors,
    and the root's are reported once. *)
-let load_configs ~par ~root_errs ~root_cfg pages =
+let load_configs ~selected ~par ~root_errs ~root_cfg pages =
   let configs =
     Lfm_par.map par
       (fun p ->
@@ -46,7 +46,9 @@ let load_configs ~par ~root_errs ~root_cfg pages =
         | _, (Error _ as e) -> (p, e))
       pages
   in
-  let errors = List.concat_map (fun (_, r) -> match r with Error ds -> ds | Ok _ -> []) configs in
+  let errors =
+    List.concat_map (fun (p, r) -> match r with Error ds when selected p -> ds | _ -> []) configs
+  in
   let loaded =
     List.filter_map
       (fun ((page : Discover.page), r) ->
@@ -60,16 +62,71 @@ let load_configs ~par ~root_errs ~root_cfg pages =
 
 (* What each page's config sets for the checks, read once, by its template. An offer or a copy
    policy the root declares is reported once, not once per page. *)
-let settings_of (loaded : Model.page_in list) =
+let settings_of ~in_scope (loaded : Model.page_in list) =
   let t = Hashtbl.create 64 and found = ref [] in
   List.iter
     (fun (l : Model.page_in) ->
       let s, ds = Settings.of_config l.config in
-      found := List.rev_append ds !found;
+      if in_scope l.page then found := List.rev_append ds !found;
       Hashtbl.replace t (Discover.template l.page) s)
     loaded;
   ( (fun f -> Option.value ~default:Settings.none (Hashtbl.find_opt t f)),
     List.sort_uniq compare !found )
+
+(* A partial swap must not take another product's folder. Reserve the paths
+   from config without having to render those other products. *)
+let reserved_paths ~selected loaded =
+  List.concat_map
+    (fun (l : Model.page_in) ->
+      let all = selected l.page && l.page.products = [] in
+      if all then []
+      else
+        match Config.get l.config [ "deliverables" ] with
+        | Some { value = Object entries; _ } ->
+            List.filter_map
+              (fun (id, (m : Config.member)) ->
+                if List.mem id l.page.products then None
+                else
+                  match
+                    (Lfm_deliver.Kind.of_id id, Config.get m.v [ "path" ], Config.get m.v [ "sell" ])
+                  with
+                  | _, _, Some { value = String ("shops" | "bundle"); _ } -> None
+                  | Some kind, Some { value = String path; _ }, _ -> Some (path, kind, l.page.path)
+                  | _ -> None)
+              entries
+        | _ -> [])
+    loaded
+
+(* Product checks see the complete template model. Only their own config
+   entries contribute schema and secret findings, including bundled units. *)
+let product_configs (products : Lfm_deliver.Product.t list) ~in_scope loaded =
+  List.filter_map
+    (fun (l : Model.page_in) ->
+      if in_scope l.page then None
+      else
+        let ids =
+          List.filter_map
+            (fun (t : Lfm_deliver.Product.t) -> if l.page.path = t.page then Some t.id else None)
+            products
+        in
+        if ids = [] then None
+        else
+          match l.config.value with
+          | Object fields ->
+              let fields =
+                List.filter_map
+                  (fun (k, (m : Config.member)) ->
+                    match (k, m.v.value) with
+                    | "deliverables", Object entries ->
+                        let entries = List.filter (fun (id, _) -> List.mem id ids) entries in
+                        Some (k, { m with v = { m.v with value = Object entries } })
+                    | ("language" | "seller" | "title" | "deliverables"), _ -> Some (k, m)
+                    | _ -> None)
+                  fields
+              in
+              Some { l.config with value = Object fields }
+          | _ -> None)
+    loaded
 
 (* Each built page's concept, by template: what concept.fidelity holds it to. The starter page lfm
    init wrote has nothing to hold yet. *)

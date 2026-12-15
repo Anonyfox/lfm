@@ -224,6 +224,12 @@ let start ~share ~par ~root ~sessions ~control ~sw ~clock ~skip ~compiling ~brow
         S.tool sessions r id;
         Eio.Condition.broadcast work;
         R.Feedback ""
+    | Check Compile when r.files <> [] ->
+        (* Compile targets are not edits. Use the same exclusive slot as a refresh,
+           validating staged reads on disk even if a refresh is still pending. *)
+        exclusive @@ fun () ->
+        Eio_unix.run_in_systhread (fun () ->
+            Share.run share ~waiting:true @@ fun () -> Lfm_agent.Service.scoped ~par ~root r.files)
     | Check query ->
         if query = Hook then (
           List.iter named r.files;
@@ -359,7 +365,7 @@ let%test "a child rename keeps the watch, losing or replacing the site root ends
 
 (* Exercise the real check, schedule and installation with a watcher that
    has delivered nothing. A synthetic timeout never waits for a wall clock. *)
-let%fixture missed mode =
+let%fixture with_watcher mode f =
   Lfm_testkit.with_temp_dir "lfm-missed" @@ fun d ->
   Lfm_agent.State.with_base (Filename.concat d "state") @@ fun () ->
   let root = Filename.concat (Unix.realpath d) "site" in
@@ -407,6 +413,10 @@ let%fixture missed mode =
   in
   let session = "test" in
   let call ?(files = []) action = check (R.request ~session ~files (Check action)) in
+  f file write call cookies changed
+
+let%fixture missed mode =
+  with_watcher mode @@ fun file write call cookies changed ->
   let sees key =
     match call Compile with
     | R.Report (v, _) ->
@@ -434,3 +444,33 @@ let%test
     "network checks always recheck disk, even with an unrelated name [budget 1000ms: seven live \
      checks]" =
   missed (Watch_sync.mode "nfs")
+
+let%test
+    "live scope matches cold through the report wire and leaves the whole verdict intact [budget \
+     1500ms: live page and scoped PDF builds]" =
+  with_watcher R.Events @@ fun file _ call cookies _ ->
+  let module C = Lfm_compile.Compile in
+  let module Details = Lfm_agent.Details in
+  Fs.write_atomic (file "lfm.json")
+    {|{"title":"Test","language":"en","url":"https://example.com/","seller":{"name":"Fox"},"deliverables":{"printable":{"papers":["a4"],"path":"q7m2xk9vbp4tw8rn"}}}|};
+  let target = file "deliverables/printable" in
+  Fs.write_atomic
+    (Filename.concat target "printable.html")
+    "<section><h1>Test</h1><p>Write here.</p></section>";
+  let whole () =
+    match call Compile with
+    | R.Report (v, _) ->
+        v.pages = 1
+        && List.exists (fun (d : Diagnostic.t) -> Text.contains d.message "before") v.findings
+    | _ -> false
+  in
+  let same () =
+    let cold = C.targets [ target ] in
+    match call ~files:[ target ] Compile with
+    | R.Report (v, json) ->
+        Details.decode v json = Some cold
+        && cold.pages = 0 && cold.published <> []
+        && List.length cold.deliverables = 1
+    | _ -> false
+  in
+  whole () && same () && whole () && !cookies = 3

@@ -7,8 +7,10 @@ val assemble :
   model:Lfm_site.Model.t ->
   site_shape:Lfm_tmpl.Check.shape ->
   settings:(string -> Settings.t) ->
+  root:string option ->
   briefs:Brief.page list ->
   in_scope:(Lfm_site.Discover.page -> bool) ->
   comps:Lfm_tmpl.Component.t list ->
-  Lfm_deliver.Product.t list * Lfm_base.Diagnostic.t list
-(** Products in report order and the findings for units left unsold. *)
+  Lfm_deliver.Product.t list * Lfm_base.Diagnostic.t list * Lfm_deliver.Product.t list
+(** Products in report order, findings from dependencies and unsold units, and the units of targeted
+    bundles. *)

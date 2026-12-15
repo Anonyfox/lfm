@@ -8,7 +8,8 @@ let%fixture site f =
         root;
         pages =
           [
-            { dir = Filename.dirname a; path = "/" }; { dir = Filename.dirname b; path = "/other" };
+            { products = []; dir = Filename.dirname a; path = "/" };
+            { products = []; dir = Filename.dirname b; path = "/other" };
           ];
         scope = [];
         components = [];

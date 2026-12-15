@@ -46,7 +46,7 @@ let compile ~par ~on_wait targets =
   List.fold_left
     (fun acc (root, group) ->
       C.add acc
-        (match Option.bind root A.Service.remote with
+        (match Option.bind root (A.Service.remote ~targets:(List.rev !group)) with
         | Some s -> s
         | None -> C.targets ~par ~on_wait ~around:A.Service.around (List.rev !group)))
     C.no_work entries
@@ -56,7 +56,11 @@ let run ~json (p : Args.parsed) =
   (* Per-page work spreads over every core (section 10); the result is the same either way. *)
   Lfm_par.run @@ fun par ->
   let t0 = Unix.gettimeofday () in
-  let targets = match p.positionals with [] -> [ "." ] | l -> l in
+  let targets =
+    match p.positionals with
+    | [] -> [ Option.value ~default:"." (Lfm_agent.Hook.root_of ".") ]
+    | l -> l
+  in
   (* People see the wait as it happens; JSON says so in the one report. *)
   let waited = ref false in
   let s =

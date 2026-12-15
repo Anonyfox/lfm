@@ -2,6 +2,8 @@ Notable changes per release. Older releases: https://github.com/Anonyfox/lfm/rel
 
 ## Unreleased (OCaml rewrite)
 
+- `lfm compile <page>/deliverables/<id>` now checks and publishes just that product. Cold and live reports follow the requested targets.
+
 - Incremental builds now track CSS imports, linked SVG images, image fonts and book assets read during rendering.
 
 - Generated image URLs now follow the encoded bytes. An upgrade keeps identical images at the same URLs after the initial rename.

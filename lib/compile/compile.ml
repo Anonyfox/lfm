@@ -65,8 +65,15 @@ let add a b =
 (* Two targets in one site would compile it twice: each site, or standalone page, runs once, with the
    union of the targets' scopes. Order follows the first mention. *)
 let projects targets =
-  (* A target in a site already listed widens that entry's scope; the same standalone page again
-     adds nothing; any other is a new entry. Built newest first, returned in mention order. *)
+  let merge (p : Discover.page) (q : Discover.page) =
+    let products =
+      if p.products = [] || q.products = [] then []
+      else List.sort_uniq compare (p.products @ q.products)
+    in
+    { p with products }
+  in
+  (* A target in a site already listed widens that entry's scope; a standalone page merges
+     product IDs too; any other is a new entry. Built newest first, returned in mention order. *)
   let add acc target =
     match Prof.stage "discover" (fun () -> Discover.discover Project.fs target) with
     | Ok (Site more)
@@ -74,12 +81,27 @@ let projects targets =
         List.map
           (function
             | Ok (Discover.Site ({ root; scope; _ } as s)) when root = more.root ->
-                Ok (Discover.Site { s with scope = List.sort_uniq compare (scope @ more.scope) })
+                let pages =
+                  List.map
+                    (fun (p : Discover.page) ->
+                      if not (List.mem p.path more.scope) then p
+                      else
+                        let q = List.find (fun (q : Discover.page) -> q.path = p.path) more.pages in
+                        if List.mem p.path scope then merge p q else q)
+                    s.pages
+                in
+                Ok
+                  (Discover.Site
+                     { s with pages; scope = List.sort_uniq compare (scope @ more.scope) })
             | other -> other)
           acc
     | Ok (Standalone p)
       when List.exists (function Ok (Discover.Standalone q) -> q.dir = p.dir | _ -> false) acc ->
-        acc
+        List.map
+          (function
+            | Ok (Discover.Standalone q) when q.dir = p.dir -> Ok (Discover.Standalone (merge p q))
+            | other -> other)
+          acc
     | r -> r :: acc
   in
   List.rev (List.fold_left add [] targets)
@@ -239,6 +261,21 @@ let one ~par ~on_wait project =
   match Lock.with_lock ~root:(root_of project) ~on_wait (fun () -> held ~par project) with
   | Ok s -> s
   | Error failure -> locked_out failure
+
+(* Dev owns the lock. Refuse to publish through it for any other root. *)
+let scoped ~par ~root targets =
+  match projects targets with
+  | [ Ok project ] when root_of project = root -> held ~par project
+  | [ Error findings ] -> { no_work with findings }
+  | _ ->
+      {
+        no_work with
+        findings =
+          [
+            Rule.at Site_rules.structure root "These targets no longer belong to the same project."
+              ~fix:"Check the folders and compile again.";
+          ];
+      }
 
 (* ── The next step (section 7): errors first, then the earliest phase a page is in, then warnings,
    then deploying. Warnings on a page without research or a concept are the wrong work. ── *)
@@ -414,6 +451,13 @@ let next (s : summary) =
               pages = [];
               text = "resolve the warnings; a page is done at 0 errors and 0 warnings";
             }
+        | _ when s.pages = 0 && s.deliverables <> [] ->
+            {
+              phase = "compile";
+              skill = None;
+              pages = [];
+              text = "run lfm compile to check the whole project before deploying";
+            }
         | _ when s.published = [] ->
             {
               phase = "init";
@@ -486,6 +530,14 @@ let%test "the same standalone page named twice runs once" =
   Lfm_testkit.with_temp_dir "lfm-compile" @@ fun d ->
   Fs.write_atomic (Filename.concat d "lfm.json") "{}";
   List.length (projects [ d; d ^ "/"; d ]) = 1
+
+let%test "another page's CSS cannot fail a page target [budget 600ms: scoped and whole builds]" =
+  site_with [ "a"; "b" ] @@ fun root ->
+  Fs.write_atomic (Filename.concat root "b/page.css") "body { color: {{ page.missing_css }}; }";
+  let scoped = targets [ Filename.concat root "a" ] in
+  let whole = targets [ root ] in
+  scoped.pages = 1 && scoped.published <> [] && whole.published = []
+  && List.exists (fun (d : Diagnostic.t) -> Text.contains d.message "missing_css") whole.findings
 
 let%test "a compile publishes a clean site [budget 400ms: a whole compile]" =
   site_with [ "a"; "b" ] @@ fun root ->

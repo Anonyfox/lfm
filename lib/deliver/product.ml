@@ -126,22 +126,23 @@ let folder ~output ~distribution t =
   | _, _, _ :: _ -> Some (Filename.concat distribution t.package)
   | _ -> None
 
-let collisions products =
+let collisions ?(reserved = []) products =
   let seen = Hashtbl.create 16 in
+  List.iter (fun (folder, kind, page) -> Hashtbl.replace seen folder (kind, page)) reserved;
   List.filter_map
     (fun t ->
       match served_folder t with
       | None -> None
       | Some f -> (
           match Hashtbl.find_opt seen f with
-          | Some (first : t) ->
+          | Some (kind, page) ->
               Some
                 (Rule.report Deliver_rules.path ~at:t.folder_at
                    (Printf.sprintf "The %s on %s takes the folder %s, which the %s on %s has."
-                      (Kind.name t.kind) t.page (Text.quote f) (Kind.name first.kind) first.page)
+                      (Kind.name t.kind) t.page (Text.quote f) (Kind.name kind) page)
                    ~fix:"Give each product its own path.")
           | None ->
-              Hashtbl.replace seen f t;
+              Hashtbl.replace seen f (t.kind, t.page);
               None))
     products
 

@@ -9,7 +9,7 @@ type fs = {
   cwd : unit -> string;
 }
 
-type page = { path : string; dir : string }
+type page = { path : string; dir : string; products : string list }
 
 type project =
   | Standalone of page
@@ -157,7 +157,7 @@ let slug_folder fs ~url p name =
           acc (subdirs entries)
       in
       let nested = List.rev (nested [] p sub) in
-      Page ({ path; dir = p }, nested)
+      Page ({ path; dir = p; products = [] }, nested)
   | _ when name = "index" ->
       Violation
         (finding Site_rules.structure p "index/ has no lfm.json; it can only be a page."
@@ -230,19 +230,19 @@ let find_root fs start =
   in
   up start []
 
-(* A folder inside a page's deliverables/ stands for that page: lfm compile deliverables/printable
-   builds the page that sells it. *)
+(* Keep the first component below deliverables, even for bundles that exist only
+   in config. Discovery still starts at the page that supplies the context. *)
 let page_of_deliverable fs start =
-  let rec up dir =
+  let rec up child dir =
     let p = parent dir in
-    if p = dir then start
-    else if base dir = "deliverables" && fs.file (join p "lfm.json") then p
-    else up p
+    if p = dir then (start, [])
+    else if base dir = "deliverables" && fs.file (join p "lfm.json") then (p, child)
+    else up [ base dir ] p
   in
-  up start
+  up [] start
 
 let discover fs start =
-  let start = page_of_deliverable fs (Fs.absolute ~cwd:(fs.cwd ()) start) in
+  let start, products = page_of_deliverable fs (Fs.absolute ~cwd:(fs.cwd ()) start) in
   let sort = List.sort (fun a b -> compare a.path b.path) in
   match fs.list start with
   | None when fs.file start ->
@@ -260,7 +260,7 @@ let discover fs start =
   | Some entries -> (
       match find_root fs start with
       | None when go_project entries -> Error [ go_finding start ]
-      | None when has entries "lfm.json" -> Ok (Standalone { path = "/"; dir = start })
+      | None when has entries "lfm.json" -> Ok (Standalone { path = "/"; dir = start; products })
       | None ->
           let shared = List.exists (fun e -> e.is_dir && e.name = "_shared") entries in
           let go = if shared then [] else go_projects fs start entries in
@@ -296,11 +296,14 @@ let discover fs start =
           in
           let within p =
             let base = join root rel in
-            rel = "" || p.dir = base || String.starts_with ~prefix:(base ^ "/") p.dir
+            rel = "" || p.dir = base
+            || (products = [] && String.starts_with ~prefix:(base ^ "/") p.dir)
           in
           if errs <> [] then Error (List.rev errs)
           else
-            let pages = sort pages in
+            let pages =
+              sort pages |> List.map (fun p -> if within p then { p with products } else p)
+            in
             Ok
               (Site
                  {
@@ -394,18 +397,18 @@ let%test "a page without a root is standalone" =
   | Ok (Standalone { path = "/"; _ }) -> true
   | _ -> false
 
-let%test "a folder in a page's deliverables stands for the page, standalone or in a site" =
+let%test "a deliverable target selects just that product, standalone or in a site" =
   (match
      discover
        (mem [ "lfm.json"; "page.html"; "deliverables/printable/printable.html" ])
        "s/deliverables/printable"
    with
-    | Ok (Standalone { dir = "/s"; _ }) -> true
+    | Ok (Standalone { dir = "/s"; products = [ "printable" ]; _ }) -> true
     | _ -> false)
   &&
   let site = mem [ "lfm-root.json"; "kit/lfm.json"; "kit/deliverables/printable/printable.html" ] in
   match discover site "s/kit/deliverables/printable" with
-  | Ok (Site { scope = [ "/kit" ]; _ }) -> true
+  | Ok (Site { scope = [ "/kit" ]; pages = [ { products = [ "printable" ]; _ } ]; _ }) -> true
   | _ -> false
 
 let%test "violations are all reported, each with a fix" =

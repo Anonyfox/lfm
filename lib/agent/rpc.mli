@@ -10,7 +10,7 @@ type request = {
   lease : string option;
   session : string option;
   call : string;
-  files : string list;
+  files : string list;  (** Absolute targets for Compile, changed files for Hook. *)
   printed : bool;
   starter : bool;
 }

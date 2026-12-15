@@ -5,8 +5,10 @@ module C = Lfm_compile.Compile
 (* Only a compile of every page is the verdict of the sources: one of part of a site is not. *)
 let whole (p : Lfm_site.Discover.project) =
   match p with
-  | Standalone _ -> true
-  | Site { pages; scope; _ } -> List.length scope = List.length pages
+  | Standalone p -> p.products = []
+  | Site { pages; scope; _ } ->
+      List.length scope = List.length pages
+      && List.for_all (fun (p : Lfm_site.Discover.page) -> p.products = []) pages
 
 (* A compile that could not take the lock or write its output says nothing about the sources: the
    next one must run again, not reuse it. *)
@@ -144,11 +146,33 @@ let live ?trace ?schedule ~par ~snapshot ~preview root =
   (try Verdict.append root v with Sys_error _ | Unix.Unix_error _ -> ());
   (project, v, s)
 
-let remote root =
+(* A shared config can report errors for several products at the same location.
+   Project the live inputs through the scoped stages, never by message or filename.
+   A scoped answer does not replace the site's installed or recorded verdict. *)
+let scoped ~par ~root targets =
+  let start = Unix.gettimeofday () in
+  let s = C.scoped ~par ~root targets in
+  let digest = Printf.sprintf "%s-scoped-%h" Stage.build_id start in
+  Rpc.Report (summary ~digest ~ms:((Unix.gettimeofday () -. start) *. 1000.) s, Details.encode s)
+
+let remote ?(targets = []) root =
+  let rec rooted path =
+    if path = root || Filename.dirname path = path then path
+    else if Fs.identity path = Fs.identity root then root
+    else Filename.concat (rooted (Filename.dirname path)) (Filename.basename path)
+  in
+  let files =
+    List.map
+      (fun path ->
+        let p = Fs.absolute path in
+        if String.starts_with ~prefix:(root ^ "/") p then p else rooted p)
+      targets
+  in
+  let files = if List.for_all (( = ) root) files then [] else files in
   let deadline = Unix.gettimeofday () +. 3. in
   let rec ask () =
     match
-      Rpc.call ~timeout:60. root (Rpc.request ?session:(Tool.environment ()) (Check Compile))
+      Rpc.call ~timeout:60. root (Rpc.request ~files ?session:(Tool.environment ()) (Check Compile))
     with
     | Some (Answer (_, Report (v, details))) -> Details.decode v details
     | None

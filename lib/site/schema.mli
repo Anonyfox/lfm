@@ -37,7 +37,7 @@ val site_wide : string list
 val derived : string list
 (** The page fields lfm derives from the folders ([path], [parent], …): no config may set them. *)
 
-val validate : site:bool -> Config.t -> Lfm_base.Diagnostic.t list
+val validate : ?metadata:bool -> site:bool -> Config.t -> Lfm_base.Diagnostic.t list
 (** Types and required keys of an effective config, each finding at the value's origin. *)
 
 val tighten : root:Config.t -> own:Config.t -> page:Config.t -> Lfm_base.Diagnostic.t list

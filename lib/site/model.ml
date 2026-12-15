@@ -122,7 +122,7 @@ type node = {
   mutable kids : node list;  (** in path order *)
 }
 
-let build ~root pages =
+let build ?(check = fun _ -> true) ~root pages =
   let pages = List.sort (fun a b -> compare a.page.path b.page.path) pages in
   (* Site-wide settings: lfm-root.json's, or a standalone page's own. *)
   let settings =
@@ -204,7 +204,8 @@ let build ~root pages =
   {
     pages = values;
     site;
-    findings = pages_key @ key_rules ~in_site:(root <> None) pages root;
+    findings =
+      pages_key @ key_rules ~in_site:(root <> None) (List.filter (fun p -> check p.page) pages) root;
     settings;
     slash = sl;
     base_url = base;
@@ -213,7 +214,7 @@ let build ~root pages =
 (* ── Tests ── *)
 
 let%fixture cfg file s = match Config.parse ~file s with Ok c -> c | Error _ -> failwith s
-let%fixture pg path dir = { Discover.path; dir }
+let%fixture pg path dir = { Discover.path; dir; products = [] }
 let%fixture field v k = match v with V.Map m -> List.assoc_opt k m | _ -> None
 let%fixture str v k = match field v k with Some (V.Str s) -> s | _ -> "?"
 let%fixture root () = cfg "lfm-root.json" {|{"url":"https://x.dev/","brand":"X"}|}

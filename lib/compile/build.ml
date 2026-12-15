@@ -113,12 +113,15 @@ let pipeline ?schedule ?preview ~par ~today (project : Discover.project) =
     | Standalone p -> ([ p ], [], None, [ p.path ])
     | Site { pages; components; root; scope } -> (pages, components, Some root, scope)
   in
-  let in_scope =
+  let selected =
     let t = Hashtbl.create 64 in
     List.iter (fun s -> Hashtbl.replace t s ()) scope;
     fun (p : Discover.page) -> Hashtbl.mem t p.path
   in
-  let whole_site = List.length scope = List.length pages in
+  let in_scope (p : Discover.page) = selected p && p.products = [] in
+  let page_count = List.length (List.filter in_scope pages) in
+  let whole_site = page_count = List.length pages in
+  let products_only = page_count = 0 && scope <> [] in
   let components, comp_errs =
     match root with Some r -> Rendering.components r comp_names | None -> ([], [])
   in
@@ -128,13 +131,13 @@ let pipeline ?schedule ?preview ~par ~today (project : Discover.project) =
   in
   (* ── Config and the page model: every page's, in scope or not (site.pages and links need all) ── *)
   let cfg_errs, loaded, own =
-    Prof.stage "configs" (fun () -> load_configs ~par ~root_errs ~root_cfg pages)
+    Prof.stage "configs" (fun () -> load_configs ~selected ~par ~root_errs ~root_cfg pages)
   in
   let model, site_shape, settings, settings_findings, config_dirs, declared =
     Prof.stage "model" (fun () ->
-        Stage.get model_stage "" (root_cfg, loaded) @@ fun () ->
-        let model = Model.build ~root:root_cfg loaded in
-        let settings, findings = settings_of loaded in
+        Stage.get model_stage "" (root_cfg, loaded, scope) @@ fun () ->
+        let model = Model.build ~check:selected ~root:root_cfg loaded in
+        let settings, findings = settings_of ~in_scope loaded in
         let config_dirs, declared = config_strings loaded in
         (model, Lfm_tmpl.Check.shape_of model.site, settings, findings, config_dirs, declared))
   in
@@ -142,20 +145,22 @@ let pipeline ?schedule ?preview ~par ~today (project : Discover.project) =
   let site_cfg = model.settings and slash = model.slash and base_url = model.base_url in
   (* ── The brief: the research and concept each page in scope stands on ── *)
   let brief_findings, briefs =
-    Prof.stage "brief" (fun () ->
-        Brief.check ~par ~today ~root
-          (List.filter_map
-             (fun (l : Model.page_in) ->
-               if not (in_scope l.page) then None
-               else
-                 let s = settings (template l.page) in
-                 Some (l.page, s.intensity, s.level, l.config))
-             loaded))
+    if products_only then ([], [])
+    else
+      Prof.stage "brief" (fun () ->
+          Brief.check ~par ~today ~root
+            (List.filter_map
+               (fun (l : Model.page_in) ->
+                 if not (in_scope l.page) then None
+                 else
+                   let s = settings (template l.page) in
+                   Some (l.page, s.intensity, s.level, l.config))
+               loaded))
   in
   (* ── Render: every page, in parallel; only the scope reports and ships ── *)
   let rendered =
     Prof.stage "render" (fun () ->
-        if root_errs <> [] || model.findings <> [] then Rendering.none
+        if products_only || root_errs <> [] || model.findings <> [] then Rendering.none
         else
           Rendering.run ~par ~site:model.site ~site_shape ~comps:components
             ~whole:
@@ -164,10 +169,12 @@ let pipeline ?schedule ?preview ~par ~today (project : Discover.project) =
             model.pages)
   in
   (* ── Deliverables: every kind a page sells, each made from the page's context ── *)
-  let products, unsold =
+  let products, unsold, units =
     Product_assembly.assemble ~par ~today ~root_failed:(root_errs <> []) ~loaded ~model ~site_shape
-      ~settings ~briefs ~in_scope ~comps
+      ~settings ~root ~briefs ~in_scope:selected ~comps
   in
+  let product_configs = product_configs (products @ units) ~in_scope loaded in
+  let comp_errs = if products_only then [] else comp_errs in
   (* A component a deliverable's template calls is used, as one a page calls is. *)
   let rendered =
     let calls = List.map (fun (t : Lfm_deliver.Product.t) -> t.calls) products in
@@ -217,23 +224,38 @@ let pipeline ?schedule ?preview ~par ~today (project : Discover.project) =
     rendered.pages;
   (* ── Assemble: CSS, JS and every referenced file ── *)
   let assets =
-    Prof.stage "assets" (fun () ->
-        Assets.assemble ~par ~mode:(Bundling.of_config site_cfg) ~root ~outdir:(output_dir project)
-          ~base:base_url ~site:model.site ~site_shape ~read:note
-          (List.filter_map
-             (fun (r : Rendering.page) ->
-               match r.result with
-               | Ok (html, used) ->
-                   Some
-                     {
-                       Assets.page = r.page;
-                       config_dirs = config_dirs r.page.path;
-                       html;
-                       value = r.value;
-                       used;
-                     }
-               | Error _ -> None)
-             rendered.pages))
+    if products_only then
+      {
+        Assets.pages = [];
+        files = [];
+        shipped = [];
+        made = [];
+        previews = [];
+        findings = [];
+        images = { cache = ""; used = []; encoded = 0; seconds = 0.; read = 0 };
+      }
+    else
+      Prof.stage "assets" (fun () ->
+          Assets.assemble ~par ~mode:(Bundling.of_config site_cfg) ~root
+            ~outdir:(output_dir project) ~base:base_url ~site:model.site ~site_shape ~read:note
+            (List.filter_map
+               (fun (r : Rendering.page) ->
+                 (* Other pages supply link destinations and anchors. Their scripts,
+                    styles and media cannot fail a targeted page. *)
+                 if not (in_scope r.page) then None
+                 else
+                   match r.result with
+                   | Ok (html, used) ->
+                       Some
+                         {
+                           Assets.page = r.page;
+                           config_dirs = config_dirs r.page.path;
+                           html;
+                           value = r.value;
+                           used;
+                         }
+                   | Error _ -> None)
+               rendered.pages))
   in
   let assembled = Hashtbl.create 64 in
   List.iter (fun (path, html) -> Hashtbl.replace assembled path html) assets.pages;
@@ -242,7 +264,7 @@ let pipeline ?schedule ?preview ~par ~today (project : Discover.project) =
       (fun (r : Rendering.page) ->
         ( r.page,
           Result.map
-            (fun _ -> Option.value ~default:[] (Hashtbl.find_opt assembled r.page.path))
+            (fun (html, _) -> Option.value ~default:html (Hashtbl.find_opt assembled r.page.path))
             r.result ))
       rendered.pages
   in
@@ -271,7 +293,7 @@ let pipeline ?schedule ?preview ~par ~today (project : Discover.project) =
   in
   let link_findings =
     Prof.stage "links" (fun () ->
-        check_links ~par ~base_url ~slash ~declared ~in_scope ~whole_site
+        check_links ~par ~base_url ~slash ~declared ~in_scope:selected ~whole_site
           ~free:(fun path ->
             List.exists
               (fun (t : Lfm_deliver.Product.t) ->
@@ -294,6 +316,9 @@ let pipeline ?schedule ?preview ~par ~today (project : Discover.project) =
         Stage.get schema_stage "" (scope, root_cfg, own, loaded, fields) @@ fun () ->
         schema_findings ~site:(root <> None) ~root_cfg ~own ~read:(Hashtbl.mem read_fields)
           ~in_scope loaded)
+  in
+  let schema =
+    schema @ List.concat_map (Schema.validate ~metadata:false ~site:(root <> None)) product_configs
   in
   let empty =
     match project with
@@ -331,9 +356,17 @@ let pipeline ?schedule ?preview ~par ~today (project : Discover.project) =
   in
   (* ── Every file that ships besides the pages ── *)
   let files, public_findings =
-    let pages = List.map (fun ((p : Discover.page), _, _) -> p) shipped in
-    Stage.get public "" (project, slash, pages, generated, assets.files) @@ fun () ->
-    other_files project ~slash pages (generated @ assets.files)
+    if products_only then ([], [])
+    else
+      let project =
+        match project with
+        | Site site when not whole_site ->
+            Discover.Site { site with pages = List.filter in_scope site.pages }
+        | _ -> project
+      in
+      let pages = List.map (fun ((p : Discover.page), _, _) -> p) shipped in
+      Stage.get public "" (project, slash, pages, generated, assets.files) @@ fun () ->
+      other_files project ~slash pages (generated @ assets.files)
   in
   (* ── Verify: each page as a browser reads it, styled, and checked at its config's levels ── *)
   let served =
@@ -461,11 +494,15 @@ let pipeline ?schedule ?preview ~par ~today (project : Discover.project) =
             Hashtbl.replace templates (Model.output_file ~slash p.path) (template p))
           shipped;
         Secrets.scan ~par
-          ~configs:(List.map (fun (l : Model.page_in) -> l.config) loaded)
+          ~configs:
+            (product_configs
+            @ List.filter_map
+                (fun (l : Model.page_in) -> if in_scope l.page then Some l.config else None)
+                loaded)
           ~template:(Hashtbl.find_opt templates) ~body:(Served.body served) outputs)
   in
   {
-    pages = List.length scope;
+    pages = page_count;
     deliverables =
       List.map
         (fun (t : Lfm_deliver.Product.t) ->
@@ -502,7 +539,9 @@ let pipeline ?schedule ?preview ~par ~today (project : Discover.project) =
           render_warnings;
           List.concat_map (fun (t : Lfm_deliver.Product.t) -> t.findings) products;
           unsold;
-          Lfm_deliver.Product.collisions products;
+          Lfm_deliver.Product.collisions
+            ~reserved:(if whole_site then [] else reserved_paths ~selected loaded)
+            products;
           link_findings;
           repairs;
           compaction;

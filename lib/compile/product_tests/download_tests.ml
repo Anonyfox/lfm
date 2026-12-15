@@ -239,3 +239,106 @@ let%test
   | _ -> false
 
 (* A page with the example paper, its lfm.json and its page.html. *)
+
+let%fixture scoped f =
+  Lfm_testkit.with_temp_dir "lfm-scope" @@ fun root ->
+  let file = Filename.concat root in
+  let write path body = Lfm_base.Fs.write_atomic (file path) body in
+  write "lfm-root.json" {|{"url":"https://t.test","language":"en","seller":{"name":"Fox"}}|};
+  write "a/page.html" "{{ broken_page }}";
+  write "a/lfm.json"
+    {|{"title":"Plan","deliverables":{
+    "printable":{"path":"q7m2xk9vbp4tw8rn","papers":["a4"]},
+    "printable-extra":{"name":"Additional","path":"ftwkvnxnk2px4yyu","papers":["a4"]},
+    "printable-bad":{"name":false},
+    "bundle":{"name":"Starter kit","path":"42kn42hg2puy8t3n","units":["printable","printable-extra"]}}}|};
+  let folder id = "a/deliverables/" ^ id in
+  let source id = folder id ^ "/printable.html" in
+  List.iter
+    (fun id -> write (source id) "<section><h1>Plan</h1><p>Write here.</p></section>")
+    [ "printable"; "printable-extra" ];
+  write (source "printable-bad") "{{ broken_sibling }}";
+  let run ids = Compile.targets (List.map (fun id -> file (folder id)) ids) in
+  Fun.protect ~finally:(fun () -> Lfm_base.Stage.forget root) @@ fun () -> f file write run
+
+let%test
+    "one download alone publishes despite page and sibling errors, errors never swap [budget \
+     1000ms: scoped PDF and two failed builds]" =
+  scoped @@ fun file write run ->
+  let module Fs = Lfm_base.Fs in
+  List.iter
+    (fun path -> write ("_output/" ^ path) ("keep " ^ path))
+    [
+      "a/index.html"; "robots.txt"; "sitemap.xml"; "_assets/one.png"; "ftwkvnxnk2px4yyu/index.html";
+    ];
+  write "_public/unrelated.txt" "outside";
+  let snapshot () =
+    Fs.files_under (file "_output")
+    |> List.map (fun path -> (path, Fs.read_exn (file ("_output/" ^ path))))
+  in
+  let before = snapshot () in
+  let ok = run [ "printable" ] in
+  let after = snapshot () in
+  let bad = run [ "printable-bad" ] in
+  let missing = run [ "printable-missing" ] in
+  ok.pages = 0 && ok.briefs = [] && ok.published <> []
+  && List.length ok.deliverables = 1
+  && List.filter (fun (path, _) -> not (String.starts_with ~prefix:"q7m2xk9vbp4tw8rn/" path)) after
+     = before
+  && List.mem_assoc "q7m2xk9vbp4tw8rn/index.html" after
+  && List.mem_assoc "q7m2xk9vbp4tw8rn/plan-a4.pdf" after
+  && bad.published = [] && missing.published = [] && missing.findings <> []
+  && List.exists
+       (fun (d : Lfm_base.Diagnostic.t) -> Lfm_base.Text.contains d.message "broken_sibling")
+       bad.findings
+  && snapshot () = after
+
+let%test
+    "the bundle builds only its named units and checks their errors [budget 1500ms: two PDFs, a \
+     rebuilt unit and a bundle]" =
+  scoped @@ fun file write run ->
+  let bundle = run [ "bundle" ] in
+  let files = Lfm_base.Fs.files_under (file "_output") in
+  write "a/deliverables/printable-extra/printable.html" "{{ broken_unit }}";
+  let bad = run [ "bundle" ] in
+  bundle.published <> []
+  && List.length bundle.deliverables = 1
+  && files
+     = List.map (( ^ ) "42kn42hg2puy8t3n/") [ "additional-a4.pdf"; "index.html"; "plan-a4.pdf" ]
+  && bad.published = []
+  && List.exists
+       (fun (d : Lfm_base.Diagnostic.t) -> Lfm_base.Text.contains d.message "broken_unit")
+       bad.findings
+
+let%test
+    "targets union by product ID, a page includes all its products [budget 1500ms: two PDFs and a \
+     page]" =
+  scoped @@ fun file _ run ->
+  let pair = run [ "printable-extra"; "printable"; "printable-extra" ] in
+  let page = Compile.targets [ file "a/deliverables/printable"; file "a" ] in
+  pair.pages = 0 && pair.published <> []
+  && List.length pair.deliverables = 2
+  && page.pages = 1
+  && List.length page.deliverables = 4
+  && page.published = []
+  && List.for_all
+       (fun name ->
+         List.exists
+           (fun (d : Lfm_base.Diagnostic.t) -> Lfm_base.Text.contains d.message name)
+           page.findings)
+       [ "broken_page"; "broken_sibling" ]
+
+let%test "a targeted download cannot take a sibling's folder [budget 500ms: one printed PDF]" =
+  scoped @@ fun file write run ->
+  let path = "_output/q7m2xk9vbp4tw8rn/index.html" in
+  write path "the first product";
+  write "a/lfm.json"
+    {|{"title":"Plan","deliverables":{
+    "printable":{"path":"q7m2xk9vbp4tw8rn","papers":["a4"]},
+    "printable-extra":{"path":"q7m2xk9vbp4tw8rn","papers":["a4"]}}}|};
+  let s = run [ "printable-extra" ] in
+  s.published = []
+  && Lfm_base.Fs.read (file path) = Some "the first product"
+  && List.exists
+       (fun (d : Lfm_base.Diagnostic.t) -> Lfm_base.Rule_id.to_string d.rule = "deliver.path")
+       s.findings

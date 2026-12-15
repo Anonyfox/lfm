@@ -504,7 +504,7 @@ let rec check path kind (c : Config.t) =
   | List_of kd, Array l -> List.concat_map (check (path ^ "[]") kd) l
   | List_of _, _ -> bad "a list" "Write it as [ … ]."
 
-let validate ~site (c : Config.t) =
+let validate ?(metadata = true) ~site (c : Config.t) =
   match c.value with
   | Object l ->
       let present k = List.mem_assoc k l in
@@ -523,7 +523,7 @@ let validate ~site (c : Config.t) =
                    (Printf.sprintf "The config has no %s." k)
                    (Printf.sprintf "Add \"%s\" to lfm.json%s." k
                       (if site then " or lfm-root.json" else ""))))
-          (required @ if site then [] else [ Key.url ])
+          (if metadata then required @ if site then [] else [ Key.url ] else [])
   | _ -> []
 
 (* A page's null removes an inherited key (Config.merge), so a limit the root sets would vanish: in

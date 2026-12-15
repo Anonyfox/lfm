@@ -19,18 +19,36 @@ let page_files =
 
 (* Every template and config file of the pages a run covers, the site's root and components with
    them, in a stable order. *)
-let candidates (project : D.project) =
-  let of_page (p : D.page) = List.map (Filename.concat p.dir) page_files in
+let candidates ?(compile = false) (project : D.project) =
+  let of_page (p : D.page) =
+    let files =
+      if (not compile) || p.products = [] then page_files
+      else
+        List.concat_map
+          (fun id ->
+            match Lfm_deliver.Kind.of_id id with
+            | Some Printable ->
+                List.map (fun ext -> "deliverables/" ^ id ^ "/printable." ^ ext) [ "html"; "css" ]
+            | _ -> [])
+          p.products
+    in
+    List.map (Filename.concat p.dir) files
+  in
   match project with
   | Standalone p -> of_page p
   | Site { root; pages; scope; components } ->
-      Filename.concat root "lfm-root.json"
-      :: List.concat_map
-           (fun n ->
-             List.map
-               (fun ext -> Filename.concat root (Printf.sprintf "_shared/%s/%s%s" n n ext))
-               [ ".html"; ".css"; ".js" ])
-           components
+      (if
+         (not compile)
+         || List.exists (fun (p : D.page) -> p.products = [] && List.mem p.path scope) pages
+       then
+         Filename.concat root "lfm-root.json"
+         :: List.concat_map
+              (fun n ->
+                List.map
+                  (fun ext -> Filename.concat root (Printf.sprintf "_shared/%s/%s%s" n n ext))
+                  [ ".html"; ".css"; ".js" ])
+              components
+       else [])
       @ List.concat_map of_page (List.filter (fun (p : D.page) -> List.mem p.path scope) pages)
 
 let files project =
@@ -113,7 +131,7 @@ let known = Stage.create ()
 let lists = Stage.create ()
 
 let unformatted ?(par = Lfm_par.sequential) project =
-  let files = Stage.get lists "" project (fun () -> candidates project) in
+  let files = Stage.get lists "" project (fun () -> candidates ~compile:true project) in
   let checks = List.map (fun file -> (file, Stage.find known file ())) files in
   (* Only a batch of misses pays for waking the worker domains. *)
   let missing = List.fold_left (fun n (_, v) -> if Option.is_none v then n + 1 else n) 0 checks in

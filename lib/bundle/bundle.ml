@@ -107,8 +107,7 @@ let images (units : (string * D.Goods.t) list) =
   let all = first @ theirs in
   (List.filteri (fun k _ -> k < D.Painted.Frame.max_images) all, problem)
 
-let product ~(own : D.Product.t list) ~(find : string -> string -> D.Product.t option) ~id
-    (c : D.Context.t) =
+let assemble ~all ~local ~(find : string -> string -> D.Product.t option) ~id (c : D.Context.t) =
   let i = D.Context.input c id in
   let findings = ref [] in
   let add d = findings := d :: !findings in
@@ -148,7 +147,7 @@ let product ~(own : D.Product.t list) ~(find : string -> string -> D.Product.t o
           in
           at 0 D.Kind.all
         in
-        List.stable_sort (fun a b -> compare (rank a) (rank b)) (List.filter sold own)
+        List.stable_sort (fun a b -> compare (rank a) (rank b)) (List.filter sold (all ()))
     | Some names ->
         let seen = Hashtbl.create 8 in
         List.filter_map
@@ -162,7 +161,7 @@ let product ~(own : D.Product.t list) ~(find : string -> string -> D.Product.t o
               in
               let found =
                 match page with
-                | None -> List.find_opt (fun (p : D.Product.t) -> p.id = unit && sold p) own
+                | None -> Option.bind (local unit) (fun p -> if sold p then Some p else None)
                 | Some path ->
                     Option.bind (find path unit) (fun p -> if sold p then Some p else None)
               in
@@ -296,6 +295,12 @@ let product ~(own : D.Product.t list) ~(find : string -> string -> D.Product.t o
                 (if List.length units - List.length ready = 1 then "it" else "them")))
       (List.rev !findings),
     units )
+
+let product ~own ~find ~id c =
+  assemble
+    ~all:(fun () -> own)
+    ~local:(fun id -> List.find_opt (fun (p : D.Product.t) -> p.id = id) own)
+    ~find ~id c
 
 let all ~own ~find c =
   let ids =

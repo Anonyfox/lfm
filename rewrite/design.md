@@ -109,7 +109,8 @@ Four use cases, each isolated and excellent:
 
 1. **Check** any built page from any host or from disk, however it was built.
 2. **Build** a page or a whole site quickly, with the skills and the research phases as today.
-3. **Make** each deliverable (book, deck, document, spreadsheet, printable) in isolation, to perfection.
+3. **Make** a deliverable in isolation. Its folder selects the product and download page. A bundle
+   also builds the units it ships, including units from other pages.
 4. **Serve** a live-reloading preview of every page in a site.
 
 Plus the supporting commands (init, skills, rules, agent hooks). No flags for a single project. The commands are fixed in section 7 (Decided 2026-12-06): `compile`, `check`, `dev`, `init`,
@@ -1931,7 +1932,7 @@ paths and `doctor`. All of that goes (C1 and C4), which leaves few commands, eac
 | --- | --- | --- |
 | `lfm` | The guide: what lfm is, the phases, every command. Raw Markdown when piped, styled on a TTY | `lfm`, `help` |
 | `lfm init [path] [--site]` | A page that builds cleanly; inside a site its `lfm.json` starts empty and inherits everything. `--site` writes `lfm-root.json` and `_shared/` instead | `init` |
-| `lfm compile [target…]` | Everything under the targets: a site, a group, a page, or one deliverable alone (`pricing/deliverables/book`). Every check and every artifact, every time | `compile` (no `--release`, `--validate`) |
+| `lfm compile [target…]` | Check and publish the union of the targets (sites, groups, pages or individual products). Without targets, compile the whole project. Cold and live reports and exit status have the same scope. | `compile` (no `--release`, `--validate`) |
 | `lfm check <url\|folder\|file>` | Any built page or site, however it was made, with all three quality tiers (6.5); `.txt` and `.md` get the copy rules | `check` |
 | `lfm dev [path] [--port N] [--open]` | Live preview of every page; rebuilds only what changed; writes the agent journal | `serve` |
 | `lfm fmt [target…]` | Formats templates, components and config | new |
@@ -1954,7 +1955,10 @@ Gone: `doctor` (no external tools to find); `--release`, `--validate`, `--browse
    that fails. The name carries that weight, and agents and skills already know it. A `build` command does
    not exist; `lfm build` exits 2 with "unknown command: run `lfm compile`".
 2. **Deliverables by path.** `lfm compile pricing/deliverables/book` compiles and publishes that deliverable
-   alone. Fewer verbs; the isolation lives in the pipeline, not in the CLI.
+   alone. Page config, template metadata and a printable’s design supply context. The sales page and
+   sibling checks stay outside the run. A bundle checks its units and publishes their copies inside
+   the bundle. A config-only bundle is addressed by the same path. A page target includes its products.
+   Targets merge before the build. After verification the partial swap preserves every other file.
 3. **`check` finds its project.** A path inside a site's output is paired with the site and page that
    built it, so project rules run without a flag. Only a URL takes `--source <dir>` (today's
    `--project`). `--origin` stays for loopback URLs, `--lang` for text files. Scripts of a foreign page
@@ -2183,7 +2187,8 @@ there compiles cold, as always.
   state directory without lfm dev), so two agents on one site each get their own difference.
 - The frames line names one page; with several changed, the first and `+4 more · /_dev/frames/`. An
   agent opens the PNGs with its file tools; no fetching.
-- `lfm compile` with lfm dev running prints the whole site's verdict, every finding, whoever caused it.
+- With dev running, `lfm compile` without targets prints the whole site's verdict, whoever caused
+  each finding. Named targets get the same scope as a cold compile (section 7).
 
 ### The gate at the end of a turn
 
@@ -2276,7 +2281,8 @@ Kept from Go lfm's `serve`:
 publishes the output folder only when every page verifies. `lfm dev` runs it on every change with
 everything it computed before, and is the process every agent hook asks (section 8). Nothing compiles
 twice, and no compile of the site runs beside lfm dev while it is up: it holds `.lfm/lock` for its life,
-and `lfm compile` meanwhile asks it for the whole site's verdict through `.lfm/dev.sock` instead.
+and `lfm compile` asks it through `.lfm/dev.sock`. With targets, dev projects the live inputs through
+the same scoped stages under the lock. The answer leaves the whole-site verdict intact.
 
 **Dependencies are recorded, never declared.** Every file a stage reads goes through the file layer,
 which records it with its stamp against the page and stage reading it, as page verification already
@@ -2366,8 +2372,8 @@ installation. Every drain applies the site changes in its batch before releasing
   (`file:line`, fix, link to `lfm rules <id>`, and which session or person caused each). It disappears
   and the page reloads when they are fixed. A site error (a broken link between pages, a duplicate
   canonical) shows on every page it names.
-- The output folder is written only as `lfm compile` writes it: when the whole site verifies. Nothing is
-  written until verify passes, for the folder that ships.
+- The background build replaces the output folder when the whole site verifies. An explicit scoped
+  compile can publish its verified files through the same partial swap as a cold compile.
 - (Until 2026-12-15 lfm dev published like `lfm compile`: one error anywhere kept every page at its last
   good version, so on a site with 82 errors no edit reached the browser.)
 
@@ -4876,6 +4882,10 @@ These are what make immersive affordable: rich, and still fast, cool and accessi
      run by paired differences. Even the logged request exceeded the run by 33 ms median.
      Both the 5 ms round trip and 50 ms allowance were missed. Three sites reported 1,567 MiB
      resident after startup and 1,240 after ten edits with about 16 GiB of system swap in use.
+   - **Deliverable scope (2026-12-15).** Discovery keeps each product ID. A scoped live compile
+     reuses recorded stages and answers separately, even when the site cannot publish. Tests cover
+     merged scopes, untouched sibling bytes, download path collisions, bundle dependencies and
+     agreement with cold reports through the dev protocol.
 
 ## Engines: heavy tools and their replacements
 

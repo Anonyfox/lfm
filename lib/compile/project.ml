@@ -71,7 +71,7 @@ let%test "a page's config is its own and, in a site, merged over the root's" =
   w "lfm-root.json" {|{"brand":"B","title":"root"}|};
   w "a/lfm.json" {|{"title":"A"}|};
   w "b/lfm.json" "[1]";
-  let page dir = { Discover.path = "/" ^ dir; dir = Filename.concat d dir } in
+  let page dir = { products = []; Discover.path = "/" ^ dir; dir = Filename.concat d dir } in
   match root_config (Discover.Site { root = d; pages = []; scope = []; components = [] }) with
   | Ok (Some root) -> (
       match
