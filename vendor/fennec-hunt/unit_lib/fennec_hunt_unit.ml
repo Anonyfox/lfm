@@ -131,6 +131,8 @@ let in_roots roots file =
    One wall-clock sample is noisy when dune runs every library's tests at once, so a passing test over
    budget runs once more and is judged by its faster run: a test that is slow, sleeps included, is
    slow both times. *)
+external runnable_ns : unit -> int64 = "fennec_runnable_ns"
+
 let default_budget_ms =
   match Sys.getenv_opt "LFM_TEST_BUDGET_MS" with
   | Some v -> (match float_of_string_opt v with Some f when f > 0. -> f | _ -> 50.)
@@ -175,10 +177,18 @@ let run ?(roots = []) () =
     if not (selected e.name) then incr skipped
     else begin
       let timed () =
-        let t0 = Unix.gettimeofday () in
+        let cpu () = let t = Unix.times () in t.tms_utime +. t.tms_stime in
+        let t0 = Unix.gettimeofday () and c0 = cpu () and r0 = runnable_ns () in
         let outcome = match e.body () with () -> Ok () | exception (Check_failed m) -> Error m
           | exception exn -> Error (match exn with Failure m -> m | o -> Printexc.to_string o) in
-        (outcome, (Unix.gettimeofday () -. t0) *. 1000.0)
+        let wall = (Unix.gettimeofday () -. t0) *. 1000.0 in
+        let used = (cpu () -. c0) *. 1000.0 in
+        let waited = Int64.to_float (Int64.sub (runnable_ns ()) r0) /. 1e6 in
+        (* lfm: the test's own time: its wall clock without the time its threads waited, runnable,
+           while other processes had the CPUs (a loaded machine, dune running every library's
+           tests at once). Never less than the CPU it used, nor more than the wall clock; its
+           sleeps still count. *)
+        (outcome, Float.min wall (Float.max (wall -. waited) used))
       in
       let outcome, ms = timed () in
       let outcome, ms =
