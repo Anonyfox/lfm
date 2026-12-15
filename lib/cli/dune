@@ -2,6 +2,10 @@
  (name lfm_cli)
  (libraries
   lfm_base
+  lfm_book
+  lfm_lang
+  lfm_palette
+  lfm_testkit
   lfm_tty
   lfm_native
   lfm_site

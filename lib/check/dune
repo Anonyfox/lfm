@@ -10,8 +10,7 @@
   lfm_lang
   lfm_par
   lfm_palette
-  fennec_hunt_prop
-  lfm_testkit)
+  fennec_hunt_prop)
  (foreign_stubs
   (language c)
   (flags

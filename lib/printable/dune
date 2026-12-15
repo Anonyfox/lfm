@@ -5,6 +5,7 @@
  (libraries
   unix
   lfm_base
+  lfm_lang
   lfm_html
   lfm_tmpl
   lfm_site

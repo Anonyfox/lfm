@@ -4,6 +4,7 @@
  (name lfm_dev)
  (libraries
   lfm_base
+  lfm_html
   lfm_tty
   lfm_site
   lfm_compile

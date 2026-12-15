@@ -16,7 +16,6 @@
   lfm_native
   lfm_office
   lfm_par
-  fennec_hunt_prop
   lfm_testkit)
  (inline_tests
   (backend fennec_hunt_runner)

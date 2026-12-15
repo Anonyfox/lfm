@@ -14,6 +14,7 @@
  (name lfm_spreadsheet)
  (libraries
   lfm_base
+  lfm_lang
   lfm_html
   lfm_check
   lfm_research

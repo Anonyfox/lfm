@@ -2,6 +2,7 @@
  (name lfm_compile)
  (libraries
   lfm_base
+  lfm_lang
   lfm_html
   lfm_site
   lfm_tmpl
