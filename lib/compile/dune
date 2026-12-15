@@ -1,5 +1,11 @@
 (library
  (name lfm_compile)
+ (private_modules
+  build_inputs
+  build_graph
+  product_assembly
+  download_tests
+  bundle_tests)
  (libraries
   lfm_base
   lfm_lang
