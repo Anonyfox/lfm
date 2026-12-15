@@ -1,6 +1,5 @@
-(* A compile's verdict (section 8): what the sources with one digest compile to. Stored per digest in
-   the state directory, so the hook, lfm dev and lfm compile never compile the same sources twice,
-   and appended to the event stream. *)
+(* A compile's verdict (section 8). The fallback service reuses stored verdicts by source
+   digest. Live builds identify each run by build and start time. Both append to the event stream. *)
 open Lfm_base
 
 type score = {

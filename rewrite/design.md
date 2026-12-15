@@ -1,8 +1,9 @@
 # lfm in OCaml: the design
 
-The single source of truth for the rewrite. Status: **design complete** (2026-12-06); the spike
-confirmed the engines of 6.5 and 6.6, and the skeleton (section 15, step 1) is next. Every section is
-**Decided**. A feature sweep on 2026-12-06 checked every capability of Go lfm 0.2.11 against this
+The single source of truth for the rewrite. The design was completed on 2026-12-06. Section 15
+records implementation through step 10, including the measurements and remaining budget misses
+on 2026-12-15. Every section is **Decided**.
+A feature sweep on 2026-12-06 checked every capability of Go lfm 0.2.11 against this
 design; its resolutions are part of the sections below.
 
 How decisions are recorded: a proposal is marked **Proposed**; once the owner agrees it becomes
@@ -2053,6 +2054,17 @@ worker gets its own errors with nothing leaking sideways.
 - Where it cannot start (a sandbox that kills a harness's children, a read-only `.lfm/`), the hook
   compiles in its own process as `lfm compile` does (below), and its answer says why once.
 
+### Verification batches
+
+`lib/compile/schedule.ml` ranks pages waiting for a hook first, then open browser pages, then
+the rest. With a grant of *n* slots, the first batch for waiting pages holds up to *n* pages.
+Other batches hold up to *2n* pages with a reduced grant and *4n* with a full grant. The
+scheduler checks priorities again between batches.
+
+With a current verdict, `lib/dev/loop.ml` waits 20 ms before draining events for a check
+without named files, except for Pre and Wait. This delay alone exceeds the 15 ms unchanged
+tool target in section 8.
+
 ### Many sites at once
 
 One session can touch several sites. An edit tool names its files. A shell opens the same session
@@ -2506,21 +2518,33 @@ and faster than the same tool in another language could be.
 
 ### Libraries, in one direction only
 
-As built (2026-12-13); every arrow points at what a library may use, never back:
+The library stanzas on 2026-12-15 give this build order, including test dependencies.
+Each row can use libraries on earlier rows. Libraries on one row can build independently.
 
 ```
-lfm_par, lfm_tty, lfm_base → lfm_html, lfm_palette, lfm_research → lfm_native, lfm_tmpl, lfm_concept
-  → lfm_lang, lfm_site, lfm_net → lfm_check, lfm_office → lfm_deliver
-  → lfm_book, lfm_printable, lfm_spreadsheet, lfm_document, lfm_deck, lfm_paper
-  → lfm_compile → lfm_agent, lfm_dev, lfm_skills, lfm_tools → lfm_cli
+lfm_testkit, lfm_tty
+lfm_base
+lfm_html, lfm_net, lfm_palette, lfm_par, lfm_research, lfm_vocab
+lfm_concept, lfm_native, lfm_tmpl
+lfm_lang, lfm_site
+lfm_check, lfm_office
+lfm_deliver
+lfm_book, lfm_bundle, lfm_deck, lfm_document, lfm_paper, lfm_printable, lfm_spreadsheet
+lfm_compile, lfm_skills
+lfm_agent, lfm_migrate, lfm_tools
+lfm_dev
+lfm_cli
 ```
 
 | Library | Holds |
 | --- | --- |
+| `lfm_testkit` | Shared test fixtures and generators, unreferenced once the release build strips tests |
 | `lfm_base` | Source positions, `Diagnostic.t`, rules and their catalogue (`Rule`, one severity each), JSON with positions, UTF-8, language tags, numbers, slugs, files, ZIP, `Prof` |
 | `lfm_par` | The pool of domains every per-page and per-file stage runs on |
 | `lfm_tty` | Terminal capabilities, colour, width, hyperlinks (fennec `tty.ml`) |
-| `lfm_native` | The only library that calls C and Rust: style and layout (Blitz), HTML5, CSS, images, print and PDF, math, citations, XSD, regex, deflate, watch |
+| `lfm_native` | The bridge to the native engines for style and layout (Blitz), HTML5, CSS, images, print and PDF, math, citations, XSD, regex, deflate, watch |
+| `lfm_net` | HTTP and TLS for fetching a page or a reference |
+| `lfm_vocab` | Language pack and tell parsing shared with the data generator |
 | `lfm_html` | Our tree for pages we build and its serialiser |
 | `lfm_tmpl` | The Jinja subset: lexer, parser, input inference, formatter, renderer |
 | `lfm_lang` | Language packs, the copy engine, copy.machine, the leak scan, tells, placeholders, typography, Markdown in its profiles |
@@ -2529,10 +2553,22 @@ lfm_par, lfm_tty, lfm_base → lfm_html, lfm_palette, lfm_research → lfm_nativ
 | `lfm_check` | The rule catalogue over pages: facts once per page, one walk, every family, Lighthouse, site rules |
 | `lfm_office` | What documents, decks and papers share: faces, themes, papers, CSS, the concept reader, the start guide, glyph coverage, the OOXML package check |
 | `lfm_deliver` | What every deliverable shares: the page's `Context` in, the `Product` out, settings, listings, shops, the download page and archive, listing images, words, `deliver.*` rules |
-| `lfm_book` … `lfm_paper` | One per kind, each a `product : Context.t -> Product.t option` and what only that kind knows |
+| `lfm_book`, `lfm_deck`, `lfm_document`, `lfm_paper`, `lfm_printable`, `lfm_spreadsheet` | Each builds its own kind of product from the selling page's context |
+| `lfm_bundle` | Resolves units from the selling page and other pages and packages their goods |
+| `lfm_migrate` | Plans and applies migrations of Go projects and compares their output |
 | `lfm_compile` | The pipeline, assets, verify, publish, the `.lfm/` cache and lock |
 | `lfm_agent`, `lfm_dev`, `lfm_skills`, `lfm_tools` | The harness hook and gate, the dev server, the skills, `lfm tools` |
 | `lfm_cli` | Commands, arguments, reports, exit codes; the only place that knows argv |
+
+**Current implementation.** The native engines are linked through `lfm_native`. The Dune files in
+`base`, `par`, `check`, `compile`, `agent` and `dev` also declare local C stubs. File reads include
+discovery in `lfm_site` and product sources in the deliverable libraries.
+
+**Generated data.** The rules in `lib/lang/dune` run `gen/embed.exe` to build the frequency, class,
+vector, leak, tell and pack tables from `lib/lang/data/`. The checked-in Lighthouse table
+`lib/check/lighthouse_data.ml` comes from `rewrite/tools/lighthouse-data.mjs`.
+
+**Design goals**
 
 - **IO at the edges.** Only `lfm_native` calls C; only `lfm_compile`, `lfm_dev`, `lfm_agent` and
   `lfm_cli` do IO. Everything else is pure and tested without a disk.
@@ -2556,8 +2592,8 @@ lfm_par, lfm_tty, lfm_base → lfm_html, lfm_palette, lfm_research → lfm_nativ
 - **Effects** for diagnostics collection and for Eio's direct-style concurrency.
 - **Domains through `lfm_par`'s own pool** for pages in parallel; Eio only where there is I/O to wait on.
 - **Allocation discipline in hot paths**: bytes buffers reused per domain, no intermediate lists in the
-  walk, `[@inline]` and unboxed floats where measurement says so. Release builds use flambda with `-O3`;
-  the `fastdev` profile does not.
+  walk, `[@inline]` and unboxed floats where measurement says so. The release profile passes `-O3`.
+  Flambda depends on the OCaml switch.
 - **Small inline C stubs for hot paths** are welcome when measured to help and safe: UTF-8 scanning,
   byte search, hashing glue, tight loops over buffers. Rules for them: no OCaml-heap pointers kept
   across allocation, `[@@noalloc]` only where valid, every index bounds-checked, every stub covered by a
@@ -2576,6 +2612,9 @@ unavailable.
 | Package | For | In the `lfm` binary |
 | --- | --- | --- |
 | eio, eio_main (and their dependencies) | Concurrency and IO | yes |
+| tls, tls-eio, ca-certs, domain-name, mirage-crypto-rng.unix | TLS, hostnames, trust roots and randomness in `lfm_net` | yes |
+| digestif | SHA-256 for reference documents, fonts, hooks and skills | yes |
+| chatoyant | Training corpus generator in `rewrite/train`, installed with the development setup | no |
 | fennec-hunt's inline tests (`unit`, `ppx`, `prop`), with ppxlib and qcheck-core | `let%test` and `let%prop` next to the code, stripped from release builds | no |
 | ocamlformat (pinned) | Formatting lfm's own code | no |
 | dune | Build | no |

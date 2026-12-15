@@ -1,5 +1,5 @@
 (* lfm's own Markdown: a block parser with a line on every node, read in the office profile that
-   documents (and later decks) are written in. The dialect is Go lfm's (goldmark with tables, task
+   documents and decks are written in. The dialect is Go lfm's (goldmark with tables, task
    lists and the typographer, plus lfm's ::: directives, ==fields== and ties), reproduced here by
    hand: no regular expressions, every scan linear. *)
 
