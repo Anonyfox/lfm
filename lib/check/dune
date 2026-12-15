@@ -12,6 +12,11 @@
   lfm_palette
   fennec_hunt_prop
   lfm_testkit)
+ (foreign_stubs
+  (language c)
+  (flags
+   (:standard -O2 -ffp-contract=off))
+  (names pixels_stubs))
  (inline_tests
   (backend fennec_hunt_runner)
   (deps

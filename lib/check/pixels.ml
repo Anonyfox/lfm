@@ -20,13 +20,13 @@ let v ?(skip = []) ~width ~height rgb =
     { width; height; rgb; masked }
   end
 
-let[@inline] skipped t x y =
+let%fixture skipped t x y =
   Bytes.length t.masked > 0 && Bytes.unsafe_get t.masked ((y * t.width) + x) = '\001'
 
 let[@inline] get t x y k = Char.code (String.unsafe_get t.rgb ((((y * t.width) + x) * 3) + k))
 
-(* Hue in degrees, saturation and value, each from 0 to 1 (HSV): the reference [hsv_into] is
-   checked against. *)
+(* Hue in degrees, saturation and value, each from 0 to 1 (HSV), as pixels_stubs.c computes them:
+   for the reference versions below. *)
 let%fixture hsv r g b =
   let r = float r /. 255. and g = float g /. 255. and b = float b /. 255. in
   let mx = Float.max r (Float.max g b) and mn = Float.min r (Float.min g b) in
@@ -39,25 +39,12 @@ let%fixture hsv r g b =
   in
   (h, (if mx = 0. then 0. else d /. mx), mx)
 
-(* Relative lightness, 0 to 1 (Rec. 709 weights on the encoded values: a fast proxy). *)
-let[@inline] light r g b =
-  ((0.2126 *. float r) +. (0.7152 *. float g) +. (0.0722 *. float b)) /. 255.
-
-(* [hsv] written into a record of floats (stored unboxed): the per-pixel loops read a colour's
-   hue, saturation and value without allocating a tuple and three floats for it. *)
-type hsv_out = { mutable h : float; mutable s : float; mutable v : float }
-
-let hsv_into o r g b =
-  let r = float r /. 255. and g = float g /. 255. and b = float b /. 255. in
-  let mx = Float.max r (Float.max g b) and mn = Float.min r (Float.min g b) in
-  let d = mx -. mn in
-  o.h <-
-    (if d = 0. then 0.
-     else if mx = r then 60. *. Float.rem (((g -. b) /. d) +. 6.) 6.
-     else if mx = g then 60. *. (((b -. r) /. d) +. 2.)
-     else 60. *. (((r -. g) /. d) +. 4.));
-  o.s <- (if mx = 0. then 0. else d /. mx);
-  o.v <- mx
+(* Relative lightness, 0 to 1 (Rec. 709 weights on the encoded values: a fast proxy), from the
+   weighted sum in integers, [luma], out of 2,550,000: one rounding, so every platform computes the
+   same number (a multiply-add fused on one and not another parted them: white came out 1 on arm64
+   and just under 1 on x86-64). *)
+let[@inline] luma r g b = (2126 * r) + (7152 * g) + (722 * b)
+let[@inline] light r g b = float (luma r g b) /. 2_550_000.
 
 type colour = {
   saturated : float;  (** Share of pixels with saturation over 0.25 and value over 0.2. *)
@@ -69,103 +56,20 @@ type colour = {
   palette : int;  (** Colours (4 bits a channel) that cover 0.5 % of the page or more. *)
 }
 
-type acc = { mutable ssum : float; mutable s : float }
+external colour_c : string -> Bytes.t -> int -> int -> float array = "lfm_pixels_colour"
 
+(* Counted in C (pixels_stubs.c), as [colour_reference] counts: a page's worth of pixels a call. *)
 let colour t =
-  let n = ref 0 in
-  for y' = 0 to (t.height - 1) / 2 do
-    let y = 2 * y' in
-    for x' = 0 to (t.width - 1) / 2 do
-      let x = 2 * x' in
-      if not (skipped t x y) then incr n
-    done
-  done;
-  let n = !n in
-  if n = 0 then
-    {
-      saturated = 0.;
-      hue_entropy = 0.;
-      violet_blue = 0.;
-      mean_saturation = 0.;
-      ground = 1.;
-      dark = 0.;
-      palette = 0;
-    }
-  else begin
-    let bins = Array.make 12 0 and sat = ref 0 and vb = ref 0 and dark = ref 0 in
-    let lights = Array.make 256 0 in
-    let counts = Array.make 4096 0 in
-    (* A page is long runs of one colour: each colour is classified once per run, and nothing is
-       allocated per pixel. [acc] holds the sum of saturations, [c] the last colour's class. *)
-    let acc = { ssum = 0.; s = 0. } and c = { h = 0.; s = 0.; v = 0. } in
-    let last = ref (-1) and bin = ref (-1) and vbc = ref false and dk = ref false and li = ref 0 in
-    for y' = 0 to (t.height - 1) / 2 do
-      let y = 2 * y' in
-      for x' = 0 to (t.width - 1) / 2 do
-        let x = 2 * x' in
-        if not (skipped t x y) then begin
-          let o = ((y * t.width) + x) * 3 in
-          let r = Char.code (String.unsafe_get t.rgb o)
-          and g = Char.code (String.unsafe_get t.rgb (o + 1))
-          and b = Char.code (String.unsafe_get t.rgb (o + 2)) in
-          let rgb = (r lsl 16) lor (g lsl 8) lor b in
-          if rgb <> !last then begin
-            last := rgb;
-            hsv_into c r g b;
-            acc.s <- c.s;
-            bin := if c.s > 0.25 && c.v > 0.2 then min 11 (int_of_float (c.h /. 30.)) else -1;
-            vbc := !bin >= 0 && c.h >= 200. && c.h <= 290.;
-            let l = light r g b in
-            dk := l < 0.2;
-            li := min 255 (int_of_float (l *. 255.))
-          end;
-          acc.ssum <- acc.ssum +. acc.s;
-          if !bin >= 0 then begin
-            incr sat;
-            bins.(!bin) <- bins.(!bin) + 1;
-            if !vbc then incr vb
-          end;
-          if !dk then incr dark;
-          lights.(!li) <- lights.(!li) + 1;
-          let key = ((r lsr 4) lsl 8) lor ((g lsr 4) lsl 4) lor (b lsr 4) in
-          counts.(key) <- counts.(key) + 1
-        end
-      done
-    done;
-    let ssum = ref acc.ssum in
-    let fn = float n in
-    let entropy =
-      if !sat = 0 then 0.
-      else
-        Array.fold_left
-          (fun e c ->
-            if c = 0 then e
-            else
-              let p = float c /. float !sat in
-              e -. (p *. Float.log2 p))
-          0. bins
-    in
-    let median =
-      let half = n / 2 and acc = ref 0 and k = ref 0 in
-      while !k < 255 && !acc + lights.(!k) <= half do
-        acc := !acc + lights.(!k);
-        incr k
-      done;
-      float !k /. 255.
-    in
-    let palette =
-      Array.fold_left (fun m c -> if float c >= 0.005 *. fn then m + 1 else m) 0 counts
-    in
-    {
-      saturated = float !sat /. fn;
-      hue_entropy = entropy;
-      violet_blue = (if !sat = 0 then 0. else float !vb /. float !sat);
-      mean_saturation = !ssum /. fn;
-      ground = median;
-      dark = float !dark /. fn;
-      palette;
-    }
-  end
+  let r = colour_c t.rgb t.masked t.width t.height in
+  {
+    saturated = r.(0);
+    hue_entropy = r.(1);
+    violet_blue = r.(2);
+    mean_saturation = r.(3);
+    ground = r.(4);
+    dark = r.(5);
+    palette = int_of_float r.(6);
+  }
 
 type surface = {
   flat : float;  (** Share of blocks of one colour. *)
@@ -180,110 +84,13 @@ type surface = {
    Blocks of [b] pixels: each block's corner means, its mean, and how far its pixels stray from a
    bilinear blend of the corners. A flat block strays little and its corners agree; a ramp strays
    little and its corners differ; a blob is a ramp of saturated colour. *)
+external surface_c : string -> Bytes.t -> int * int * int -> float -> float array
+  = "lfm_pixels_surface"
+
+(* Counted in C (pixels_stubs.c), as [surface_reference] counts. *)
 let surface ?(b = 8) t ~ground =
-  let bw = t.width / b and bh = t.height / b in
-  if bw = 0 || bh = 0 then { flat = 0.; ramps = 0.; blobs = 0.; empty_rows = 0. }
-  else begin
-    let flat = ref 0 and ramps = ref 0 and blobs = ref 0 and counted = ref 0 in
-    let mean x0 y0 w h k =
-      let s = ref 0 in
-      for y = y0 to y0 + h - 1 do
-        for x = x0 to x0 + w - 1 do
-          s := !s + get t x y k
-        done
-      done;
-      float !s /. float (w * h)
-    in
-    let q = max 1 (b / 4) in
-    (* The four corners' means, three channels each: corner [n] (x from bit 0, y from bit 1),
-       channel [k] at [3n + k]. One array for every block. *)
-    let c = Array.make 12 0. in
-    let hs = { h = 0.; s = 0.; v = 0. } in
-    for j = 0 to bh - 1 do
-      for i = 0 to bw - 1 do
-        let x0 = i * b and y0 = j * b in
-        let touched = ref false in
-        for y = y0 to y0 + b - 1 do
-          for x = x0 to x0 + b - 1 do
-            if skipped t x y then touched := true
-          done
-        done;
-        if not !touched then begin
-          incr counted;
-          for n = 0 to 3 do
-            let cx = x0 + (n land 1 * (b - q)) and cy = y0 + ((n lsr 1) * (b - q)) in
-            for k = 0 to 2 do
-              let s = ref 0 in
-              for y = cy to cy + q - 1 do
-                for x = cx to cx + q - 1 do
-                  s := !s + get t x y k
-                done
-              done;
-              c.((3 * n) + k) <- float !s /. float (q * q)
-            done
-          done;
-          let stray = ref 0. in
-          for y' = 0 to (b - 1) / 2 do
-            let y = 2 * y' in
-            for x' = 0 to (b - 1) / 2 do
-              let x = 2 * x' in
-              let fx = float x /. float (b - 1) and fy = float y /. float (b - 1) in
-              for k = 0 to 2 do
-                let blend =
-                  (c.(k) *. (1. -. fx) *. (1. -. fy))
-                  +. (c.(3 + k) *. fx *. (1. -. fy))
-                  +. (c.(6 + k) *. (1. -. fx) *. fy)
-                  +. (c.(9 + k) *. fx *. fy)
-                in
-                stray := !stray +. Float.abs (float (get t (x0 + x) (y0 + y) k) -. blend)
-              done
-            done
-          done;
-          let stray = !stray /. float (b / 2 * (b / 2) * 3) in
-          let spread =
-            let d a b =
-              Float.abs (c.(3 * a) -. c.(3 * b))
-              +. Float.abs (c.((3 * a) + 1) -. c.((3 * b) + 1))
-              +. Float.abs (c.((3 * a) + 2) -. c.((3 * b) + 2))
-            in
-            Float.max (d 0 3) (d 1 2)
-          in
-          if stray < 2.5 then
-            if spread < 3. then incr flat
-            else if spread >= 6. then begin
-              incr ramps;
-              let r = mean x0 y0 b b 0 and g = mean x0 y0 b b 1 and bl = mean x0 y0 b b 2 in
-              hsv_into hs (int_of_float r) (int_of_float g) (int_of_float bl);
-              if
-                hs.s > 0.3 && hs.v > 0.25
-                && Float.abs (light (int_of_float r) (int_of_float g) (int_of_float bl) -. ground)
-                   > 0.08
-              then incr blobs
-            end
-        end
-      done
-    done;
-    let empty = ref 0 in
-    for y = 0 to t.height - 1 do
-      let r0 = get t 0 y 0 and g0 = get t 0 y 1 and b0 = get t 0 y 2 in
-      let same = ref true and x = ref 1 in
-      while !same && !x < t.width do
-        if
-          skipped t !x y
-          || abs (get t !x y 0 - r0) + abs (get t !x y 1 - g0) + abs (get t !x y 2 - b0) > 12
-        then same := false;
-        incr x
-      done;
-      if !same then incr empty
-    done;
-    let blocks = float (max 1 !counted) in
-    {
-      flat = float !flat /. blocks;
-      ramps = float !ramps /. blocks;
-      blobs = float !blobs /. blocks;
-      empty_rows = float !empty /. float t.height;
-    }
-  end
+  let r = surface_c t.rgb t.masked (t.width, t.height, b) ground in
+  { flat = r.(0); ramps = r.(1); blobs = r.(2); empty_rows = r.(3) }
 
 (* A perceptual hash: the 8×8 lowest frequencies of a 32×32 grey copy, each above or below their
    median (design.cross-page). *)
@@ -415,10 +222,10 @@ let%fixture colour_reference t =
             bins.(min 11 (int_of_float (h /. 30.))) <- bins.(min 11 (int_of_float (h /. 30.))) + 1;
             if h >= 200. && h <= 290. then incr vb
           end;
-          let l = light r g b in
-          if l < 0.2 then incr dark;
-          lights.(min 255 (int_of_float (l *. 255.))) <-
-            lights.(min 255 (int_of_float (l *. 255.))) + 1;
+          (* Dark below 0.2, and the lightness's bucket, from the integer sum: exact. *)
+          let y = luma r g b in
+          if y < 510_000 then incr dark;
+          lights.(min 255 (y / 10_000)) <- lights.(min 255 (y / 10_000)) + 1;
           let key = ((r lsr 4) lsl 8) lor ((g lsr 4) lsl 4) lor (b lsr 4) in
           counts.(key) <- counts.(key) + 1
         end
