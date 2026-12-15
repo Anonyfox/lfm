@@ -22,7 +22,8 @@ use rquickjs::{
     Context, Ctx, Exception, Function, Module, Object, Runtime, Value,
 };
 use std::cell::RefCell;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use crate::util::{FastMap as HashMap, FastSet as HashSet};
+use std::collections::BTreeMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -1038,7 +1039,7 @@ fn state(doc: &BaseDocument) -> HashMap<NodeId, (bool, u16, bool, [i32; 4], u64)
 
 /// The elements that differ between two states, rendered in at least one of them.
 fn differ(a: &HashMap<NodeId, (bool, u16, bool, [i32; 4], u64)>, b: &HashMap<NodeId, (bool, u16, bool, [i32; 4], u64)>) -> HashSet<NodeId> {
-    let mut out = HashSet::new();
+    let mut out = HashSet::default();
     for (n, x) in a { match b.get(n) { Some(y) if y == x => {} Some(y) if !x.0 && !y.0 => {} Some(_) => { out.insert(*n); } None => if x.0 { out.insert(*n); } } }
     for (n, y) in b { if !a.contains_key(n) && y.0 { out.insert(*n); } }
     out
@@ -1084,7 +1085,7 @@ fn respond(host: &Shared, ctx: &Context, failed: &std::cell::Cell<bool>, stop: &
         let after = state(x.doc());
         let target = id(n);
         // The element itself and what holds it change with any click (a pressed state).
-        let mut own: HashSet<NodeId> = HashSet::new();
+        let mut own: HashSet<NodeId> = HashSet::default();
         let mut up = Some(target);
         while let Some(u) = up { own.insert(u); up = x.doc().get_node(u).and_then(|k| k.parent); }
         let changed = differ(&before, &after).into_iter().filter(|c| !moving.contains(c) && !own.contains(c)).count() as u32;
@@ -1618,7 +1619,7 @@ pub fn settle(frame: &crate::util::Frame) -> Result<Vec<u8>, String> {
     if req.after.is_nan() || req.after < 0.0 { return Err("after is not a time".into()); }
     crate::style::prefs();
     let files = req.files.iter().map(|f| Ok((f.url.clone(), bytes::Bytes::copy_from_slice(frame.blob(f.data_blob)?))))
-        .collect::<Result<std::collections::HashMap<_, _>, String>>()?;
+        .collect::<Result<HashMap<_, _>, String>>()?;
     let sheets = || files.iter().filter(|(u, _)| u.split(['?', '#']).next().is_some_and(|p| p.ends_with(".css"))).map(|(_, f)| f);
     let scheme = sheets().any(|f| crate::style::names_scheme(f));
     let reduce = sheets().any(|f| crate::style::names_motion(f));
@@ -1755,7 +1756,7 @@ mod tests {
         assert!(r.reads.contains("https://x.dev/d.json") && r.reads.contains("https://x.dev/gone.json"), "{:?}", r.reads);
         // Where the site's files are unknown (a page fetched by URL), a request is not a 404.
         prefs();
-        let net = Arc::new(MemNet { files: HashMap::new(), paths: Default::default(), sizes: Default::default(), scheme: false, reduce: false, gzipped: Default::default() });
+        let net = Arc::new(MemNet { files: HashMap::default(), paths: Default::default(), sizes: Default::default(), scheme: false, reduce: false, gzipped: Default::default() });
         let mut doc = HtmlDocument::from_html("<!doctype html><body><script>fetch('/gone.json')</script>", DocumentConfig {
             base_url: Some("https://x.dev/p/".into()), font_ctx: Some(font_context()), ..Default::default()
         });
@@ -1831,7 +1832,7 @@ mod tests {
     #[test]
     fn a_screen_shows_what_browsers_show_pinned_scenes_included() {
         prefs();
-        let net = Arc::new(MemNet { files: HashMap::new(), paths: Default::default(), sizes: Default::default(), scheme: false, reduce: false, gzipped: Default::default() });
+        let net = Arc::new(MemNet { files: HashMap::default(), paths: Default::default(), sizes: Default::default(), scheme: false, reduce: false, gzipped: Default::default() });
         let html = r#"<!doctype html><body style="margin:0"><header style="position:fixed;top:0;height:40px">Menu</header><p>Start</p><div style="height:1500px"></div><section style="height:3000px"><div style="position:sticky;top:100px;height:300px"><p>Pinned words</p></div></section><div style="height:1500px"></div><p style="opacity:.3">faded</p><div style="height:1500px"></div>"#;
         let (mut doc, _) = fresh_document(html, "https://x.dev/", &net, [390, 844], false);
         let at = |doc: &mut HtmlDocument, y: f64| { doc.set_viewport_scroll(blitz_dom::Point { x: 0.0, y }); screen_shows(doc, 390.0, 844.0) };

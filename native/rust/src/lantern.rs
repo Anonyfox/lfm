@@ -335,7 +335,7 @@ pub(crate) fn model(doc: &BaseDocument, ids: &[NodeId], html: &str, base: &str, 
         .filter_map(|x| x.primary_styles().map(|s| s.computed_value_to_string(style::properties::PropertyDeclarationId::Longhand(style::properties::LonghandId::FontFamily))))
         .flat_map(|f| f.split(',').map(|x| x.trim().trim_matches(['"', '\'']).to_ascii_lowercase()).collect::<Vec<_>>())
         .collect();
-    let index: HashMap<NodeId, u32> = ids.iter().enumerate().map(|(k, &n)| (n, k as u32)).collect();
+    let index: crate::util::FastMap<NodeId, u32> = ids.iter().enumerate().map(|(k, &n)| (n, k as u32)).collect();
     let mut fonts: HashMap<String, Vec<usize>> = HashMap::new();
     let mut swap: HashMap<String, bool> = HashMap::new();
     for f in crate::style::faces(doc, &index) {

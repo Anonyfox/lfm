@@ -2,6 +2,11 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, MutexGuard};
 
+/// The engines' own maps and sets: FxHash, since their keys are node ids, addresses and strings
+/// lfm made, never chosen to collide.
+pub type FastMap<K, V> = std::collections::HashMap<K, V, rustc_hash::FxBuildHasher>;
+pub type FastSet<K> = std::collections::HashSet<K, rustc_hash::FxBuildHasher>;
+
 /// The machine's parallelism, never zero; LFM_DOMAINS caps it, as it caps lfm's own domains, so a
 /// measurement with fewer cores is one.
 pub fn cores() -> usize {

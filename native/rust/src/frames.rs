@@ -25,7 +25,6 @@ use blitz_html::HtmlDocument;
 use blitz_traits::net::NetProvider;
 use blitz_traits::shell::{ColorScheme, Viewport};
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
 use std::sync::Arc;
 
 #[derive(Deserialize)]
@@ -249,7 +248,7 @@ pub fn render(frame: &Frame) -> Result<Vec<u8>, String> {
     let req: Request = serde_json::from_slice(frame.header).map_err(|e| format!("bad request: {e}"))?;
     prefs();
     let files = req.files.iter().map(|f| Ok((f.url.clone(), bytes::Bytes::copy_from_slice(frame.blob(f.data_blob)?))))
-        .collect::<Result<HashMap<_, _>, String>>()?;
+        .collect::<Result<crate::util::FastMap<_, _>, String>>()?;
     let sheets = || files.iter().filter(|(u, _)| u.split(['?', '#']).next().is_some_and(|p| p.ends_with(".css"))).map(|(_, f)| f);
     let scheme = sheets().any(|f| crate::style::names_scheme(f));
     let reduce = sheets().any(|f| crate::style::names_motion(f));

@@ -2073,6 +2073,7 @@ dependencies = [
  "regex",
  "resvg",
  "rquickjs",
+ "rustc-hash",
  "serde",
  "serde_json",
  "skrifa 0.49.0",

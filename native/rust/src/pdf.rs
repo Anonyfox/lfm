@@ -904,7 +904,7 @@ pub fn print(frame: &Frame) -> Result<Vec<u8>, String> {
     let req: Request = serde_json::from_slice(frame.header).map_err(|e| format!("bad request: {e}"))?;
     prefs();
     let files = req.files.iter().map(|f| Ok((f.url.clone(), bytes::Bytes::copy_from_slice(frame.blob(f.data_blob)?))))
-        .collect::<Result<HashMap<_, _>, String>>()?;
+        .collect::<Result<crate::util::FastMap<_, _>, String>>()?;
     let net = Arc::new(MemNet { files, paths: Default::default(), sizes: Default::default(), scheme: false, reduce: false, gzipped: Default::default() });
     let docs = req.docs.iter().map(|d| Ok(Doc {
         html: frame.text(d.html_blob)?.to_string(), base: d.base.clone(), title: d.title.clone(), lang: d.lang.clone(),

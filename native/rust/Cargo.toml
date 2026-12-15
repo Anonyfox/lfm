@@ -50,6 +50,9 @@ libc = "0.2"
 # Page scripts (6.5, tier 3): QuickJS-ng through rquickjs, run against a DOM bound to Blitz's document
 # on a virtual clock (src/script.rs). Approved by the owner on 2026-12-08.
 rquickjs = { version = "0.15", default-features = false, features = ["std", "loader"] }
+# FxHash for the engines' own maps (node ids, style addresses, interned strings): no attacker
+# chooses their keys, and SipHash cost more than the lookups; already linked through Stylo.
+rustc-hash = "2"
 # Transfer sizes as hosts serve text (gzip), for the Lantern model; already linked through png.
 flate2 = "1"
 # Every PDF lfm writes (6.6): Krilla, painted from the same Blitz layout as every check

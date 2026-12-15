@@ -43,7 +43,8 @@ use blitz_traits::net::{NetHandler, NetProvider, Request as NetRequest};
 use blitz_traits::shell::{ColorScheme, Viewport};
 use parley::fontique::{Blob as FontBlob, Collection, CollectionOptions, SourceCache};
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, HashMap};
+use crate::util::FastMap as HashMap;
+use std::collections::BTreeMap;
 use std::sync::{Arc, OnceLock};
 use style::properties::{LonghandId, PropertyDeclarationId, PropertyId};
 
@@ -311,7 +312,7 @@ const EMOJI_FACES: &[&str] = &[
 pub(crate) fn system_faces(names: &[&str]) -> Vec<std::path::PathBuf> {
     use std::path::{Path, PathBuf};
     // Linux keeps fonts in nested folders: each file name once, the first found.
-    let mut found: HashMap<String, PathBuf> = HashMap::new();
+    let mut found: HashMap<String, PathBuf> = HashMap::default();
     fn walk(dir: &Path, depth: u32, found: &mut HashMap<String, PathBuf>) {
         let Ok(entries) = std::fs::read_dir(dir) else { return };
         for e in entries.flatten() {
@@ -602,7 +603,7 @@ fn walk_root(doc: &BaseDocument, root_id: NodeId, text: &str, layout: &parley::L
     let mut misses: Vec<(u32, String, String, String)> = Vec::new();
     use parley::PositionedLayoutItem;
     // Each inline element's box: the union of its fragments on every line.
-    let mut spans: HashMap<NodeId, [f64; 4]> = HashMap::new();
+    let mut spans: HashMap<NodeId, [f64; 4]> = HashMap::default();
     let cb = blitz_dom::lfm_inline::containing_width(doc, root_id);
     let scale = doc.viewport().scale_f64();
     let mut lines = Vec::new();
@@ -621,7 +622,7 @@ fn walk_root(doc: &BaseDocument, root_id: NodeId, text: &str, layout: &parley::L
             *e = [e[0].min(f.rect[0]), e[1].min(f.rect[1]), e[2].max(f.rect[2]), e[3].max(f.rect[3])];
         }
         // Each shaping run's clusters, in visual order, once: (style, bytes).
-        let mut cursors: HashMap<usize, Clusters> = HashMap::new();
+        let mut cursors: HashMap<usize, Clusters> = HashMap::default();
         for item in line.items() {
             match item {
                 PositionedLayoutItem::GlyphRun(run) => {
@@ -703,7 +704,7 @@ fn walk_root(doc: &BaseDocument, root_id: NodeId, text: &str, layout: &parley::L
 /// `ink`: runs measure their glyphs' ink, not their line box (a printed document, where what
 /// shows near the paper's edge is the letters).
 fn inline_layout(doc: &BaseDocument, ids: &[NodeId], index: &HashMap<NodeId, u32>, memo: &mut Places, cache: &mut HashMap<NodeId, RootLocal>, ink: bool) -> (HashMap<NodeId, [f32; 5]>, Vec<RootText>) {
-    let mut out = HashMap::new();
+    let mut out = HashMap::default();
     let mut texts = Vec::new();
     // This document's @font-face rules decide which family a glyph run's font belongs to.
     let _fonts = blitz_dom::lfm_fonts::enter(doc.id());
@@ -716,7 +717,7 @@ fn inline_layout(doc: &BaseDocument, ids: &[NodeId], index: &HashMap<NodeId, u32
     };
     // The inline roots: elements, and the anonymous blocks that wrap inline content beside blocks.
     let mut roots: Vec<NodeId> = Vec::new();
-    let mut known: std::collections::HashSet<NodeId> = std::collections::HashSet::new();
+    let mut known: std::collections::HashSet<NodeId> = std::collections::HashSet::default();
     for &id in ids {
         let Some(node) = doc.get_node(id) else { continue };
         let root = if node.element_data().is_some_and(|e| e.inline_layout_data.is_some()) {
@@ -786,7 +787,7 @@ fn inline_layout(doc: &BaseDocument, ids: &[NodeId], index: &HashMap<NodeId, u32
 /// a stacking context's negative z-index boxes first, then its children in paint order, then its
 /// positive z-index boxes. Of two boxes where neither holds the other, the later paints on top.
 fn paint_order(doc: &BaseDocument) -> HashMap<NodeId, u32> {
-    let mut out = HashMap::new();
+    let mut out = HashMap::default();
     let Some(root) = doc.try_root_element() else { return out };
     let mut stack = vec![root.id];
     while let Some(id) = stack.pop() {
@@ -967,7 +968,7 @@ fn canvas_is_dark(doc: &BaseDocument) -> bool {
 fn svg_boxes(doc: &BaseDocument, ids: &[NodeId], memo: &mut Places) -> HashMap<NodeId, [f32; 5]> {
     use blitz_dom::node::ImageData;
     use resvg::usvg;
-    let mut out = HashMap::new();
+    let mut out = HashMap::default();
     for &root in ids {
         let Some(node) = doc.get_node(root) else { continue };
         let Some(ImageData::Svg(svg)) = node.element_data().and_then(|e| e.image_data()) else { continue };
@@ -980,7 +981,7 @@ fn svg_boxes(doc: &BaseDocument, ids: &[NodeId], memo: &mut Places) -> HashMap<N
         let vt = Affine([t.sx as f64, t.ky as f64, t.kx as f64, t.sy as f64, t.tx as f64, t.ty as f64]);
         let base = placed(doc, root, memo).then(Affine::translate(cx as f64, cy as f64)).then(vt);
         // The elements of this svg by the id they carry in usvg's source.
-        let mut by_id: HashMap<String, NodeId> = HashMap::new();
+        let mut by_id: HashMap<String, NodeId> = HashMap::default();
         let mut stack: Vec<NodeId> = node.children.iter().copied().collect();
         while let Some(id) = stack.pop() {
             let Some(n) = doc.get_node(id) else { continue };
@@ -995,7 +996,7 @@ fn svg_boxes(doc: &BaseDocument, ids: &[NodeId], memo: &mut Places) -> HashMap<N
                 if let usvg::Node::Group(g) = child { walk(g, f); }
             }
         }
-        let mut found: HashMap<NodeId, [f32; 5]> = HashMap::new();
+        let mut found: HashMap<NodeId, [f32; 5]> = HashMap::default();
         walk(svg.tree.root(), &mut |n| {
             let Some(&id) = by_id.get(n.id()) else { return };
             let Some(r) = n.abs_bounding_box() else { return };
@@ -1037,7 +1038,7 @@ fn svg_boxes(doc: &BaseDocument, ids: &[NodeId], memo: &mut Places) -> HashMap<N
 /// is where its background paints.
 fn table_boxes(doc: &BaseDocument, ids: &[NodeId], memo: &mut Places) -> HashMap<NodeId, [f32; 5]> {
     use blitz_dom::node::SpecialElementData;
-    let mut out: HashMap<NodeId, [f32; 5]> = HashMap::new();
+    let mut out: HashMap<NodeId, [f32; 5]> = HashMap::default();
     let add = |out: &mut HashMap<NodeId, [f32; 5]>, id: NodeId, b: [f32; 5]| {
         let e = out.entry(id).or_insert(b);
         let (l, t) = (e[0].min(b[0]), e[1].min(b[1]));
@@ -1280,8 +1281,8 @@ fn one(d: &(String, String, Vec<String>, bool), net: &Arc<MemNet>, props: &[Long
     // styled alike and keeps it across restyles that do not change it, so each distinct style is
     // serialised once per page, not once per element and variant.
     // Each entry keeps its style alive, so no struct it names is freed and its address reused.
-    let mut seen: HashMap<[usize; 21], (u32, style::servo_arc::Arc<style::properties::ComputedValues>)> = HashMap::new();
-    let mut animations: HashMap<String, NodeId> = HashMap::new();
+    let mut seen: HashMap<[usize; 21], (u32, style::servo_arc::Arc<style::properties::ComputedValues>)> = HashMap::default();
+    let mut animations: HashMap<String, NodeId> = HashMap::default();
     // The custom properties the root and body hold, in any variant: a theme's tokens.
     let roots: Vec<NodeId> = ["html", "body"].iter()
         .filter_map(|r| ids.iter().zip(&names).find(|&(_, &n)| t.strings[n as usize] == *r).map(|(&id, _)| id))
@@ -1304,7 +1305,7 @@ fn one(d: &(String, String, Vec<String>, bool), net: &Arc<MemNet>, props: &[Long
     // Each variant's inline roots with their lines and runs.
     let mut texts: Vec<Vec<RootText>> = Vec::with_capacity(nv);
     // Each inline root's lines in its own coordinates, kept across variants.
-    let mut root_cache: HashMap<NodeId, RootLocal> = HashMap::new();
+    let mut root_cache: HashMap<NodeId, RootLocal> = HashMap::default();
     // Each variant's paint order of every element, u32::MAX for none.
     let mut paints: Vec<u32> = Vec::new();
     // One variant's rows and boxes, as the document is styled now; its texts are returned.
@@ -1736,7 +1737,7 @@ mod speed {
         eprintln!("font context: {:.2} ms", t.elapsed().as_secs_f64() * 1e3);
         let props: Vec<LonghandId> = ["color", "display", "font-family", "background-image", "box-shadow"]
             .iter().filter_map(|p| PropertyId::parse_enabled_for_all_content(p).ok().and_then(|id| id.longhand_id())).collect();
-        let net = Arc::new(MemNet { files: HashMap::new(), paths: Default::default(), sizes: Default::default(), scheme: false, reduce: false, gzipped: Default::default() });
+        let net = Arc::new(MemNet { files: HashMap::default(), paths: Default::default(), sizes: Default::default(), scheme: false, reduce: false, gzipped: Default::default() });
         // An inline SVG: its first one in a process once cost tens of milliseconds (system fonts).
         let page = (r#"<!doctype html><html lang="en"><head><style>.card{padding:1rem;border:1px solid #ddd;display:grid}</style></head><body><main><h1>T</h1><div class="card"><svg viewBox="0 0 1 1"><text>A</text></svg><p>One</p></div><div class="card"><p>Two</p></div><div class="card"><p>Three</p></div></main></body></html>"#.to_string(), "https://x.dev/".to_string(), Vec::new(), false);
         let viewports = [[390u32, 844u32], [768, 1024], [1440, 900]];

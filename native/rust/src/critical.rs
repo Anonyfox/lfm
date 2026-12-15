@@ -22,7 +22,7 @@ use blitz_traits::shell::{ColorScheme, Viewport};
 use lightningcss::rules::CssRule;
 use lightningcss::stylesheet::{ParserOptions, PrinterOptions, StyleSheet};
 use lightningcss::traits::ToCss;
-use std::collections::{HashMap, HashSet};
+use crate::util::{FastMap as HashMap, FastSet as HashSet};
 use std::sync::Arc;
 use style::properties::{LonghandId, PropertyDeclarationId, PropertyId};
 
@@ -201,7 +201,7 @@ fn wrap<'i>(rule: &CssRule<'i>, children: &[CssRule<'i>], m: &mut Matcher, out: 
 /// The critical rules of `css` for the shown elements.
 fn critical(css: &str, doc: &BaseDocument, shown: &HashSet<NodeId>) -> Result<String, String> {
     let sheet = StyleSheet::parse(css, ParserOptions::default()).map_err(|e| e.to_string())?;
-    let mut m = Matcher { doc, shown, cache: HashMap::new() };
+    let mut m = Matcher { doc, shown, cache: HashMap::default() };
     let mut out = String::new();
     let mut keyframes = Vec::new();
     keep(&sheet.rules.0, &mut m, &mut out, &mut keyframes);
@@ -218,7 +218,7 @@ pub(crate) type Seen = ([f64; 4], Vec<String>);
 /// What the first screen of a document laid out at `w`×`h` shows, with every element around it, and
 /// how each looks; by index in `ids`.
 pub(crate) fn seen_at(doc: &BaseDocument, ids: &[NodeId], index: &HashMap<NodeId, u32>, w: u32, h: u32, props: &[LonghandId]) -> HashMap<usize, Seen> {
-    let mut seen = HashMap::new();
+    let mut seen = HashMap::default();
     for &id in ids {
         let Some(node) = doc.get_node(id) else { continue };
         let Some(st) = node.primary_styles() else { continue };
