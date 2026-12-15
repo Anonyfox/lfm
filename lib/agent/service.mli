@@ -3,7 +3,7 @@
 
 val around :
   Lfm_site.Discover.project -> (unit -> Lfm_compile.Compile.summary) -> Lfm_compile.Compile.summary
-(** Wraps one compile of lfm compile: it runs, and its verdict is recorded. *)
+(** Wraps one compile of lfm compile: only a whole project is scanned for a verdict. *)
 
 val verdict :
   ?par:Lfm_par.t ->

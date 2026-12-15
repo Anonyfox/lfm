@@ -60,16 +60,19 @@ let record project ~digest ~ms s =
    with Sys_error _ | Unix.Unix_error _ -> ());
   v
 
-(* A compile wrapped for lfm compile: it always runs, and its verdict is recorded. *)
+(* A compile wrapped for lfm compile: a partial run can never supply a site verdict. *)
 let around project run =
-  let digest =
-    try Lfm_base.Prof.stage "digest" (fun () -> Sources.digest project)
-    with Sys_error _ | Unix.Unix_error _ -> ""
-  in
-  let t0 = Unix.gettimeofday () in
-  let s = run () in
-  if digest <> "" then ignore (record project ~digest ~ms:((Unix.gettimeofday () -. t0) *. 1000.) s);
-  s
+  if not (whole project) then run ()
+  else
+    let digest =
+      try Lfm_base.Prof.stage "digest" (fun () -> Sources.digest project)
+      with Sys_error _ | Unix.Unix_error _ -> ""
+    in
+    let t0 = Unix.gettimeofday () in
+    let s = run () in
+    if digest <> "" then
+      ignore (record project ~digest ~ms:((Unix.gettimeofday () -. t0) *. 1000.) s);
+    s
 
 (* A different terminal build lent us its slot, or the site cannot hold
    a lock. Check without publishing or storing an unpublished verdict. *)
@@ -295,3 +298,34 @@ let%test "a public symlink cannot pull outside contents into a verdict key" =
   let before = Sources.digest project in
   Testsite.write outside "token" "second";
   Sources.digest project = before
+
+let%test
+    "only a complete merged scope scans and records a site verdict [budget 500ms: two compiles]" =
+  Testsite.with_state @@ fun d ->
+  let root = Testsite.site d in
+  Testsite.write root "about/lfm.json" {|{"title":"About"}|};
+  Testsite.write root "about/page.html" (Testsite.page ());
+  let index = Filename.concat root "index" and about = Filename.concat root "about" in
+  (* A scan drops a stale stamp even when all fixture files are too new to cache. *)
+  let stamps = State.file root "sources" and stale = "gone\tstamp\thash\n" in
+  Fs.write_atomic stamps stale;
+  let scanned () = Fs.read stamps <> Some stale in
+  let partial = C.targets ~around [ index; index ] in
+  partial.pages = 1
+  && (not (scanned ()))
+  && Verdict.latest root = None
+  &&
+  let all = C.targets ~around [ about; index; about ] in
+  all.pages = 2 && scanned () && Option.is_some (Verdict.latest root)
+
+let%test
+    "editing a source during a whole compile prevents verdict reuse [budget 300ms: one compile]" =
+  site @@ fun project ->
+  let root = State.root project in
+  let result =
+    around project (fun () ->
+        let s = C.held ~par:Lfm_par.sequential project in
+        Testsite.write root "index/page.html" "changed";
+        s)
+  in
+  result.pages = 1 && result.published <> [] && Verdict.latest root = None
