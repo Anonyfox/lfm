@@ -43,29 +43,30 @@ let starter dir =
 
 (* The products a page plans in its concept's Deliverables: its folders in deliverables/, by name.
    A book plans its Spark in its own concept (rewrite/book.md §3), so it is not asked twice. *)
-let folders dir =
+let products dir =
   let d = Filename.concat dir "deliverables" in
   Fs.entries d
-  |> List.filter (fun n -> n.[0] <> '.' && n.[0] <> '_' && Fs.directory (Filename.concat d n))
+  |> List.filter_map (fun id ->
+      if id.[0] = '.' || id.[0] = '_' || not (Fs.directory (Filename.concat d id)) then None
+      else Some (id, Lfm_deliver.Context.kind_of id))
 
-let deliverables dir =
-  List.filter
-    (fun n -> not (List.mem (Lfm_deliver.Context.kind_of n) [ Some "book"; Some "bundle" ]))
-    (folders dir)
+let deliverables products =
+  List.filter_map (function _, Some ("book" | "bundle") -> None | id, _ -> Some id) products
 
-(* Whether every product the page sells goes to shops or stores. *)
-let stores_only ~(config : Lfm_site.Config.t) dir =
-  let kinds = folders dir in
-  kinds <> []
-  && List.for_all
-       (fun k ->
-         (* A book sells in its stores and a paper to no one: neither needs the page. *)
-         k = "book" || k = "paper"
-         ||
-         match Lfm_site.Config.get config [ "deliverables"; k; "sell" ] with
-         | Some { value = String "shops"; _ } -> true
-         | _ -> false)
-       kinds
+(* A paper has its own download page. Books default to stores, but an explicit
+   sale on the page needs that page. Unknown folders cannot make it optional. *)
+let stores_only ~config products =
+  let optional (id, kind) =
+    match kind with
+    | None -> false
+    | Some "paper" -> true
+    | Some k -> (
+        match Lfm_site.Config.get config [ "deliverables"; id; "sell" ] with
+        | None -> k = "book"
+        | Some { value = String "shops"; _ } -> true
+        | _ -> false)
+  in
+  products <> [] && List.for_all optional products
 
 (* Whether a relative link written in [file] names a regular file inside [root], links resolved. *)
 let inside ~root ~file target =
@@ -125,7 +126,8 @@ let check ?(par = Lfm_par.sequential) ~today ~root
         let ds, brief =
           Stage.get checked p.dir (p, intensity, config, site_layer, site_concept, own, own_findings)
           @@ fun () ->
-          let stores_only = stores_only ~config p.dir in
+          let products = products p.dir in
+          let stores_only = stores_only ~config products in
           let layers = { RC.site = Option.map fst site_layer; page = own } in
           let site_findings = match site_layer with Some (_, ds) -> ds | None -> [] in
           let research_ds = site_findings @ own_findings @ RC.stands_on layers in
@@ -136,7 +138,7 @@ let check ?(par = Lfm_par.sequential) ~today ~root
             | Some text ->
                 let root = match root with Some _ -> boundary root | None -> p.dir in
                 let ds, s =
-                  CC.run ~research:layers ~intensity ~deliverables:(deliverables p.dir)
+                  CC.run ~research:layers ~intensity ~deliverables:(deliverables products)
                     ~page_optional:stores_only
                     ~source:(fun ~file t -> inside ~root ~file t)
                     ~page:(concept_file, text) ?site:site_concept ()
@@ -202,3 +204,37 @@ let to_json (b : page) =
                 ("openQuestions", `Int c.open_questions);
               ] );
     ]
+
+let%test "the page brief uses each full product ID and the same kind as its builder" =
+  Lfm_testkit.with_temp_dir "lfm-products" @@ fun dir ->
+  let config =
+    Result.get_ok
+      (Lfm_site.Config.parse ~file:"lfm.json"
+         {|{"deliverables":{"book-direct":{"sell":"page"},"deck-shop":{"sell":"shops"},"deck":{"sell":"page"},"unknown":{"sell":"shops"}}}|})
+  in
+  let add id = Fs.mkdir_p (Filename.concat dir ("deliverables/" ^ id)) in
+  let optional () = stores_only ~config (products dir) in
+  List.iter add [ ".private"; "_draft" ];
+  Fs.write_atomic (Filename.concat dir "deliverables/readme") "notes";
+  (not (optional ()))
+  && (add "book-first";
+      optional ())
+  && (add "paper-notes";
+      optional ())
+  && (add "deck-shop";
+      optional ())
+  && List.sort compare (deliverables (products dir)) = [ "deck-shop"; "paper-notes" ]
+  && (add "deck";
+      not (optional ()))
+  && List.for_all
+       (fun id -> not (stores_only ~config [ (id, Lfm_deliver.Context.kind_of id) ]))
+       [ "unknown"; "book-direct"; "book-"; "paper-bad--id" ]
+
+let%test "bare and named books and papers agree on when a sales page is optional" =
+  let optional text id =
+    let config = Result.get_ok (Lfm_site.Config.parse ~file:"lfm.json" text) in
+    stores_only ~config [ (id, Lfm_deliver.Context.kind_of id) ]
+  in
+  List.for_all (optional "{}") [ "book"; "book-long"; "paper"; "paper-free" ]
+  && (not (optional {|{"deliverables":{"book":{"sell":"page"}}}|} "book"))
+  && not (optional "{}" "document-free")

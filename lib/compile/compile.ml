@@ -247,8 +247,8 @@ let rank = function Brief.Research -> 0 | Design -> 1 | Implementation -> 2 | Bu
 let book_step (s : summary) =
   List.find_opt (fun (d : Build.deliverable) -> d.step <> None) s.deliverables
 
-(* A page whose products all sell in shops or stores is optional once they are all built: a book
-   in its stores, a printable or spreadsheet with [sell: shops]. Its deliverables, then. *)
+(* The brief checks every planned product, including folders with no build yet.
+   The products actually built must also be ready without a sales page. *)
 let optional_page (s : summary) (b : brief) =
   let own = List.filter (fun (d : Build.deliverable) -> d.page = b.path) s.deliverables in
   if

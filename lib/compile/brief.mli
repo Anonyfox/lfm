@@ -18,8 +18,8 @@ type page = {
   starter : bool;  (** page.html is still the one lfm init wrote. *)
   in_site : bool;  (** It belongs to a site, which may hold shared research in [_research/]. *)
   stores_only : bool;
-      (** Every product it sells goes to shops or stores (a book; [sell: shops]): once they are
-          built, the page is optional. *)
+      (** All products can stand without a sales page once built. Papers qualify, books default to
+          stores, and other products require [sell: shops]. *)
   phase : phase;
 }
 
@@ -37,10 +37,6 @@ val check :
   list ->
   Lfm_base.Diagnostic.t list * page list
 (** The research and concept findings, shared findings included once, and each page’s phase. *)
-
-val stores_only : config:Lfm_site.Config.t -> string -> bool
-(** Whether every product a page (its folder) sells goes to shops or stores: a book always, any
-    other kind with [sell: shops] in its config. *)
 
 val to_json : page -> Lfm_base.Json.t
 (** The page’s phase and the research and concept summaries for [--json]. *)
