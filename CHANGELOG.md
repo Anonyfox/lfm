@@ -1,6 +1,6 @@
 Notable changes per release. Older releases: https://github.com/Anonyfox/lfm/releases.
 
-## Unreleased
+## 0.2.12 (2026-12-15)
 
 - Fixed `lfm check --project` reporting `build.stale` after `lfm compile --release` while the release cache entry exists. The comparison never starts a browser.
 
