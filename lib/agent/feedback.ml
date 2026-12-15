@@ -81,10 +81,32 @@ let error root d rest =
    else text)
   ^ more
 
-let early root d left =
-  let tail =
-    Printf.sprintf "\nstill checking %s · the next tool's answer has the rest" (plural left "page")
+let append text line =
+  let room = 598 - Utf8.length line in
+  let text =
+    if room < 1 then "" else if Utf8.length text <= room then text else Utf8.sub text 0 room ^ "…"
   in
+  cap (if text = "" then line else text ^ "\n" ^ line)
+
+let frames paths text =
+  match paths with
+  | [] -> text
+  | p :: rest ->
+      let more =
+        if rest = [] then "" else Printf.sprintf " +%d more · /_dev/frames/" (List.length rest)
+      in
+      append text
+        ("frames  .lfm/frames/" ^ Lfm_compile.Build.frame_dir p ^ "/{phone,tablet,desktop}.png"
+       ^ more)
+
+let early ?(drawing = []) root d left =
+  let tail =
+    if left = 0 then "\nstill checking site rules"
+    else
+      Printf.sprintf "\nstill checking %s · the next tool's answer has the rest"
+        (plural left "page")
+  in
+  let tail = frames drawing tail in
   let text = finding root d in
   (if Utf8.length text + Utf8.length tail > 600 then Utf8.sub text 0 (597 - Utf8.length tail) ^ "…"
    else text)

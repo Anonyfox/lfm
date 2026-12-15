@@ -1,192 +1,163 @@
-(* /_dev/frames/: every page painted whole and as a visitor scrolls it, at phone, tablet and
-   desktop width, for review by eye (6.5, tiers 2 and 3: a page with scripts as they leave each position). Frames are painted when a page's view is asked for and kept in
-   memory by what they show (the page's bytes and the files it loads), so a compile that left a
-   page alone paints nothing again. Nothing is written to disk. *)
+(* One queue per site. A second edit replaces a queued painting and takes
+   precedence over work left over from an earlier build. *)
 open Lfm_base
-module Foreign = Lfm_compile.Foreign
 module Paint = Lfm_native.Paint
+module B = Lfm_compile.Build
 
-let widths = Lfm_native.Style.viewports
+let screens = List.combine [ "phone"; "tablet"; "desktop" ] Lfm_native.Style.viewports
+let folder path = Filename.concat ".lfm/frames" (B.frame_dir path)
+let png path name = Filename.concat (folder path) (name ^ ".png")
 
-(* Painted frames by page path and width: what they were painted from, and the frames. *)
-let cache : (string * int, Digest.t * Paint.frames) Hashtbl.t = Hashtbl.create 16
-let lock = Mutex.create ()
-let esc = Lfm_html.Html.escape_text
+type t = {
+  mutable pages : B.frame list;
+  mutable pending : B.frame list;
+  mutable files : Lfm_native.Style.file list;
+  mutable resources : string -> Lfm_native.Style.file list;
+  mutable paths : string list;
+  ready : Eio.Condition.t;
+}
 
-(* The page served at [path] in the output, with the files the engine paints it from. *)
-let page ~output path =
-  match Foreign.folder output with
-  | Error _ -> None
-  | Ok site -> (
-      match
-        List.find_opt
-          (fun (p : Foreign.page) ->
-            match Href.parse p.served with Ok u -> u.path = path | Error _ -> false)
-          site.pages
-      with
-      | None -> None
-      | Some p -> (
-          match
-            Lfm_native.Html5.parse
-              [ ((), { Lfm_native.Html5.bytes = p.bytes; charset = Some "utf-8" }) ]
-          with
-          | Ok [ ((), Ok doc) ] ->
-              Some (p, Foreign.previews ~shipped:site.shipped site.styles [ (p, doc) ], site.paths)
-          | _ -> Some (p, site.styles, site.paths)))
-
-(* Every width's frames of the page, painted now where what they show changed. *)
-let frames ~output path =
-  match page ~output path with
-  | None -> Error (path ^ " is not a page of the site's output.")
-  | Some (p, files, paths) ->
-      let key =
-        Digest.string
-          (String.concat "\000"
-             (p.bytes
-              :: List.concat_map
-                   (fun (f : Lfm_native.Style.file) -> [ f.url; Digest.string f.data ])
-                   files
-             @ paths))
-      in
-      let stale =
-        Mutex.protect lock (fun () ->
-            List.filter
-              (fun (w, _) ->
-                match Hashtbl.find_opt cache (path, w) with Some (k, _) -> k <> key | None -> true)
-              widths)
-      in
-      (match
-         Paint.frames
-           ~options:{ Paint.default with full = true; format = `Jpeg }
-           ~paths ~files
-           (List.map
-              (fun (width, height) ->
-                (width, { Paint.html = p.bytes; base = p.served; width; height }))
-              stale)
-       with
-      | Ok painted ->
-          Mutex.protect lock (fun () ->
-              List.iter
-                (fun (w, r) ->
-                  match r with Ok f -> Hashtbl.replace cache (path, w) (key, f) | Error _ -> ())
-                painted)
-      | Error _ -> ());
-      Ok
-        (Mutex.protect lock (fun () ->
-             List.filter_map
-               (fun (w, h) ->
-                 Option.map (fun (_, f) -> ((w, h), f)) (Hashtbl.find_opt cache (path, w)))
-               widths))
-
-(* One frame's JPEG, from what the page's view painted. *)
-let shot ~path ~width k =
-  Mutex.protect lock (fun () ->
-      Option.bind
-        (Hashtbl.find_opt cache (path, width))
-        (fun (_, (f : Paint.frames)) -> Option.map snd (List.nth_opt f.shots k)))
-
-(* The whole page's image at a width, from what the page's view painted. *)
-let full ~path ~width =
-  Mutex.protect lock (fun () ->
-      Option.bind
-        (Hashtbl.find_opt cache (path, width))
-        (fun (_, (f : Paint.frames)) -> Option.map (fun (x : Paint.full) -> x.image) f.full))
-
-let style =
-  ":root{color-scheme:light;background:#fff}body{font:15px/1.5 \
-   system-ui,sans-serif;margin:24px;color:#18181b}a{color:#1d4ed8}nav{display:flex;flex-wrap:wrap;gap:4px \
-   14px;margin:8px 0}details{margin:0 0 16px}nav \
-   a[aria-current]{color:#18181b;font-weight:600;text-decoration:none}.cols{display:flex;gap:24px;align-items:flex-start;overflow-x:auto}.col{flex:none}.col \
-   img{display:block;border:1px solid #d4d4d8;margin:0 0 8px}.col h2{font-size:14px;margin:0 0 \
-   8px}"
-
-(* Where a page's frames are served: /_dev/frames/ followed by the page's path. *)
-let href path = "/_dev/frames" ^ Http.encode path
-
-let view ~output ~pages path =
-  let nav =
-    String.concat ""
-      (List.map
-         (fun p ->
-           Printf.sprintf {|<a href="%s"%s>%s</a>|}
-             (esc (href p))
-             (if p = path then " aria-current=page" else "")
-             (esc p))
-         pages)
+let paint ~files ~paths (f : B.frame) =
+  let options = { Paint.default with frames = false; full = true; format = `Png } in
+  let docs =
+    List.map
+      (fun (name, (width, height)) -> (name, { Paint.html = f.html; base = f.url; width; height }))
+      screens
   in
-  (* A path that is no page opens the list, so the next click finds one. *)
-  let page ?(open_ = false) body =
-    Printf.sprintf
-      {|<!doctype html><html lang=en><meta charset=utf-8><title>lfm dev · frames · %s</title><style>%s</style><h1>Frames of %s</h1><p>The whole page, then the page as a visitor scrolls it, half a screen at a time, at phone, tablet and desktop width. <a href="%s">The page</a> · <a href="/_dev/">Findings</a></p><details%s><summary>All pages (%d)</summary><nav aria-label=Pages>%s</nav></details>%s|}
-      (esc path) style (esc path)
-      (esc (Http.encode path))
-      (if open_ then " open" else "")
-      (List.length pages) nav body
-  in
-  match frames ~output path with
-  | Error e ->
-      Error (page ~open_:true (Printf.sprintf "<p>%s Pick one of the pages above.</p>" (esc e)))
-  | Ok all ->
-      let col ((w, h), (f : Paint.frames)) =
-        (* Shown at half size: a desktop frame stays readable beside the phone's. *)
-        Printf.sprintf {|<div class=col><h2>%d×%d · %d frames</h2>%s%s</div>|} w h
-          (List.length f.shots)
-          (match f.full with
-          | Some x ->
-              Printf.sprintf
-                {|<a href="%s?w=%d&amp;full=1"><img src="%s?w=%d&amp;full=1" width=%d height=%d alt="%s at %d×%d, the whole page" loading=lazy></a>|}
-                (esc (href path))
-                w
-                (esc (href path))
-                w (w / 2) (x.height / 2) (esc path) w h
-          | None -> "")
-          (String.concat ""
-             (List.mapi
-                (fun k (scroll, _) ->
-                  Printf.sprintf
-                    {|<img src="%s?w=%d&amp;k=%d" width=%d height=%d alt="%s at %d×%d from %.0f px" loading=lazy>|}
-                    (esc (href path))
-                    w k (w / 2) (h / 2) (esc path) w h scroll)
-                f.shots))
-      in
-      Ok (page (Printf.sprintf "<div class=cols>%s</div>" (String.concat "" (List.map col all))))
+  match Paint.frames ~options ~paths ~files docs with
+  | Error _ -> []
+  | Ok frames ->
+      List.filter_map
+        (function name, Ok { Paint.full = Some full; _ } -> Some (name, full.image) | _ -> None)
+        frames
 
-(* ── Tests ── *)
+let safe path =
+  List.for_all
+    (fun part -> part <> "" && part <> "." && part <> "..")
+    (String.split_on_char '/' (B.frame_dir path))
+  && List.for_all
+       (fun dir ->
+         match Unix.lstat dir with
+         | { st_kind = S_DIR; _ } -> true
+         | _ -> false
+         | exception Unix.Unix_error (ENOENT, _, _) -> true)
+       (let rec parents p = if p = "." then [] else p :: parents (Filename.dirname p) in
+        parents (folder path))
 
-let%test
-    "frames: every width painted from the output, every page a link away, kept until the page \
-     changes [budget 400ms: three widths painted twice]" =
-  Lfm_testkit.with_temp_dir "lfm-frames" @@ fun d ->
-  let home body =
-    Fs.write_atomic (Filename.concat d "index.html")
-      ({|<!doctype html><html lang=en><head><link rel=stylesheet href=/s.css></head><body>|} ^ body)
+let save path frames =
+  if safe path then List.iter (fun (name, data) -> Fs.write_atomic (png path name) data) frames
+
+let contains pages p = List.exists (fun (f : B.frame) -> f.path = p) pages
+
+let submit t served (input : B.preview) changed =
+  let current (f : B.frame) = contains input.frames f.path && not (contains changed f.path) in
+  List.iter
+    (fun (f : B.frame) ->
+      if (not (contains input.frames f.path)) && safe f.path then
+        List.iter
+          (fun (name, _) -> try Unix.unlink (png f.path name) with Unix.Unix_error _ -> ())
+          screens)
+    t.pages;
+  t.pages <- input.frames;
+  if t.files != input.files then (
+    t.files <- input.files;
+    t.resources <- Preview.resources served input.files);
+  t.paths <- input.paths;
+  t.pending <- changed @ List.filter current t.pending;
+  if t.pending <> [] then Eio.Condition.broadcast t.ready
+
+let start ~sw ~compiling ~notify =
+  Fs.rm_rf ".lfm/frames";
+  let t =
+    {
+      pages = [];
+      pending = [];
+      files = [];
+      resources = (fun _ -> []);
+      paths = [];
+      ready = Eio.Condition.create ();
+    }
   in
-  Fs.write_atomic (Filename.concat d "s.css") "body{margin:0}.tall{height:2400px;background:#123}";
-  home {|<div class=tall></div>|};
-  let jpeg = function
-    | Some b -> String.length b > 2 && String.sub b 0 2 = "\xff\xd8"
-    | None -> false
+  Eio.Fiber.fork_daemon ~sw (fun () ->
+      while true do
+        let page =
+          Eio.Condition.loop_no_mutex t.ready (fun () ->
+              match t.pending with
+              | p :: rest when not !compiling ->
+                  t.pending <- rest;
+                  Some p
+              | _ -> None)
+        in
+        Eio.Fiber.yield ();
+        let files = t.resources page.path and paths = t.paths in
+        let frames =
+          Eio_unix.run_in_systhread (fun () ->
+              Lfm_par.background Lfm_par.sequential (fun _ -> paint ~files ~paths page))
+        in
+        if contains t.pages page.path && not (contains t.pending page.path) then
+          try
+            save page.path frames;
+            notify page.path
+          with Sys_error _ | Unix.Unix_error _ -> ()
+      done;
+      `Stop_daemon);
+  t
+
+let view t path =
+  let esc = Lfm_html.Html.escape_text in
+  let prefix = "/_dev/frames/" in
+  let location p = prefix ^ B.frame_dir p ^ "/" in
+  let html body =
+    Http.respond
+      ~headers:[ ("Content-Type", "text/html; charset=utf-8") ]
+      200
+      ("<!doctype html><meta charset=utf-8><title>lfm frames</title><style>body{font:16px \
+        system-ui;margin:2rem}img{max-width:100%}a{margin-right:1rem}</style><a \
+        href='/_dev/'>Site</a>" ^ body ^ Client.script)
   in
-  match (view ~output:d ~pages:[ "/"; "/a b/" ] "/", view ~output:d ~pages:[ "/" ] "/nope/") with
-  | Ok html, Error missing ->
-      let cached () = Hashtbl.find cache ("/", fst (List.hd widths)) in
-      let first = cached () in
-      let again = frames ~output:d "/" in
-      let kept = cached () == first in
-      home {|<div class=tall></div><p>More</p>|};
-      ignore (frames ~output:d "/");
-      List.for_all
-        (fun (w, _) ->
-          Text.contains html (Printf.sprintf {|src="/_dev/frames/?w=%d&amp;k=0"|} w)
-          && Text.contains html (Printf.sprintf {|src="/_dev/frames/?w=%d&amp;full=1"|} w))
-        widths
-      && jpeg (full ~path:"/" ~width:(fst (List.hd widths)))
-      && Text.contains html {|<a href="/_dev/frames/a%20b/">|}
-      && Text.contains missing "is not a page"
-      && Text.contains missing "<details open>"
-      && (not (Text.contains html "<details open>"))
-      && jpeg (shot ~path:"/" ~width:(fst (List.hd widths)) 0)
-      && shot ~path:"/" ~width:(fst (List.hd widths)) 99 = None
-      && Result.is_ok again && kept
-      && cached () != first
-  | _ -> false
+  let link p = Printf.sprintf "<a href=\"%s\">%s</a>" (Http.encode (location p)) (esc p) in
+  let missing () = Http.text 404 "Frame not available." in
+  if path = prefix then
+    html
+      ("<h1>Frames</h1>"
+      ^ String.concat "" (List.map (fun (f : B.frame) -> "<p>" ^ link f.path ^ "</p>") t.pages))
+  else
+    match
+      List.find_opt
+        (fun (f : B.frame) ->
+          path = location f.path || Filename.dirname path ^ "/" = location f.path)
+        t.pages
+    with
+    | None -> missing ()
+    | Some f when path = location f.path ->
+        html
+          ("<a href='/_dev/frames/'>Frames</a><h1>" ^ esc f.path ^ "</h1>"
+          ^ String.concat ""
+              (List.map
+                 (fun (name, _) ->
+                   Printf.sprintf "<h2>%s</h2><img src=\"%s.png\" alt=\"%s\">" name name name)
+                 screens))
+    | Some f -> (
+        let name = Filename.basename path in
+        if not (safe f.path && List.exists (fun (n, _) -> n ^ ".png" = name) screens) then
+          missing ()
+        else
+          match Fs.read (Filename.concat (folder f.path) name) with
+          | Some data -> Http.respond ~headers:[ ("Content-Type", "image/png") ] 200 data
+          | None -> missing ())
+
+let%test "newest HTML, all three full-page PNGs [budget 400ms: three native rasters]" =
+  let f =
+    {
+      B.path = "/a";
+      url = "https://test.invalid/a/";
+      html = "<body style='background:red'>new";
+      output = "a/index.html";
+      reads = [];
+    }
+  in
+  let frames = paint ~files:[] ~paths:[] f in
+  List.length frames = 3
+  && List.for_all
+       (fun (k, s) -> List.mem_assoc k screens && String.starts_with ~prefix:"\x89PNG" s)
+       frames

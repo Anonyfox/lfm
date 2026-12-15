@@ -26,3 +26,9 @@ val history : t -> change list
 
 val leave : t -> string -> unit
 (** Close a session's outstanding calls. *)
+
+val drawn : change -> string list -> unit
+(** Remember frames changed by this write for a post-tool claim arriving after verification. *)
+
+val frames : change -> string list
+(** The pages changed by this write, empty before verification or for unchanged outputs. *)

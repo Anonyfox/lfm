@@ -56,6 +56,7 @@ let create ?previous root project trace =
   t
 
 let stamp t file = Stage.stamp t.inputs file
+let recorded t file = Stage.consumers t.inputs file <> []
 
 let verified t path =
   match Hashtbl.find_opt t.pages path with
@@ -90,6 +91,11 @@ let reaches t file =
 let related t (d : Diagnostic.t) =
   let pages = Option.to_list (Option.bind d.location (fun l -> page t l.file)) in
   let more = Stage.related t.inputs d in
+  let more =
+    match (pages, d.location) with
+    | [], Some { file; _ } when String.starts_with ~prefix:t.prefix file -> reaches t file @ more
+    | _ -> more
+  in
   List.fold_left
     (fun pages name ->
       let name =

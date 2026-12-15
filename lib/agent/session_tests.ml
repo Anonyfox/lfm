@@ -107,7 +107,7 @@ let%test
   site @@ fun t a _ build ->
   build [] [];
   let change = edit t "a" a and first = error a "first" and last = error a "second" in
-  let offer = Option.get (Sessions.early t [ change ] first 3) in
+  let offer = Option.get (Sessions.early t [ change ] None [] first 3) in
   let private_ =
     offer "b" = None && Lfm_base.Text.contains (Option.get (offer "a")) "still checking 3 pages"
   in
@@ -204,3 +204,52 @@ let%test "an edit settled after a watcher run takes precedence over the overlapp
   tool t "editor" Hook [ a ];
   tool t "shell" Hook [];
   Lfm_base.Text.contains (answer t "editor") "late" && answer t "shell" = "" && gate t "shell" = ""
+
+let%test "gate names the page, the session view and the frames notice name only its writer" =
+  site @@ fun t _ b build ->
+  build [] [];
+  let w = edit t "claude-abcdef" b in
+  let d = error b "broken" in
+  build [ w ] [ d ];
+  Sessions.frames t [ w ] [ "/"; "/other" ];
+  let text = answer t "claude-abcdef" in
+  Sessions.by t d = "claude abcd"
+  && Sessions.people t = [ ("claude abcd", [ "other/page.html" ], [ d ]) ]
+  && Lfm_base.Text.contains text "frames  .lfm/frames/other/{phone,tablet,desktop}.png"
+  && String.starts_with ~prefix:"other has 1 error" (gate t "claude-abcdef")
+  && answer t "b" = ""
+  && answer t "claude-abcdef" = ""
+
+let%test "an early error counts only unfinished pages reached by the waiting session" =
+  site @@ fun t a b build ->
+  build [] [];
+  let change = edit t "a" a and other = edit t "b" b in
+  let offer =
+    Option.get
+      (Sessions.early t [ change; other ] (Some [ "/other" ]) [ "/"; "/other" ] (error a "mine") 1)
+  in
+  offer "b" = None && Lfm_base.Text.contains (Option.get (offer "a")) "still checking site rules"
+
+let%test "a late post-tool claim receives the frames even when the watcher won the race" =
+  site @@ fun t _ b build ->
+  build [] [];
+  let w = Sessions.observe t b in
+  build [ w ] [];
+  Sessions.frames t [ w ] [ "/other" ];
+  tool t "a" Hook [ b ];
+  Lfm_base.Text.contains (answer t "a") "frames  .lfm/frames/other/" && answer t "a" = ""
+
+let%test "an early frame notice and a changing-files warning each arrive once" =
+  site @@ fun t _ b build ->
+  build [] [];
+  let change = edit t "a" b and d = error b "new" in
+  let early = Option.get (Sessions.early t [ change ] (Some [ "/other" ]) [ "/other" ] d 3) in
+  let first = Option.get (early "a") in
+  build [ change ] [ d ];
+  Sessions.changing t [ "/other" ];
+  Sessions.frames t [ change ] [ "/other" ];
+  Lfm_base.Text.contains first "still checking 1 page"
+  && Lfm_base.Text.contains first ".lfm/frames/other/"
+  && answer t "a" = "files are still changing"
+  && answer t "a" = ""
+  && answer t "b" = ""

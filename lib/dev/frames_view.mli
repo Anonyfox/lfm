@@ -1,13 +1,11 @@
-(** /_dev/frames/: every page painted whole and as a visitor scrolls it, at phone, tablet and
-    desktop width, kept in memory by what the frames show (the page's bytes and the files it loads),
-    so a compile that left a page alone paints nothing again. Nothing is written to disk. *)
+type t
+(** The site's pending drawings, one per page. *)
 
-val view : output:string -> pages:string list -> string -> (string, string) result
-(** The frames page of the page served at this path from [output], painted now where stale, with a
-    list of [pages] to move between; [Error] is the page that says the path is no page. *)
+val start : sw:Eio.Switch.t -> compiling:bool ref -> notify:(string -> unit) -> t
+(** Start the low-priority worker. Notify the page's frames view after the PNGs are installed. *)
 
-val shot : path:string -> width:int -> int -> string option
-(** Frame [k] at a width, as a JPEG, from what the page's view painted. *)
+val submit : t -> Preview.t -> Lfm_compile.Build.preview -> Lfm_compile.Build.frame list -> unit
+(** Replace the paint inputs and queue pages whose output changed, including broken pages. *)
 
-val full : path:string -> width:int -> string option
-(** The whole page at a width, as a JPEG, from what the page's view painted. *)
+val view : t -> string -> Http.response
+(** Serve the frame index, a page's view or one of its three PNGs. *)

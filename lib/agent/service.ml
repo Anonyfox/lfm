@@ -128,13 +128,13 @@ let judge ?(par = Lfm_par.sequential) ?on_wait ?wait ?(borrowed = false) root =
       in
       Result.map (fun (v, how) -> (Some project, v, how)) result
 
-let live ?trace ~par ~snapshot ~on_publish root =
+let live ?trace ?schedule ~par ~snapshot ~preview root =
   let start = Unix.gettimeofday () in
   discover ?trace ~snapshot root @@ fun found ->
   let project, s =
     match found with
     | Error findings -> (None, { C.no_work with findings })
-    | Ok p -> (Some p, C.held ~par ~on_publish p)
+    | Ok p -> (Some p, C.held ?schedule ~par ~preview p)
   in
   let digest = Printf.sprintf "%s-%h" Stage.build_id start in
   let v = summary ~digest ~ms:((Unix.gettimeofday () -. start) *. 1000.) s in
@@ -221,19 +221,24 @@ let%test
   let published = ref [] in
   let run paths =
     let snapshot = Snapshot.events ~root ~skip:[] paths in
-    live ~par:Lfm_par.sequential ~snapshot ~on_publish:(fun files -> published := files) root
+    live ~par:Lfm_par.sequential ~snapshot ~preview:(fun files -> published := files.frames) root
   in
   let first = run [] in
   let outputs = !published in
+  let disk () = Fs.identity (Lfm_compile.Build.output_dir project) in
+  let before = disk () in
   published := [];
   let quiet = run [] in
-  let stayed = !published = [] in
+  let stayed = !published = outputs && disk () = before in
   Testsite.write root "index/page.html" "{{";
   let second = run [ Filename.concat root "index/page.html" ] in
   match (first, quiet, second) with
   | (_, v, _), (_, same, _), (_, bad, _) ->
-      stayed && v.findings = same.findings && v.published && (not bad.published) && outputs <> []
-      && !published = []
+      stayed
+      && disk () = before
+      && v.findings = same.findings && v.published && (not bad.published) && outputs <> []
+      && (not
+            (List.exists (fun (o : Lfm_compile.Build.frame) -> o.output = "index.html") !published))
       && (not (Sys.file_exists (State.file root "sources")))
       && Verdict.latest root = None
       && Sys.file_exists (Verdict.events root)

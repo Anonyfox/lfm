@@ -12,6 +12,7 @@ type t = {
   findings : Lfm_base.Diagnostic.t list;  (** The page's rules. *)
   summary : Lfm_check.Site.summary;  (** What the site rules need of it. *)
   style_error : Lfm_base.Diagnostic.t list;
+  reads : string list;  (** The local URLs requested by scripts. *)
   deps : dep list;  (** What scripts and checks read that the page bytes do not already pin. *)
   hinted : int;  (** Images given loading hints ({!Hints}), written into [bytes]. *)
   sized : int;  (** Images given their width and height ({!Sizes}), written into [bytes]. *)
@@ -20,6 +21,7 @@ type t = {
 }
 
 type page = {
+  path : string;  (** Page path in discovery. *)
   file : string;  (** The template findings point at. *)
   url : string option;  (** Where it is served; the style engine resolves against it. *)
   tree : Lfm_html.Html.node list;  (** What the rules check. *)
@@ -29,6 +31,8 @@ type page = {
 }
 
 val pages :
+  ?prior:Lfm_base.Diagnostic.t list list ->
+  ?schedule:Schedule.t ->
   ?par:Lfm_par.t ->
   ?interact:(string -> bool) ->
   served:Served.t ->
@@ -41,5 +45,6 @@ val pages :
     Lfm_check.Page.t) ->
   page list ->
   (page * t) list * int * Lfm_base.Diagnostic.t list
-(** Every page, in order, with its result; how many were verified now (the rest answered from
-    memory); and engine failures no page owns. [page] makes a page for the catalogue. *)
+(** [prior] supplies findings already available when the live verification queue is known. Every
+    page, in order, with its result; how many were verified now (the rest answered from memory); and
+    engine failures no page owns. [page] makes a page for the catalogue. *)

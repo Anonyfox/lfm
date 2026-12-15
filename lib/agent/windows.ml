@@ -2,7 +2,14 @@ open Lfm_base
 
 (* Keep the change itself with a finding. A post-tool name can settle an
    ambiguous write even when the watcher already finished its compile. *)
-type change = { file : string; serial : int; mutable exact : bool; mutable owners : string list }
+type change = {
+  mutable frames : string list;
+  file : string;
+  serial : int;
+  mutable exact : bool;
+  mutable owners : string list;
+}
+
 type call = { session : string; id : string; names : string list; start : int }
 
 type t = {
@@ -14,6 +21,8 @@ type t = {
   history : change list;
 }
 
+let frames c = c.frames
+let drawn c pages = c.frames <- pages
 let owners c = c.owners
 let file c = c.file
 let history t = t.history
@@ -24,7 +33,8 @@ let create root =
      List.iter
        (fun (a : State.attribution) ->
          let file = Filename.concat root a.path in
-         Hashtbl.replace prior file { file; serial = 0; exact = true; owners = a.sessions })
+         Hashtbl.replace prior file
+           { frames = []; file; serial = 0; exact = true; owners = a.sessions })
        (State.history root)
    with Sys_error _ | Unix.Unix_error _ -> ());
   {
@@ -58,6 +68,7 @@ let observe t file =
   let c =
     {
       file;
+      frames = [];
       serial = t.serial;
       exact = named <> [];
       owners = (if named = [] then matching false else named);

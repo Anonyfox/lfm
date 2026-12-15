@@ -17,6 +17,7 @@ type t = {
   findings : Diagnostic.t list;
   summary : Lfm_check.Site.summary;
   style_error : Diagnostic.t list;
+  reads : string list;  (** The local URLs requested by scripts. *)
   deps : dep list;
   hinted : int;
   sized : int;
@@ -26,6 +27,7 @@ type t = {
 type run = { pages : (string * t) list; engine : Diagnostic.t list }
 
 type page = {
+  path : string;  (** Page path in discovery. *)
   file : string;
   url : string option;
   tree : Html.node list;
@@ -80,10 +82,12 @@ let read ~par (pages : Oracle.page list) =
             ~fix:"Report this page to lfm: compaction must never change a page.")
         fine )
 
-let run ~par ~interact ~base ~files ~paths ~sizes ~asset ~shipped ~made ~page ~served misses =
+let run ~checkpoint ~stale ~finished ~par ~interact ~base ~files ~paths ~sizes ~asset ~shipped ~made
+    ~page ~served misses =
   if misses = [] then { pages = []; engine = [] }
   else
     let repairs, reads, compaction = read ~par (List.map snd misses) in
+    checkpoint ();
     (* The stylesheets each page blocks on: the style model splits them for its first screen. *)
     let local =
       let t = Hashtbl.create 16 in
@@ -116,6 +120,7 @@ let run ~par ~interact ~base ~files ~paths ~sizes ~asset ~shipped ~made ~page ~s
                 ~fix:"Report this to lfm.";
             ] )
     in
+    checkpoint ();
     (* Files named by their content need no record: the page's bytes name them. What else a page's
        repairs and checks read is recorded with its result. *)
     let assets_url = base ^ "/" ^ Output.assets ^ "/" in
@@ -259,103 +264,125 @@ let run ~par ~interact ~base ~files ~paths ~sizes ~asset ~shipped ~made ~page ~s
               if List.mem_assoc r.page.file done_ then None else Some r.page.file)
             split )
     in
+    checkpoint ();
     let left = Atomic.make (List.length reads) in
     let checked =
       Prof.stage "check" @@ fun () ->
       Lfm_par.map par
         (fun (r : Oracle.read) ->
           let file = r.page.file in
-          let deps = List.assoc file deps in
-          let asset', shipped', made' = recorder file in
-          let style, style_error =
-            match List.assoc_opt file styles with
-            | Some (Ok d) -> (Some d, Compile_rules.metrics_failed file d)
-            | Some (Error e) ->
-                ( None,
-                  [
-                    Rule.at Compile_rules.engine file ("The style engine failed: " ^ e)
-                      ~fix:
-                        "Report this to lfm with the page; the rules that read styles did not run.";
-                  ] )
-            | None -> (None, [])
-          in
-          (* What the page's scripts read, found or not, is what its result depends on. *)
-          Option.iter
-            (fun (s : Lfm_native.Style.script) -> List.iter (fun u -> ignore (asset' u)) s.reads)
-            (Option.bind style Lfm_native.Style.script);
-          (* Loading hints from where the images render, written before the checks read the
+          if stale file then None
+          else
+            let deps = List.assoc file deps in
+            let asset', shipped', made' = recorder file in
+            let style, style_error =
+              match List.assoc_opt file styles with
+              | Some (Ok d) -> (Some d, Compile_rules.metrics_failed file d)
+              | Some (Error e) ->
+                  ( None,
+                    [
+                      Rule.at Compile_rules.engine file ("The style engine failed: " ^ e)
+                        ~fix:
+                          "Report this to lfm with the page; the rules that read styles did not \
+                           run.";
+                    ] )
+              | None -> (None, [])
+            in
+            (* What the page's scripts read, found or not, is what its result depends on. *)
+            let reads =
+              match Option.bind style Lfm_native.Style.script with
+              | None -> []
+              | Some script ->
+                  let prefix = base ^ "/" in
+                  List.filter_map
+                    (fun url ->
+                      ignore (asset' url);
+                      if String.starts_with ~prefix url then
+                        Some
+                          (String.sub url (String.length prefix)
+                             (String.length url - String.length prefix))
+                      else None)
+                    script.reads
+            in
+            (* Loading hints from where the images render, written before the checks read the
              page, so they check what ships. *)
-          let hints =
-            match style with
-            | Some _ ->
-                Hints.decide
-                  (Lfm_check.Ctx.make (page r style ~asset:asset' ~shipped:shipped' ~made:made'))
-            | None -> Hints.none
-          in
-          let r =
-            if hints = Hints.none then r
-            else
-              let tree = Hints.apply hints r.page.tree in
-              let plain = List.exists (located file) compaction in
-              {
-                r with
-                page =
-                  {
-                    r.page with
-                    tree;
-                    bytes = (if plain then Html.to_string tree else Html.compact tree);
-                  };
-                browser = Hints.apply hints r.browser;
-              }
-          in
-          let findings, summary =
-            Lfm_check.Catalogue.run_page (page r style ~asset:asset' ~shipped:shipped' ~made:made')
-          in
-          let findings =
-            match Option.bind style Lfm_native.Style.critical with
-            | Some c -> Critical_css.findings ~file c @ findings
-            | None -> findings
-          in
-          let findings =
-            if not (List.mem file unsplit) then findings
-            else
-              Rule.at Compile_rules.engine file
-                "The page with its critical CSS inline would be read differently than planned, so \
-                 its stylesheet keeps blocking."
-                ~fix:"Report this page to lfm: the critical CSS rewrite must never change a page."
-              :: findings
-          in
-          let remaining = Atomic.fetch_and_add left (-1) - 1 in
-          Option.iter Prof.document style;
-          Stage.depend "verified" [ file ];
-          Stage.early findings remaining;
-          ( r,
-            style,
-            {
-              hinted = Hints.count hints;
-              sized = Option.fold ~none:0 ~some:Sizes.count (List.assoc_opt file sized);
-              critical = List.mem file critical;
-              bytes = r.page.bytes;
-              repairs = List.filter (located file) repairs;
-              compaction = List.filter (located file) compaction;
-              findings;
-              summary;
-              style_error;
-              deps = List.sort_uniq compare !deps;
-            } ))
+            let hints =
+              match style with
+              | Some _ ->
+                  Hints.decide
+                    (Lfm_check.Ctx.make (page r style ~asset:asset' ~shipped:shipped' ~made:made'))
+              | None -> Hints.none
+            in
+            let r =
+              if hints = Hints.none then r
+              else
+                let tree = Hints.apply hints r.page.tree in
+                let plain = List.exists (located file) compaction in
+                {
+                  r with
+                  page =
+                    {
+                      r.page with
+                      tree;
+                      bytes = (if plain then Html.to_string tree else Html.compact tree);
+                    };
+                  browser = Hints.apply hints r.browser;
+                }
+            in
+            let findings, summary =
+              Lfm_check.Catalogue.run_page
+                (page r style ~asset:asset' ~shipped:shipped' ~made:made')
+            in
+            let findings =
+              match Option.bind style Lfm_native.Style.critical with
+              | Some c -> Critical_css.findings ~file c @ findings
+              | None -> findings
+            in
+            let findings =
+              if not (List.mem file unsplit) then findings
+              else
+                Rule.at Compile_rules.engine file
+                  "The page with its critical CSS inline would be read differently than planned, \
+                   so its stylesheet keeps blocking."
+                  ~fix:"Report this page to lfm: the critical CSS rewrite must never change a page."
+                :: findings
+            in
+            let remaining = Atomic.fetch_and_add left (-1) - 1 in
+            Option.iter Prof.document style;
+            Stage.depend "verified" [ file ];
+            finished file;
+            Stage.early (List.filter (located file) repairs @ style_error @ findings) remaining;
+            Some
+              ( r,
+                style,
+                {
+                  hinted = Hints.count hints;
+                  sized = Option.fold ~none:0 ~some:Sizes.count (List.assoc_opt file sized);
+                  critical = List.mem file critical;
+                  bytes = r.page.bytes;
+                  repairs = List.filter (located file) repairs;
+                  compaction = List.filter (located file) compaction;
+                  findings;
+                  summary;
+                  style_error;
+                  reads;
+                  deps = List.sort_uniq compare !deps;
+                } ))
         reads
     in
     let pages =
-      List.map2
-        (fun (key, _) ((r : Oracle.read), style, v) ->
-          (* A per-page error is a completed answer, but has no script read set. In that
+      List.filter_map
+        (function
+          | _, None -> None
+          | (key, _), Some ((r : Oracle.read), style, v) ->
+              (* A per-page error is a completed answer, but has no script read set. In that
              case keep all the engine inputs. Never keep a batch failure. *)
-          let file = r.page.file in
-          (if r.at <> None && List.mem_assoc file styles then
-             let guard = if Option.is_some style then None else Some (files, paths, sizes) in
-             ignore (Stage.compute memo file key (fun () -> (v, guard))));
-          (file, v))
-        misses checked
+              let file = r.page.file in
+              (if r.at <> None && List.mem_assoc file styles then
+                 let guard = if Option.is_some style then None else Some (files, paths, sizes) in
+                 ignore (Stage.compute memo file key (fun () -> (v, guard))));
+              Some (file, v))
+        (List.combine misses checked)
     in
     {
       pages;
@@ -365,7 +392,8 @@ let run ~par ~interact ~base ~files ~paths ~sizes ~asset ~shipped ~made ~page ~s
 
 (* ── The stage: every page a compile ships ── *)
 
-let pages ?(par = Lfm_par.sequential) ?(interact = fun _ -> true) ~served ~page ins =
+let pages ?(prior = []) ?schedule ?(par = Lfm_par.sequential) ?(interact = fun _ -> true) ~served
+    ~page ins =
   let base = Served.base served in
   let asset = Served.asset served and shipped = Served.shipped served in
   let made = Served.made served in
@@ -399,16 +427,44 @@ let pages ?(par = Lfm_par.sequential) ?(interact = fun _ -> true) ~served ~page 
   in
   let urls = Hashtbl.create 64 in
   List.iter (fun p -> Option.iter (Hashtbl.replace urls p.file) p.url) ins;
+  let misses =
+    List.filter_map
+      (fun (p, k, v) ->
+        match v with
+        | Some _ -> None
+        | None -> Some (k, { Oracle.file = p.file; tree = p.tree; bytes = p.bytes }))
+      known
+  in
+  let names = Hashtbl.create 128 in
+  List.iter (fun p -> Hashtbl.replace names p.file p.path) ins;
+  let finished file =
+    Option.iter (fun t -> Schedule.finished t (Hashtbl.find names file)) schedule
+  in
+  let stale file =
+    Option.fold ~none:false ~some:(fun t -> Schedule.stale t (Hashtbl.find names file)) schedule
+  in
+  let batch ~checkpoint =
+    run ~checkpoint ~stale ~finished ~par ~interact ~base ~files ~paths ~sizes ~asset ~shipped ~made
+      ~page ~served:(Hashtbl.find_opt urls)
+  in
   let fresh =
     Prof.stage "verify" (fun () ->
-        run ~par ~interact ~base ~files ~paths ~sizes ~asset ~shipped ~made ~page
-          ~served:(Hashtbl.find_opt urls)
-          (List.filter_map
-             (fun (p, k, v) ->
-               match v with
-               | Some _ -> None
-               | None -> Some (k, { Oracle.file = p.file; tree = p.tree; bytes = p.bytes }))
-             known))
+        match schedule with
+        | None -> batch ~checkpoint:ignore misses
+        | Some t ->
+            List.iter (fun p -> Schedule.page t p.path p.bytes) ins;
+            let first = ref true in
+            let verify ~checkpoint xs =
+              if !first then (
+                first := false;
+                List.iter (fun ds -> Stage.early ds (List.length misses)) prior);
+              batch ~checkpoint xs
+            in
+            let groups = Schedule.batches t ~path:(fun ((_, p), _) -> p.path) verify misses in
+            {
+              pages = List.concat_map (fun g -> g.pages) groups;
+              engine = List.concat_map (fun g -> g.engine) groups;
+            })
   in
   Prof.count "pages verified" (List.length fresh.pages);
   (* [run] answers every page it was given, by its key. *)

@@ -125,11 +125,12 @@ let brief (b : Brief.page) =
   }
 
 (* The compile itself, for a caller that holds the site's lock. *)
-let held ?(publish = true) ?on_publish ~par project =
+let held ?(publish = true) ?schedule ?preview ~par project =
   let root = root_of project in
   (* Listing images are kept beside the page images, by their content (design 6.6). *)
   Lfm_deliver.Painted.at (Filename.concat root ".lfm/listing");
-  let r = Build.compile ~par project in
+  let r = Build.compile ?schedule ?preview ~par project in
+  Option.iter Schedule.check schedule;
   Prof.count "files probed or hashed" r.images.read;
   let summary =
     {
@@ -151,7 +152,7 @@ let held ?(publish = true) ?on_publish ~par project =
   then summary
   else
     let dir = Build.output_dir project in
-    let live = Option.is_some on_publish && not r.partial in
+    let live = Option.is_some preview && not r.partial in
     let files = (r.outputs, r.distribution, r.previews) in
     match if live then Stage.find ~equal:same_files swaps dir files else None with
     | Some published -> { summary with published }
@@ -163,7 +164,6 @@ let held ?(publish = true) ?on_publish ~par project =
                 ~dir r.outputs)
         with
         | Ok warnings ->
-            Option.iter (fun send -> send r.outputs) on_publish;
             (* After a full build, the cache keeps only what this site uses (6.3). *)
             if not r.partial then (
               Media.sweep ~cache:r.images.cache ~used:r.images.used;

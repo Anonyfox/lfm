@@ -30,13 +30,15 @@ val judge :
 
 val live :
   ?trace:Lfm_base.Stage.trace ->
+  ?schedule:Lfm_compile.Schedule.t ->
   par:Lfm_par.t ->
   snapshot:Lfm_base.Snapshot.t ->
-  on_publish:(Lfm_compile.Output.t list -> unit) ->
+  preview:(Lfm_compile.Build.preview -> unit) ->
   string ->
   Lfm_site.Discover.project option * Verdict.t * Lfm_compile.Compile.summary
 (** Compile with the watcher's changes while holding the lifetime lock. [None] means discovery
-    failed. The digest identifies this live run. [on_publish] receives the files after a swap. *)
+    failed. The digest identifies this live run. [preview] receives the in-memory files even when
+    errors prevent a swap. *)
 
 val remote : string -> Lfm_compile.Compile.summary option
 (** The running dev’s whole-site verdict for [lfm compile]. [None] if no server answered. *)

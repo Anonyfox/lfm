@@ -71,13 +71,14 @@ val no_work : summary
 
 val held :
   ?publish:bool ->
-  ?on_publish:(Output.t list -> unit) ->
+  ?schedule:Schedule.t ->
+  ?preview:(Build.preview -> unit) ->
   par:Lfm_par.t ->
   Lfm_site.Discover.project ->
   summary
 (** One project compiled, published when it has no errors, for a caller that already holds the
-    project's {!Lock}. [publish=false] checks without replacing a running preview. [on_publish]
-    receives the files after the output is swapped in. *)
+    project's {!Lock}. [publish=false] checks without replacing a running preview. [preview]
+    receives the in-memory build before publication. [schedule] orders work in dev. *)
 
 val root_of : Lfm_site.Discover.project -> string
 (** The folder a project's lock, state and output belong to. *)

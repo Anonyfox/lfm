@@ -2,6 +2,20 @@
     site's components. Nothing touches the output folder here; {!Publish} writes only a clean
     result. *)
 
+type frame = { path : string; output : string; url : string; html : string; reads : string list }
+(** A page as verified, with its output name and the base URL for painting. *)
+
+type preview = {
+  frames : frame list;
+  files : Lfm_native.Style.file list;
+  paths : string list;
+  assets : Output.t list;
+  downloads : Output.t list;
+  packages : Output.t list;
+  previews : Output.t list;
+}
+(** A live build's browser and paint inputs, including pages with errors. No documents. *)
+
 type output = Output.t
 
 type config = Settings.t
@@ -73,8 +87,18 @@ type result = {
 val ambient : Lfm_research.Day.t -> Digest.t
 (** The non-file inputs shared by discovery and the compile for this day. *)
 
-val compile : ?par:Lfm_par.t -> ?today:Lfm_research.Day.t -> Lfm_site.Discover.project -> result
-(** [par] spreads per-page work over cores; the result is the same with or without it. *)
+val compile :
+  ?schedule:Schedule.t ->
+  ?preview:(preview -> unit) ->
+  ?par:Lfm_par.t ->
+  ?today:Lfm_research.Day.t ->
+  Lfm_site.Discover.project ->
+  result
+(** [schedule] orders live verification. [preview] receives the files even on errors. [par] spreads
+    per-page work over cores; the result is the same with or without it. *)
+
+val frame_dir : string -> string
+(** The folder under [.lfm/frames] for a discovered page path. The root page uses [index]. *)
 
 val output_dir : Lfm_site.Discover.project -> string
 (** [output/] of a standalone page, [_output/] of a site's root. *)

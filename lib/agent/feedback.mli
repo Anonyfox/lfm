@@ -7,8 +7,8 @@ val identify : unit -> Diagnostic.t -> string
 val where : string -> Diagnostic.t -> string
 (** The finding’s location relative to the project, empty for a site-wide finding. *)
 
-val early : string -> Diagnostic.t -> int -> string
-(** First owned error while other pages are still being checked. *)
+val early : ?drawing:string list -> string -> Diagnostic.t -> int -> string
+(** First owned error with the count left to check and any frames already known to be changing. *)
 
 val gate :
   root:string ->
@@ -34,3 +34,9 @@ val difference :
 
 val cap : string -> string
 (** Keep the answer within the hook’s text budget. *)
+
+val append : string -> string -> string
+(** Add a final line, reserving room for it within the answer budget. *)
+
+val frames : string list -> string -> string
+(** Name the first changed page's PNGs and count any others. Empty lists leave the answer alone. *)

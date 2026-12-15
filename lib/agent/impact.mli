@@ -13,6 +13,9 @@ val own : t -> string -> string option
 val verified : t -> string -> bool
 (** Whether this page needed a fresh verification in the run. *)
 
+val recorded : t -> string -> bool
+(** Whether a stage read this input or recorded an edge to it. *)
+
 val reaches : t -> string -> string list
 (** The paths of pages depending on this file, including its own page. *)
 

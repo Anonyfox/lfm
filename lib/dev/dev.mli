@@ -1,7 +1,7 @@
-(** lfm dev (section 9): the site served on 127.0.0.1 from its output, recompiled through the
-    compile service the agent hook shares whenever a file under it changes. Browsers reload only
-    when their page changed, swap stylesheets in place when only those changed, and show a page's
-    errors over its last good version; /_dev/ lists every page with its findings. *)
+(** lfm dev (section 9): the site served on 127.0.0.1 from memory, recompiled through the compile
+    service the agent hook shares whenever a file under it changes. Browsers reload only when their
+    page changed, swap stylesheets in place when only those changed, and show a page's errors over
+    its last good version; /_dev/ lists every page with its findings. *)
 
 type outcome = Served of int | Failed of string
 

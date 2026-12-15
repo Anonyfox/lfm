@@ -161,7 +161,11 @@ let run ?trace ~scope ~ambient f =
           start = Unix.gettimeofday ();
         }
       in
-      Fun.protect ~finally:(fun () -> advance scope) (fun () -> with_run (Some r) f)
+      (* A cancelled run continues in the same generation. It may never
+         have reached the site rules, so it cannot retire their entries. *)
+      let result = with_run (Some r) f in
+      advance scope;
+      result
 
 (* A content-addressed file we just installed atomically is complete before its
    first read. Only that exact stamp qualifies. Replacements remain racy. *)

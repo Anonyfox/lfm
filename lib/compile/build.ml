@@ -3,6 +3,20 @@
 open Lfm_base
 open Lfm_site
 
+type frame = { path : string; output : string; url : string; html : string; reads : string list }
+(** A page as verified, with its output name and the base URL for painting. *)
+
+type preview = {
+  frames : frame list;
+  files : Lfm_native.Style.file list;
+  paths : string list;
+  assets : Output.t list;
+  downloads : Output.t list;
+  packages : Output.t list;
+  previews : Output.t list;
+}
+(** A live build's browser and paint inputs, including pages with errors. No documents. *)
+
 type output = Output.t
 type config = Settings.t
 
@@ -38,6 +52,8 @@ type result = {
   scored : scored list;
   images : Media.stats;
 }
+
+let frame_dir path = if path = "/" then "index" else String.sub path 1 (String.length path - 1)
 
 let output_dir : Discover.project -> string = function
   | Standalone p -> Filename.concat p.dir "output"
@@ -281,7 +297,7 @@ let products_stage = Stage.create ()
 let product_ids = Stage.create ()
 let ambient today = Stage.ambient ~date:(Lfm_research.Day.to_string today) ~options:[]
 
-let pipeline ~par ~today (project : Discover.project) =
+let pipeline ?schedule ?preview ~par ~today (project : Discover.project) =
   let pages, comp_names, root, scope =
     match project with
     | Standalone p -> ([ p ], [], None, [ p.path ])
@@ -471,6 +487,13 @@ let pipeline ~par ~today (project : Discover.project) =
       (fun n (r : Rendering.page) -> if Result.is_ok r.result then n + 1 else n)
       0 rendered.pages
   in
+  Option.iter
+    (fun plan ->
+      Schedule.pending plan
+        (List.filter_map
+           (fun (r : Rendering.page) -> if Result.is_ok r.result then Some r.page.path else None)
+           rendered.pages))
+    schedule;
   List.iter
     (fun (r : Rendering.page) ->
       match r.result with Error ds -> Stage.early ds remaining | Ok _ -> ())
@@ -612,7 +635,19 @@ let pipeline ~par ~today (project : Discover.project) =
     Hashtbl.find_opt t
   in
   let verified, fresh, engine =
-    Verified.pages ~par
+    Verified.pages ?schedule ~par
+      ~prior:
+        [
+          root_errs;
+          comp_errs;
+          cfg_errs;
+          model.findings;
+          schema;
+          link_findings;
+          assets.findings;
+          public_findings;
+          brief_findings;
+        ]
       ~interact:(fun f -> Intensity.compare (settings f).intensity Balanced >= 0)
       ~served
       ~page:(fun (r : Oracle.read) styles ~asset ~shipped ~made ->
@@ -626,6 +661,7 @@ let pipeline ~par ~today (project : Discover.project) =
            let f = template p in
            {
              Verified.file = f;
+             path = p.path;
              url = page_url f;
              tree;
              bytes;
@@ -648,16 +684,18 @@ let pipeline ~par ~today (project : Discover.project) =
         Lfm_check.Catalogue.site (List.map (fun (_, (v : Verified.t)) -> v.summary) verified))
   in
   let style_errors = engine @ each (fun v -> v.style_error) in
+  let downloads =
+    List.concat_map
+      (fun (t : Lfm_deliver.Product.t) ->
+        List.map (fun (path, b) -> { Output.path; body = Bytes b }) t.output)
+      products
+  in
   let outputs =
     List.map
       (fun ((p : Discover.page), _, bytes) ->
         { Output.path = Model.output_file ~slash p.path; body = Bytes bytes })
       shipped
-    @ files
-    @ List.concat_map
-        (fun (t : Lfm_deliver.Product.t) ->
-          List.map (fun (path, b) -> { Output.path; body = Bytes b }) t.output)
-        products
+    @ files @ downloads
   in
   (* deliver.leak: a download folder named by any page. *)
   let leaks =
@@ -671,6 +709,32 @@ let pipeline ~par ~today (project : Discover.project) =
       products
   in
   let distribution = files_of (fun t -> t.distribution) in
+  let previews = files_of (fun t -> t.previews) in
+  Option.iter
+    (fun send ->
+      let frames =
+        List.map2
+          (fun ((p : Discover.page), _, html) (_, (v : Verified.t)) ->
+            {
+              path = p.path;
+              output = Model.output_file ~slash p.path;
+              url = Option.get (page_url (template p));
+              html;
+              reads = v.reads;
+            })
+          shipped verified
+      in
+      send
+        {
+          frames;
+          files = Served.styles served;
+          paths = Served.paths served;
+          assets = files;
+          downloads;
+          packages = distribution;
+          previews;
+        })
+    preview;
   (* ── commerce.secrets: in every config value and every text file that ships ── *)
   let secrets =
     Prof.stage "secrets" (fun () ->
@@ -704,7 +768,7 @@ let pipeline ~par ~today (project : Discover.project) =
         products;
     outputs;
     distribution;
-    previews = files_of (fun t -> t.previews);
+    previews;
     findings =
       List.concat
         [
@@ -754,11 +818,12 @@ let pipeline ~par ~today (project : Discover.project) =
         shipped verified;
   }
 
-let compile ?(par = Lfm_par.sequential) ?(today = Lfm_research.Day.today ())
+let compile ?schedule ?preview ?(par = Lfm_par.sequential) ?(today = Lfm_research.Day.today ())
     (project : Discover.project) =
   (* One day for the whole compile: research dates and every page's key agree on it. *)
   let scope = match project with Standalone p -> p.dir | Site { root; _ } -> root in
-  Stage.run ~scope ~ambient:(ambient today) @@ fun () -> pipeline ~par ~today project
+  Stage.run ~scope ~ambient:(ambient today) @@ fun () ->
+  pipeline ?schedule ?preview ~par ~today project
 
 (* ── The result never depends on scheduling ── *)
 

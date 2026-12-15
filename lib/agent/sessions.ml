@@ -1,27 +1,15 @@
-(* Only the dev event loop mutates these tables. A finding keeps the actual writes,
-   not a copy of the owners: a late tool name can still settle a shell overlap. *)
+(* Sessions, their work and what they have heard. Only the dev event loop updates these. *)
 open Lfm_base
+open Ownership
 module C = Lfm_compile.Compile
 module W = Windows
 module S = Set.Make (String)
 
-(* Reused page results keep the very same diagnostics and source excerpts. *)
-module Known = Hashtbl.Make (struct
-  type t = Diagnostic.t
-
-  let equal a b = a == b || a = b
-  let hash d = Hashtbl.hash (d.Diagnostic.message, d.location)
-end)
-
-type finding = {
-  d : Diagnostic.t;
-  key : string;
-  pages : string list;
-  causes : W.change list;
-  born : int;
-}
-
 type cursor = {
+  mutable unstable : bool;
+  mutable files : S.t;
+  mutable frames : S.t;
+  mutable announced : S.t;
   mutable work : S.t;
   mutable pages : S.t;
   mutable seen : S.t;
@@ -45,9 +33,7 @@ type t = {
   live : (string, cursor) Hashtbl.t;
   mutable graph : Impact.t option;
   mutable generation : int;
-  mutable findings : finding list;
-  mutable index : (string, finding) Hashtbl.t;
-  mutable known : finding Known.t;
+  mutable ownership : Ownership.t;
   mutable brief : C.brief list;
   mutable products : Lfm_compile.Build.deliverable list;
 }
@@ -60,9 +46,7 @@ let create ~root ~url =
     live = Hashtbl.create 4;
     graph = None;
     generation = 0;
-    findings = [];
-    index = Hashtbl.create 0;
-    known = Known.create 0;
+    ownership = Ownership.empty;
     brief = [];
     products = [];
   }
@@ -90,6 +74,10 @@ let cursor t id =
           compiling = [];
           printed = None;
           claimed = false;
+          unstable = false;
+          announced = S.empty;
+          files = S.empty;
+          frames = S.empty;
           work = S.empty;
           pages = S.empty;
           seen = S.empty;
@@ -124,6 +112,7 @@ let touched t graph change pages =
       match Hashtbl.find_opt t.live id with
       | None -> ()
       | Some c ->
+          c.files <- S.add file c.files;
           c.reached <- S.union c.reached pages;
           Option.iter (fun p -> c.pages <- S.add p c.pages) (Impact.own graph file);
           Option.iter
@@ -158,6 +147,7 @@ let tool t (r : Rpc.request) id =
           Option.iter
             (fun g -> touched t g change (S.of_list (Impact.reaches g (W.file change))))
             t.graph;
+          c.frames <- S.union c.frames (S.of_list (W.frames change));
           c.claimed <- true)
   | _ -> ()
 
@@ -178,59 +168,15 @@ let affected t graph changes =
       (change, S.of_list (paths graph @ prior)))
     changes
 
-let depends (d : Diagnostic.t) pages (change, affected) =
-  Option.fold ~none:false ~some:(fun (l : Diagnostic.location) -> l.file = W.file change) d.location
-  || List.exists (fun p -> S.mem p affected) pages
-
-let related t graph d =
-  match t.graph with
-  | None -> Impact.related graph d
-  | Some old -> List.sort_uniq compare (Impact.related old d @ Impact.related graph d)
-
 let update t graph changes (s : C.summary) =
   let first = t.generation = 0 in
   let changes = affected t graph (if first then W.history t.windows @ changes else changes) in
   List.iter (fun (change, pages) -> touched t graph change pages) changes;
   t.generation <- t.generation + 1;
-  let index = Hashtbl.create (List.length t.findings) in
-  let identify = Feedback.identify () in
-  let changed = List.map (fun (w, _) -> W.file w) changes in
-  let known = Known.create (List.length t.findings) in
-  let make d =
-    let key = identify d in
-    let f =
-      match Hashtbl.find_opt t.index key with
-      | Some f -> if f.d == d then f else { f with d }
-      | None ->
-          let pages = related t graph d in
-          let causes =
-            List.filter_map
-              (fun ((c, _) as item) -> if depends d pages item then Some c else None)
-              changes
-          in
-          { d; key; pages; causes; born = (if first then 0 else t.generation) }
-    in
-    f
-  in
-  let one d =
-    let f =
-      match Known.find_opt t.known d with
-      | Some f
-        when f.d == d
-             || not
-                  (Option.fold ~none:false
-                     ~some:(fun (l : Diagnostic.location) -> List.mem l.file changed)
-                     d.location) ->
-          f
-      | _ -> make d
-    in
-    Known.replace known d f;
-    Hashtbl.replace index f.key f;
-    f
-  in
-  t.findings <- List.map one s.findings;
-  t.known <- known;
-  t.index <- index;
+  t.ownership <-
+    Ownership.update t.ownership ~previous:t.graph graph
+      ~born:(if first then 0 else t.generation)
+      changes s.findings;
   t.graph <- Some graph;
   t.brief <- s.briefs;
   t.products <- s.deliverables
@@ -240,13 +186,60 @@ let caused id f = List.exists (fun c -> List.mem id (W.owners c)) f.causes
 let live t f = List.exists (fun c -> List.exists (Hashtbl.mem t.live) (W.owners c)) f.causes
 let mine t id c f = caused id f || (intersects c.pages f && not (live t f))
 let error f = f.d.severity = Severity.Error
+let authors = Ownership.authors
+let by t = Ownership.by t.ownership
+let pages t = Ownership.pages t.ownership
+
+let people t =
+  Hashtbl.fold
+    (fun id c acc ->
+      let files = S.elements c.files |> List.map (Fs.relative ~base:t.root) in
+      let findings =
+        List.filter_map
+          (fun f -> if mine t id c f then Some f.d else None)
+          (Ownership.all t.ownership)
+      in
+      (label id, files, findings) :: acc)
+    t.live []
+  |> List.sort compare
+
+let changing t paths =
+  if paths <> [] then
+    Hashtbl.iter
+      (fun _ c -> if List.exists (fun p -> S.mem p c.reached) paths then c.unstable <- true)
+      t.live
+
+let frames t changes paths =
+  match t.graph with
+  | None -> ()
+  | Some graph ->
+      List.iter
+        (fun (change, reached) ->
+          let fresh = S.inter reached (S.of_list paths) in
+          W.drawn change (S.elements fresh);
+          List.iter
+            (fun id ->
+              Option.iter (fun c -> c.frames <- S.union fresh c.frames) (Hashtbl.find_opt t.live id))
+            (W.owners change))
+        (affected t graph changes)
 
 let gate t id name =
   let c = cursor t id in
   if c.blocked = t.generation then ""
   else
     let errors =
-      List.filter_map (fun f -> if error f && mine t id c f then Some f.d else None) t.findings
+      List.filter_map
+        (fun f -> if error f && mine t id c f then Some f.d else None)
+        (Ownership.all t.ownership)
+    in
+    let page =
+      match errors with d :: _ -> List.nth_opt (pages t d) 0 | [] -> S.min_elt_opt c.work
+    in
+    let name, errors =
+      match page with
+      | None -> (name, errors)
+      | Some path ->
+          (Lfm_compile.Build.frame_dir path, List.filter (fun d -> List.mem path (pages t d)) errors)
     in
     let phase, next, _ = phase t c.work in
     match Feedback.gate ~root:t.root ~name ~errors ~phase ~next with
@@ -270,9 +263,9 @@ let answer t id ~name ~ms ~printed =
     let owned f =
       mine t id c f && (caused id f || (f.born > 0 && (f.born > c.last || S.mem f.key c.seen)))
     in
-    let known = List.filter owned t.findings in
+    let known = List.filter owned (Ownership.all t.ownership) in
     let fresh = List.filter_map (fun f -> if S.mem f.key c.seen then None else Some f.d) known in
-    let fixed = S.fold (fun k n -> if Hashtbl.mem t.index k then n else n + 1) c.seen 0 in
+    let fixed = S.fold (fun k n -> if Ownership.mem t.ownership k then n else n + 1) c.seen 0 in
     let errors = List.length (List.filter error known) in
     let _, next, progress = phase t c.work in
     let notes =
@@ -284,7 +277,7 @@ let answer t id ~name ~ms ~printed =
         (fun f ->
           error f && f.born < t.generation && intersects c.reached f
           && not (intersects c.pages f || live t f || S.mem f.key c.named))
-        t.findings
+        (Ownership.all t.ownership)
     in
     let notes =
       match old with
@@ -296,7 +289,10 @@ let answer t id ~name ~ms ~printed =
             (Rule_id.to_string first.d.rule) (Feedback.where t.root first.d)
           :: notes
     in
-    let tick = c.tick && not (List.exists (fun f -> error f && intersects c.pages f) t.findings) in
+    let tick =
+      c.tick
+      && not (List.exists (fun f -> error f && intersects c.pages f) (Ownership.all t.ownership))
+    in
     c.claimed <- false;
     c.seen <- S.of_list (List.map (fun f -> f.key) known);
     c.last <- t.generation;
@@ -311,29 +307,42 @@ let answer t id ~name ~ms ~printed =
           ~warnings:(List.length known - errors)
           ~fresh ~fixed ~tick ~notes
     in
-    if printed then "" else started t c text
+    let frames = S.elements (S.diff c.frames c.announced) in
+    c.announced <- S.empty;
+    c.frames <- S.empty;
+    let unstable = c.unstable in
+    c.unstable <- false;
+    if printed then ""
+    else
+      let text = Feedback.frames frames (started t c text) in
+      if unstable then Feedback.append text "files are still changing" else text
 
 let early t changes =
   match t.graph with
-  | None -> fun _ _ -> None
+  | None -> fun _ _ _ _ -> None
   | Some graph ->
       let changes = affected t graph changes in
       let identify = Feedback.identify () in
-      fun (d : Diagnostic.t) left ->
+      fun pending frames (d : Diagnostic.t) left ->
         let key = identify d in
-        if Hashtbl.mem t.index key then None
+        if Ownership.mem t.ownership key then None
         else
           let pages = Impact.related graph d in
-          let causes =
-            List.filter_map
-              (fun ((c, _) as item) -> if depends d pages item then Some c else None)
-              changes
-          in
-          let f = { d; key; pages; causes; born = t.generation + 1 } in
+          let f = Ownership.assign ~born:(t.generation + 1) key d pages changes in
           Some
             (fun id ->
               let c = cursor t id in
-              if (caused id f || (causes <> [] && mine t id c f)) && not (S.mem key c.seen) then (
+              if (caused id f || (f.causes <> [] && mine t id c f)) && not (S.mem key c.seen) then (
                 c.seen <- S.add key c.seen;
-                Some (started t c (Feedback.early t.root d left)))
+                let reached =
+                  List.fold_left
+                    (fun s (w, p) -> if List.mem id (W.owners w) then S.union s p else s)
+                    S.empty changes
+                in
+                let mine paths = List.filter (fun p -> S.mem p reached) paths in
+                let left =
+                  match pending with None -> left | Some paths -> List.length (mine paths)
+                in
+                c.announced <- S.of_list (mine frames);
+                Some (started t c (Feedback.early ~drawing:(S.elements c.announced) t.root d left)))
               else None)
