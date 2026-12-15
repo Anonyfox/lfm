@@ -337,18 +337,15 @@ let make_fresh ~par (i : Build.input) =
           in
           { built; laid; pdfs; listing = images; findings = findings @ leveled (proven @ painted) }
 
-let memo = Stage.create ()
+let memo = Lfm_deliver.Memo.create ()
 
 let make ?(par = Lfm_par.sequential) (i : Build.input) =
-  if Stage.active () then make_fresh ~par i
-  else
-    Stage.run ~scope:i.dir ~ambient:(Stage.ambient ~date:"" ~options:[]) @@ fun () ->
-    Stage.get memo i.dir i @@ fun () ->
-    Stage.sources i.dir;
-    List.iter
-      (fun (c : Lfm_tmpl.Component.t) -> Stage.sources (Filename.dirname c.file))
-      i.components;
-    make_fresh ~par i
+  let sources () =
+    List.map (fun (c : Lfm_tmpl.Component.t) -> Filename.dirname c.file) i.components
+  in
+  Lfm_deliver.Memo.standalone memo ~dir:i.dir ~sources
+    ~key:(fun () -> i)
+    (fun () -> make_fresh ~par i)
 
 (* ── Tests: each layout check, its smallest case and the nearest that stays quiet ── *)
 
@@ -788,31 +785,52 @@ let%test "an edition without findings is printed and proven; one with an error i
   && t.findings = []
   && (make_with {|<section><p style="font-size:6pt">tiny</p></section>|}).pdfs = []
 
+let%fixture memo_input dir =
+  {
+    Build.dir;
+    config = None;
+    page = Lfm_tmpl.Value.Map [];
+    site = Lfm_tmpl.Value.Map [];
+    site_shape = Lfm_tmpl.Check.shape_of (Lfm_tmpl.Value.Map []);
+    components = [];
+    lang = "en";
+    title = "T";
+    seller = None;
+    rules = None;
+    look = None;
+    pictured = false;
+    copy = Lfm_check.Page.no_copy;
+  }
+
 let%test "an unchanged printable answers from memory; a changed file makes it again" =
   Lfm_testkit.with_temp_dir "printable-memo" (fun dir ->
       Fs.write_atomic (Filename.concat dir Build.file) "<section><p>One</p></section>";
-      let input =
-        {
-          Build.dir;
-          config = None;
-          page = Lfm_tmpl.Value.Map [];
-          site = Lfm_tmpl.Value.Map [];
-          site_shape = Lfm_tmpl.Check.shape_of (Lfm_tmpl.Value.Map []);
-          components = [];
-          lang = "en";
-          title = "T";
-          seller = None;
-          rules = None;
-          look = None;
-          pictured = false;
-          copy = Lfm_check.Page.no_copy;
-        }
-      in
+      let input = memo_input dir in
       let a = make input in
       let b = make input in
       Fs.write_atomic (Filename.concat dir "printable.css") "p{color:#222}";
       let c = make input in
       a == b && c != a && List.length c.pdfs = 1)
+
+let%test
+    "standalone printables track component folders outside the product [budget 200ms: two PDF \
+     builds]" =
+  Lfm_testkit.with_temp_dir "component-memo" @@ fun root ->
+  let dir = Filename.concat root "printable" and shared = Filename.concat root "_shared/card" in
+  List.iter Fs.mkdir_p [ dir; shared ];
+  Fs.write_atomic (Filename.concat dir Build.file) "<section><p>One</p></section>";
+  let file = Filename.concat shared "index.html" in
+  Fs.write_atomic file "<p>before</p>";
+  let card =
+    { Lfm_tmpl.Component.file; name = "card"; inputs = []; uses_caller = false; nodes = [] }
+  in
+  let input = { (memo_input dir) with components = [ card ] } in
+  let first = make input in
+  let hit = make input in
+  (* The input record stays identical. Layout.files skips HTML. *)
+  Out_channel.with_open_bin file (fun oc -> output_string oc "<p>after the edit</p>");
+  let next = make input in
+  first == hit && next != first && next == make input && List.length next.pdfs = 1
 
 let%test
     "a printable sold in shops gets listing images in shop order, 3000 × 2250, a cover per paper \

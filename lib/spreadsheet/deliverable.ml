@@ -558,11 +558,7 @@ let memo = Lfm_deliver.Memo.create ()
 let make ?par ?verify (i : input) =
   match verify with
   | Some _ -> make_fresh ?par ?verify i
-  | None ->
-      Lfm_deliver.Memo.find_or_make memo
-        ~path:(fun (t : t) -> t.path)
-        i
-        (fun () -> make_fresh ?par i)
+  | None -> Lfm_deliver.Memo.find_or_make memo i (make_fresh ?par ?verify)
 
 let product ?par ?(id = "spreadsheet") ctx =
   if not (Lfm_deliver.Context.exists ctx id) then None

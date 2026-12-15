@@ -545,9 +545,7 @@ let make_fresh ?(par = Lfm_par.sequential) (i : input) =
               })
 
 let memo = Lfm_deliver.Memo.create ()
-
-let make ?par (i : input) =
-  Lfm_deliver.Memo.find_or_make memo ~path:(fun (t : t) -> t.path) i (fun () -> make_fresh ?par i)
+let make ?par (i : input) = Lfm_deliver.Memo.find_or_make memo i (make_fresh ?par)
 
 let product ?par ?(id = "paper") ctx =
   if not (Lfm_deliver.Context.exists ctx id) then None
