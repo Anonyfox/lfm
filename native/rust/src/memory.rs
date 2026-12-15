@@ -120,7 +120,11 @@ pub fn svg(source: &[u8], parse: &mut dyn FnMut() -> Parsed) -> Parsed {
 /// mimalloc owns pages per thread. Purge on the calling thread and every
 /// worker that built the documents, including workers with no job this run.
 #[unsafe(no_mangle)]
-pub extern "C" fn lfm_rs_collect() -> usize {
+pub extern "C" fn lfm_rs_collect(pressure: bool) -> usize {
+    if pressure {
+        *SVG.lock().unwrap_or_else(|e| e.into_inner()) = Memo::default();
+        crate::style::forget_urls();
+    }
     let collect = || unsafe { mi_collect(true) };
     crate::util::pool().broadcast(|_| collect());
     collect();

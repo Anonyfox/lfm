@@ -8,6 +8,13 @@ type outcome = Served of int | Failed of string
 val open_browser : string -> unit
 (** Open the preview URL in the default browser. *)
 
-val run : par:Lfm_par.t -> port:int -> open_:bool -> log:Lfm_tty.Log.t option -> string -> outcome
-(** Serve the locked site until shutdown. [None] for [log] means a detached hook start. Port zero
-    chooses a free loopback port. *)
+val run :
+  ready:(unit -> unit) ->
+  par:Lfm_par.t ->
+  port:int ->
+  open_:bool ->
+  log:Lfm_tty.Log.t option ->
+  string ->
+  outcome
+(** Serve the locked site until shutdown. [ready] signals that both listeners are open. [None] for
+    [log] means a detached hook start. Port zero chooses a free loopback port. *)

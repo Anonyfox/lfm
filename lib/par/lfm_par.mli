@@ -13,6 +13,9 @@ val run : ?domains:int -> (t -> 'a) -> 'a
     count, even above it: tests use it to run a real pool on any machine. [LFM_DOMAINS] caps it
     otherwise. *)
 
+val limit : int -> unit
+(** Limit subsequent maps in this process to the number of cores granted to dev. *)
+
 val background : t -> (t -> 'a) -> 'a
 (** Run work nobody waits for at low priority, including its parallel jobs. *)
 

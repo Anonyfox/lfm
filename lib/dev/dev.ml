@@ -8,6 +8,7 @@ module B = Lfm_compile.Build
 (* ── The server ── *)
 
 type t = {
+  share : Share.t;
   mutable project : D.project;
   output : string;
   port : int;
@@ -139,15 +140,16 @@ let skipped project =
 
 let listen ~sw net port =
   let at p = `Tcp (Eio.Net.Ipaddr.V4.loopback, p) in
-  if port = 0 then Eio.Net.listen ~sw ~backlog:64 ~reuse_addr:true net (at 0)
-  else
-    (* The port asked for, else the next free one. *)
-    let rec try_ p =
-      match Eio.Net.listen ~sw ~backlog:64 ~reuse_addr:true net (at p) with
-      | l -> l
-      | exception (Eio.Io _ as e) -> if p < port + 20 then try_ (p + 1) else raise e
-    in
-    try_ port
+  let rec bind p =
+    try Eio.Net.listen ~sw ~backlog:64 ~reuse_addr:true net (at p)
+    with
+    | Unix.Unix_error (EADDRINUSE, _, _)
+    | Eio.Io (Eio.Exn.X (Eio_unix.Unix_error (EADDRINUSE, _, _)), _)
+    when p <> 0
+    ->
+      bind (if p = 65535 then 0 else p + 1)
+  in
+  bind port
 
 type outcome = Served of int | Failed of string
 
@@ -206,12 +208,12 @@ let session ~par ~root ~url ~log ~control ~open_ ~sw ~clock ~slots ~socket ~skip
     if first && open_ then open_browser url
   in
   Served
-    (Loop.run ~par ~root ~sessions ~control ~sw ~clock ~slots ~socket ~skip ~compiling:t.compiling
-       ~browsers:t.browsers ~install w)
+    (Loop.run ~share:t.share ~par ~root ~sessions ~control ~sw ~clock ~slots ~socket ~skip
+       ~compiling:t.compiling ~browsers:t.browsers ~install w)
 
 (* A terminal and a detached child share this entry, already holding the site lock.
    Staying in the root also lets cleanup find the socket after the site is renamed. *)
-let run ~par ~port ~open_ ~log root =
+let run ~ready ~par ~port ~open_ ~log root =
   Unix.chdir root;
   let root = Sys.getcwd () in
   let project =
@@ -222,6 +224,8 @@ let run ~par ~port ~open_ ~log root =
   Eio_main.run @@ fun env ->
   Eio.Switch.run @@ fun sw ->
   match listen ~sw (Eio.Stdenv.net env) port with
+  | exception Unix.Unix_error (e, _, _) ->
+      Failed (Printf.sprintf "cannot listen on 127.0.0.1:%d: %s" port (Unix.error_message e))
   | exception Eio.Io (e, _) ->
       Failed (Fmt.str "cannot listen on 127.0.0.1:%d: %a" port Eio.Exn.pp_err e)
   | listening -> (
@@ -247,12 +251,14 @@ let run ~par ~port ~open_ ~log root =
           let unregister = State.register root in
           Fun.protect ~finally:unregister @@ fun () ->
           Eio.Switch.run @@ fun sw ->
+          let share = Share.create ~sw in
           let compiling = ref true in
           let send = ref ignore in
-          let frames = Frames_view.start ~sw ~compiling ~notify:(fun p -> !send p) in
-          let reclaim = Reclaim.start ~sw ~clock:(Eio.Stdenv.clock env) ~compiling frames in
+          let frames = Frames_view.start ~share ~sw ~compiling ~notify:(fun p -> !send p) in
+          let reclaim = Reclaim.start ~slots ~sw ~clock:(Eio.Stdenv.clock env) ~compiling frames in
           let t =
             {
+              share;
               reclaim;
               project;
               output = Lfm_compile.Build.output_dir project;
@@ -276,5 +282,15 @@ let run ~par ~port ~open_ ~log root =
           Eio.Fiber.fork_daemon ~sw (fun () ->
               Sockets.serve slots listening (fun flow ->
                   try connection t control flow with Eio.Io _ | End_of_file | Failure _ -> ()));
+          ready ();
           session ~par ~root ~url ~log ~control ~open_ ~sw ~clock:(Eio.Stdenv.clock env) ~slots
             ~socket ~skip w t)
+
+let%test "binding a busy preview port keeps the first listener and gives the second its own port" =
+  Eio_main.run @@ fun env ->
+  Eio.Switch.run @@ fun sw ->
+  let net = Eio.Stdenv.net env in
+  let port l = match Eio.Net.listening_addr l with `Tcp (_, p) -> p | _ -> assert false in
+  let first = listen ~sw net 0 in
+  let second = listen ~sw net (port first) in
+  port first <> port second

@@ -1,5 +1,6 @@
 (** The watch and request loop for one site. *)
 val run :
+  share:Share.t ->
   par:Lfm_par.t ->
   root:string ->
   sessions:Lfm_agent.Sessions.t ->

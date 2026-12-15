@@ -44,72 +44,47 @@ let call j =
     [ "tool_use_id"; "tool_call_id"; "toolCallId"; "call_id"; "toolUseId" ]
   |> Option.value ~default:""
 
-let files j =
-  let names = ref [] in
-  let add file = names := file :: !names in
-  let paths =
-    [
-      [ "tool_input" ];
-      [ "toolInput" ];
-      [ "postToolUse"; "parameters" ];
-      [ "preToolUse"; "parameters" ];
-      [ "tool_args" ];
-      [];
-    ]
-  in
-  let item = function
-    | `String f -> add f
-    | `Assoc l ->
-        List.iter
-          (fun k -> match List.assoc_opt k l with Some (`String f) -> add f | _ -> ())
-          [ "file_path"; "filePath"; "path"; "absolute_path"; "notebook_path" ]
-    | _ -> ()
-  in
-  List.iter
-    (fun path ->
-      match field path j with
-      | Some (`Assoc l as obj) ->
-          item obj;
-          List.iter
-            (fun key ->
-              match List.assoc_opt key l with Some (`List xs) -> List.iter item xs | _ -> ())
-            [ "files"; "edits"; "file_paths" ]
-      | _ -> ())
-    paths;
-  (match (str [ "tool_name" ] j, str [ "tool_input"; "input" ] j) with
-  | Some "apply_patch", Some patch ->
-      String.split_on_char '\n' patch
-      |> List.iter (fun line ->
-          List.iter
-            (fun prefix ->
-              if String.starts_with ~prefix line then
-                add
-                  (String.trim
-                     (String.sub line (String.length prefix)
-                        (String.length line - String.length prefix))))
-            [ "*** Update File: "; "*** Add File: "; "*** Delete File: "; "*** Move to: " ])
-  | _ -> ());
-  let cwd = cwd j in
-  List.filter (( <> ) "") !names |> List.map (Fs.absolute ~cwd) |> List.sort_uniq compare
+external buffered : unit -> string option = "lfm_hook_buffer"
+external route : string -> string = "lfm_route"
 
-let printed j =
-  match
-    List.find_map
-      (fun k -> str k j)
-      [
-        [ "tool_input"; "command" ];
-        [ "tool_input"; "cmd" ];
-        [ "tool_args"; "command" ];
-        [ "command" ];
-      ]
-  with
-  | Some s -> (
+let input () =
+  match buffered () with
+  | Some s -> s
+  | None -> (
+      if Unix.isatty Unix.stdin then "" else try In_channel.input_all stdin with Sys_error _ -> "")
+
+let compile = function
+  | `String s -> (
       match String.split_on_char ' ' (Text.squash s) with
       | cmd :: "compile" :: _ ->
           Filename.basename cmd = "lfm"
           || Filename.basename cmd = Filename.basename Sys.executable_name
       | _ -> false)
-  | None -> false
+  | _ -> false
+
+let targets input =
+  let strings = List.filter_map (function `String s -> Some s | _ -> None) in
+  match Json.of_string (route input) with
+  | Ok (`List [ `List files; `List sites; cmd ]) -> (strings files, strings sites, compile cmd)
+  | _ -> ([], [], false)
+
+let root_of dir =
+  let _, sites, _ = targets (Json.to_string (`Assoc [ ("cwd", `String dir) ])) in
+  List.nth_opt sites 0
+
+let lifecycle json =
+  match
+    List.find_map
+      (fun k -> str [ k ] json)
+      [ "hook_event_name"; "hookEventName"; "event_name"; "event" ]
+  with
+  | Some ("PreToolUse" | "preToolUse" | "BeforeTool" | "before_tool") -> `Pre
+  | _ when field [ "preToolUse" ] json <> None -> `Pre
+  | Some ("SessionStart" | "sessionStart" | "TaskStart" | "TaskResume") -> `Start
+  | Some ("SessionEnd" | "sessionEnd" | "TaskCancel" | "TaskComplete") -> `End
+  | _ when field [ "taskStart" ] json <> None || field [ "taskResume" ] json <> None -> `Start
+  | _ when field [ "taskComplete" ] json <> None || field [ "taskCancel" ] json <> None -> `End
+  | _ -> `Tool
 
 let%test "Codex patches name all files and anonymous sessions are local to the working folder" =
   let input cwd =
@@ -120,6 +95,14 @@ let%test "Codex patches name all files and anonymous sessions are local to the w
         ( "tool_input",
           `Assoc [ ("input", `String "*** Update File: a\n*** Delete File: b\n*** Add File: c") ] );
       ]
+  in
+  let files j =
+    let f, _, _ = targets (Json.to_string j) in
+    f
+  in
+  let printed j =
+    let _, _, p = targets (Json.to_string j) in
+    p
   in
   files (input "/project") = [ "/project/a"; "/project/b"; "/project/c" ]
   && session (input "/project") <> session (input "/other")

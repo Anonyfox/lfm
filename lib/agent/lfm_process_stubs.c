@@ -28,9 +28,9 @@ CAMLprim value lfm_same_user(value fd) {
 #endif
 }
 
-/* The supervisor has no pipes back to its caller. Keep 1 and 2 occupied by
-   /dev/null so a subsequent socket can never become stdout or stderr. */
-CAMLprim value lfm_detach(value exe, value root, value env, value lockfd) {
+/* Only the one-shot startup reply goes back to the caller. Keep 1 and 2
+   occupied by /dev/null so no socket becomes stdout or stderr. */
+CAMLprim value lfm_detach(value exe, value root, value env, value lockfd, value ready) {
   posix_spawnattr_t attr;
   posix_spawn_file_actions_t actions;
   short flags = POSIX_SPAWN_SETSID | POSIX_SPAWN_SETSIGMASK;
@@ -46,8 +46,10 @@ CAMLprim value lfm_detach(value exe, value root, value env, value lockfd) {
   if (!(err = posix_spawnattr_setflags(&attr, flags)))
     err = posix_spawnattr_setsigmask(&attr, &empty);
   /* dup2(fd, fd) need not clear close-on-exec on Darwin. */
-  int held = fcntl(Int_val(lockfd), F_DUPFD_CLOEXEC, 4);
-  if (held < 0) err = errno;
+  int held = fcntl(Int_val(lockfd), F_DUPFD_CLOEXEC, 5);
+  int report = fcntl(Int_val(ready), F_DUPFD_CLOEXEC, 5);
+  if (held < 0 || report < 0) err = errno;
+  if (!err) err = posix_spawn_file_actions_adddup2(&actions, report, 4);
   if (!err) err = posix_spawn_file_actions_adddup2(&actions, held, 3);
   if (!err) err = posix_spawn_file_actions_addopen(&actions, 0, "/dev/null", O_RDWR, 0);
   for (int i = 1; !err && i <= 2; i++)
@@ -60,7 +62,7 @@ CAMLprim value lfm_detach(value exe, value root, value env, value lockfd) {
     struct dirent *entry;
     while (!err && (entry = readdir(fds))) {
       int fd = atoi(entry->d_name);
-      if (fd > 3 && fd != dirfd(fds))
+      if (fd > 4 && fd != dirfd(fds))
         err = posix_spawn_file_actions_addclose(&actions, fd);
     }
     closedir(fds);
@@ -75,6 +77,7 @@ CAMLprim value lfm_detach(value exe, value root, value env, value lockfd) {
     pid_t pid;
     err = posix_spawn(&pid, args[0], &actions, &attr, args, vars);
   }
+  if (report >= 0) close(report);
   if (held >= 0) close(held);
   free(vars);
   posix_spawn_file_actions_destroy(&actions);

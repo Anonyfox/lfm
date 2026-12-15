@@ -35,11 +35,7 @@ let run ~json (action : Spec.agent) (p : Args.parsed) =
       match Option.bind (Args.value p Spec.harness) A.Registry.find with
       | None -> 0
       | Some harness ->
-          (* A harness pipes its payload; a terminal has none to give, and reading it would wait. *)
-          let input =
-            if Unix.isatty Unix.stdin then ""
-            else try In_channel.input_all stdin with Sys_error _ -> ""
-          in
+          let input = A.Tool.input () in
           let out =
             A.Hook.run ~pre:(Args.has p Spec.pre) ~harness ~stop:(Args.has p Spec.stop) ~input ()
           in
@@ -66,6 +62,7 @@ let run ~json (action : Spec.agent) (p : Args.parsed) =
   | Status ->
       let all = A.Agent.status () in
       let devs = A.Agent.running () in
+      let total = List.fold_left (fun sum (s : A.Rpc.status) -> sum + s.resident) 0 devs in
       let date seconds =
         let tm = Unix.localtime seconds in
         Printf.sprintf "%04d-%02d-%02d %02d:%02d:%02d" (tm.tm_year + 1900) (tm.tm_mon + 1)
@@ -89,6 +86,9 @@ let run ~json (action : Spec.agent) (p : Args.parsed) =
                    (Render.printable s.site) (Render.printable s.url) (date s.started) (date s.last)
                    (float s.resident /. 1048576.))
                devs)
+        ^
+        if devs = [] then ""
+        else Printf.sprintf "  Total  %.1f MiB resident\n" (float total /. 1048576.)
       in
       print_report ~json ~strict:false ~body
         (Report.make "agent"
@@ -106,6 +106,7 @@ let run ~json (action : Spec.agent) (p : Args.parsed) =
            ~data:
              [
                ("devs", `List (List.map A.Rpc.info devs));
+               ("totalResidentBytes", `Int total);
                ( "harnesses",
                  `List
                    (List.map

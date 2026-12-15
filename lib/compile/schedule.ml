@@ -12,6 +12,7 @@ type t = {
   rendered : rendered;
   mutable changed : string list;
   attempts : retries;
+  grant : unit -> int;
   rank : unit -> string -> priority;
   invalid : Pages.t Atomic.t;
   pending : Pages.t option Atomic.t;
@@ -19,12 +20,13 @@ type t = {
 
 exception Stale
 
-let create ?previous attempts ~rank =
+let create ?previous ?(grant = Domain.recommended_domain_count) attempts ~rank =
   {
     previous;
     rendered = Hashtbl.create 128;
     changed = [];
     attempts;
+    grant;
     rank;
     invalid = Atomic.make Pages.empty;
     pending = Atomic.make None;
@@ -66,7 +68,6 @@ let rec finished t path =
 (* The native engine accepts a batch. Keep enough work for all cores, without
    tying up a site behind one call or keeping all its documents at once. *)
 let batches t ~path run misses =
-  let width = max 4 (4 * Domain.recommended_domain_count ()) in
   pending t (List.map path misses);
   let fresh x = not (Pages.mem (path x) (Atomic.get t.invalid)) in
   let rec loop acc xs =
@@ -75,10 +76,12 @@ let batches t ~path run misses =
         check t;
         List.rev acc
     | rest ->
+        let n = t.grant () in
+        let width = if n < Domain.recommended_domain_count () then 2 * n else 4 * n in
         let rank = t.rank () in
         let priority x = rank (path x) in
         let best = List.fold_left (fun p x -> min p (priority x)) Other rest in
-        let slots = ref (if acc = [] && best = Waiting then max 1 (width / 4) else width) in
+        let slots = ref (if acc = [] && best = Waiting then n else width) in
         let batch, later =
           List.partition
             (fun x ->

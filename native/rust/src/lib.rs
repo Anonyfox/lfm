@@ -4,6 +4,7 @@
 use std::ffi::c_char;
 
 mod memory;
+mod hook;
 mod bib;
 mod critical;
 mod lantern;

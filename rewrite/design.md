@@ -2053,6 +2053,19 @@ worker gets its own errors with nothing leaking sideways.
 - Where it cannot start (a sandbox that kills a harness's children, a read-only `.lfm/`), the hook
   compiles in its own process as `lfm compile` does (below), and its answer says why once.
 
+### Many sites at once
+
+One session can touch several sites. An edit tool names its files. A shell opens the same session
+and call window at its working site and at sites named by literal paths in the command. Quotes and
+escapes are understood. Each site's watcher attributes only writes it sees there. A path in the
+command alone claims nothing. Overlapping shell windows share writes as below. A path hidden in a
+script or computed at run time cannot open a remote window. A running watcher there still sees the
+write, with no owner in the absence of another window. Stop visits the sites in order of first touch.
+
+For adapters that accept silence outside a site, the installed tool hook resolves sites before
+starting OCaml, using the same path lookup as the command. Outside a site it exits there. The hook
+and compiler still ship in one executable.
+
 ### Who changed what
 
 lfm dev attributes every change on disk to the agent session that made it, or to nobody (a person in
@@ -2378,6 +2391,24 @@ on a site whose lfm dev a hook started attaches to it and shows the same log.
   stays beyond the four things C3 names. A socket left by a crash is detected (no answer) and replaced.
 - `lfm check http://127.0.0.1:8080/pricing/ --origin https://example.com` works against it.
 
+### Many sites at once
+
+Each preview binds loopback, starting at 8080 by default. Only an address in use advances to the
+next port. The detached child reports readiness or the setup error through a private pipe.
+
+Devs sharing the user's state directory share one CPU budget. Byte locks on a single empty file
+mark membership, waiting requests, active sites and one slot per core. The last dev unlinks it.
+The kernel releases a dead process's locks. An idle site takes no slots. A verifier yields between
+batches, a painter between pages. The grant limits both OCaml work and the engine pool. Foreground
+requests take precedence at admission. When another site is open, background work leaves a core
+free for arrivals on multicore machines. A native call already running finishes.
+
+In addition to purging after runs and when idle, dev listens for memory pressure on macOS and for
+cgroup memory events or PSI on Linux where available. It drops decoded data URLs and SVG trees,
+purges native allocations and collects the OCaml heap, compacting only when quiet under pressure.
+`lfm agent status` sums resident bytes across devs. Shared pages can count twice and swapped pages
+do not count.
+
 ### Edge cases, decided before building (2026-12-15)
 
 Six rules settle most of them:
@@ -2415,7 +2446,7 @@ Six rules settle most of them:
 | Two lfm builds on one site (a worktree build and the installed one) | A terminal-started lfm dev is never replaced by a hook. A hook of another build compiles in its own process and says so once, so two builds never replace each other in turns. |
 | The laptop sleeps, or the watcher overflows | On an overflow or a rescan signal lfm dev states every recorded file again (milliseconds, `Fs.list`) instead of trusting events. |
 | The site's folder is moved or deleted | The watcher sees the root go; lfm dev ends. |
-| Many sites, each with an lfm dev | Idle exit; `lfm agent status` shows each one's resident memory. |
+| Many sites, each with an lfm dev | Separate listeners and verdicts, a shared CPU budget, idle exit and resident memory per site and in total. |
 
 **Who changed what**
 
@@ -4727,6 +4758,30 @@ These are what make immersive affordable: rich, and still fast, cool and accessi
    - A chapter edit still paginates the whole book. The bundler reports the imports of a split JS
      bundle together, so attribution includes all its entries. Cancellation takes effect between
      native calls. These are the limits of the current paginator, bundle graph and engine interface.
+   - **Many sites at once.** The preview now binds successive ports on collision. A private pipe
+     reports startup errors. A shell naming a second site opens a window at both. A cross-site
+     write reached its author and blocked that session once at the destination.
+   - Three cold starts exceeded the old 36 s hook wait with unrestricted pools and
+     with a fixed three-core cap. A fixed cap also leaves cores unused when one site works alone.
+     Dev now borrows slots for a batch or drawing. On ten cores a grant and release cost
+     2.1–2.4 µs alone (100,000 trials each). A queued foreground job went first in 15/15 trials.
+     No helper process or periodic wakeup. Pressure can drop the native memos and compact an idle
+     heap. The status total is RSS, which excludes swap.
+   - Outside a site, 31 warm launches at load 14 gave median pre/post times of 5.3/4.5 ms,
+     down from 10.9/10.8. The same binary now resolves paths before starting OCaml. Page faults
+     fell from 582 to 23 per hook. The remaining cost is mostly process launch and loading.
+   - With simultaneous Claude tools on three and five two-page sites, two sessions each,
+     median pre/unchanged/error answers took 23/24/30 and 29/30/48 ms at load 10–12.
+     All six and ten sessions heard only their own errors and each gate blocked once. The
+     10/15 ms budgets were missed. The logged silent request took 1.2/1.5 ms median.
+   - Three and five copies of the 135-page site, one session each, got distinct previews and
+     isolated findings and gates at load 12–20. Cold runs took 43–59 and 97–110 s. The hook
+     waits up to 55 s inside the harness's 60 s, then reports pending. Two of three and five of
+     five needed the next hook. Median pre/unchanged/first error took 42/57/524 and 57/37/657 ms.
+     Across 27 clean page edits on three sites, the median answer took 352 ms, 61 ms over the
+     run by paired differences. Even the logged request exceeded the run by 33 ms median.
+     Both the 5 ms round trip and 50 ms allowance were missed. Three sites reported 1,567 MiB
+     resident after startup and 1,240 after ten edits with about 16 GiB of system swap in use.
 
 ## Engines: heavy tools and their replacements
 

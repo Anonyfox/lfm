@@ -6,30 +6,7 @@
 open Lfm_base
 open Tool
 
-(* ── The site ── *)
-
-(* The folder of the site above a folder: the nearest lfm-root.json, else the page's own lfm.json. *)
-let root_of dir =
-  let dir = Fs.absolute dir in
-  let rec up d f =
-    if f d then Some d
-    else
-      let p = Filename.dirname d in
-      if p = d then None else up p f
-  in
-  let has name d = Sys.file_exists (Filename.concat d name) in
-  let root =
-    match up dir (has "lfm-root.json") with Some r -> Some r | None -> up dir (has "lfm.json")
-  in
-  Option.map (fun r -> try Unix.realpath r with Unix.Unix_error _ -> r) root
-
-let start_dir file cwd =
-  let abs f = if Filename.is_relative f then Filename.concat cwd f else f in
-  match file with
-  | Some f ->
-      let f = abs f in
-      if Sys.file_exists f && Sys.is_directory f then f else Filename.dirname f
-  | None -> cwd
+let root_of = Tool.root_of
 
 (* The sites a session touched, for the gate at the end of its turn. *)
 let sessions_file harness session = State.shared ("sessions/" ^ lease harness session)
@@ -116,24 +93,10 @@ let claimed json ~stop ~pre =
 (* How long a hook waits for another compile of its site (lfm dev, a parallel tool's hook): well
    inside the harness's own timeout ({!Harness.timeout}), so the hook always answers itself and is
    never killed mid-compile. *)
-let wait = 0.6 *. float_of_int Harness.timeout
+let wait = float_of_int Harness.timeout -. 5.
 let marker key = State.shared ("sessions/" ^ key ^ ".open")
 
-let lifecycle json =
-  match
-    List.find_map
-      (fun k -> str [ k ] json)
-      [ "hook_event_name"; "hookEventName"; "event_name"; "event" ]
-  with
-  | Some ("PreToolUse" | "preToolUse" | "BeforeTool" | "before_tool") -> `Pre
-  | _ when field [ "preToolUse" ] json <> None -> `Pre
-  | Some ("SessionStart" | "sessionStart" | "TaskStart" | "TaskResume") -> `Start
-  | Some ("SessionEnd" | "sessionEnd" | "TaskCancel" | "TaskComplete") -> `End
-  | _ when field [ "taskStart" ] json <> None || field [ "taskResume" ] json <> None -> `Start
-  | _ when field [ "taskComplete" ] json <> None || field [ "taskCancel" ] json <> None -> `End
-  | _ -> `Tool
-
-let ask ?par ~deadline ~harness ~session root (r : Rpc.request) =
+let ask ?par ~sent ~deadline ~harness ~session root (r : Rpc.request) =
   let pre = r.action = Check Pre and stop = r.action = Check Gate in
   let fallback borrowed () =
     if pre then ""
@@ -154,7 +117,9 @@ let ask ?par ~deadline ~harness ~session root (r : Rpc.request) =
         (List.filter (( <> ) "")
            [ "lfm dev " ^ why ^ " · checking the whole site without attribution"; text ]))
   in
-  match Prof.stage "dev request" (fun () -> Rpc.ask ~deadline ~fallback:(fallback true) root r) with
+  match
+    Prof.stage "dev request" (fun () -> Rpc.ask ~sent ~deadline ~fallback:(fallback true) root r)
+  with
   | `Answer (Feedback text, _) -> (true, text)
   | `Fallback text -> (false, notice "is running another build in a terminal" text)
   | `Unavailable why -> (false, notice ("unavailable: " ^ why) (fallback false ()))
@@ -169,19 +134,13 @@ let answer ~ask ~(harness : Harness.t) ~pre ~stop ~input =
   let id = if str [ "cursor_version" ] json <> None then "cursor" else harness.id in
   let key = lease id s in
   let pre = pre || lifecycle json = `Pre in
-  let canonical f =
-    try Filename.concat (Unix.realpath (Filename.dirname f)) (Filename.basename f)
-    with Unix.Unix_error _ -> f
-  in
-  let files = List.map canonical (files json) in
-  let one root =
+  let files, roots, printed = targets input in
+  let one ?(sent = ignore) root =
     let lease = if Sys.file_exists (marker key) then Some key else None in
     let query = if pre then Rpc.Pre else if stop then Gate else Hook in
     let files = List.filter (Fs.is_under ~dir:root) files in
-    let r =
-      Rpc.request ?lease ~session:key ~call:(call json) ~files ~printed:(printed json) (Check query)
-    in
-    let live, text = ask ~t0 ~harness:id ~session:s root r in
+    let r = Rpc.request ?lease ~session:key ~call:(call json) ~files ~printed (Check query) in
+    let live, text = ask ~sent ~t0 ~harness:id ~session:s root r in
     let text = Feedback.cap text in
     log root ~harness ~session:s ~live
       ~event:(if pre then "pre" else if stop then "stop" else "tool")
@@ -211,18 +170,17 @@ let answer ~ask ~(harness : Harness.t) ~pre ~stop ~input =
                 (touched id s)
               |> Option.value ~default:""
         else
-          let targets =
-            if files = [] then [ cwd json ]
-            else List.map (fun f -> start_dir (Some f) (cwd json)) files
-          in
-          let roots = List.filter_map root_of targets |> List.sort_uniq compare in
-          let texts =
-            List.map
-              (fun root ->
+          (* Send every window boundary before waiting for a verdict. The
+             rest still runs on a failed connection, only once on a retry. *)
+          let rec submit = function
+            | [] -> []
+            | root :: more ->
                 touch id s root;
-                one root)
-              roots
+                let rest = lazy (submit more) in
+                let text = one ~sent:(fun () -> ignore (Lazy.force rest)) root in
+                text :: Lazy.force rest
           in
+          let texts = submit roots in
           if pre then harness.render_feedback ~text:""
           else if roots = [] then ""
           else
@@ -231,11 +189,11 @@ let answer ~ask ~(harness : Harness.t) ~pre ~stop ~input =
   with _ -> ""
 
 let run ?(pre = false) ?par ?(wait = wait) ~harness ~stop ~input () =
-  answer ~pre ~ask:(fun ~t0 -> ask ?par ~deadline:(t0 +. wait)) ~harness ~stop ~input
+  answer ~pre ~ask:(fun ~sent ~t0 -> ask ?par ~sent ~deadline:(t0 +. wait)) ~harness ~stop ~input
 
 let%fixture test_run ?(wait = wait) ~harness ~stop ~input () =
   answer ~pre:false
-    ~ask:(fun ~t0:_ ~harness ~session root (r : Rpc.request) ->
+    ~ask:(fun ~sent:_ ~t0:_ ~harness ~session root (r : Rpc.request) ->
       ( false,
         Fallback.check ~printed:r.printed ~par:Lfm_par.sequential ~wait ~borrowed:false ~stop
           ~file:(List.nth_opt r.files 0) ~root ~harness ~session ))
@@ -360,3 +318,39 @@ let%test "session events are silent and keep only their own session open" =
   && open_ "cline" "x"
   && send "cline" {|{"taskId":"x","taskComplete":{}}|}
   && not (open_ "cline" "x")
+
+let%test "one shell opens and closes the same window at both sites, without claiming exact files" =
+  Testsite.with_state @@ fun d ->
+  let a = Testsite.site d and b = Testsite.site (Filename.concat d "second project") in
+  let harness = Option.get (Registry.find "claude") in
+  let calls = ref [] in
+  let ask ~sent ~t0:_ ~harness:_ ~session root (r : Rpc.request) =
+    sent ();
+    calls := (root, session, r.call, r.files, r.action) :: !calls;
+    (true, "")
+  in
+  let tool pre command =
+    let input =
+      Json.to_string
+        (`Assoc
+           [
+             ("cwd", `String a);
+             ("session_id", `String "alice");
+             ("tool_use_id", `String "one");
+             ("tool_input", `Assoc [ ("command", `String command) ]);
+           ])
+    in
+    ignore (answer ~ask ~harness ~pre ~stop:false ~input)
+  in
+  let cmd = "echo x >> '../second project/site/index/page.html'" in
+  tool true cmd;
+  tool false cmd;
+  let expected action roots =
+    List.map (fun root -> (Unix.realpath root, "alice", "one", [], Rpc.Check action)) roots
+  in
+  let both =
+    List.sort compare !calls = List.sort compare (expected Pre [ a; b ] @ expected Hook [ a; b ])
+  in
+  calls := [];
+  tool true "echo x >> index/page.html";
+  both && !calls = expected Pre [ a ]

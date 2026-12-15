@@ -221,11 +221,16 @@ fn preview(url: &str, data: &bytes::Bytes) -> Option<bytes::Bytes> {
     Some(out)
 }
 
+type UrlMemo = HashMap<String, Option<bytes::Bytes>>;
+static DECODED: std::sync::LazyLock<std::sync::Mutex<(UrlMemo, usize)>> = std::sync::LazyLock::new(Default::default);
+
+pub(crate) fn forget_urls() {
+    *crate::util::lock(&DECODED) = Default::default();
+}
+
 /// [data_url], decoded once per process: every document of a page, and every page of a site,
 /// repeats its inline images and fonts. Kept up to 64 MB of URLs, then started over.
 fn data_url_bytes(url: &str) -> Option<bytes::Bytes> {
-    type Memo = HashMap<String, Option<bytes::Bytes>>;
-    static DECODED: std::sync::LazyLock<std::sync::Mutex<(Memo, usize)>> = std::sync::LazyLock::new(Default::default);
     if url.get(..5).is_none_or(|s| !s.eq_ignore_ascii_case("data:")) { return None; }
     if let Some(b) = crate::util::lock(&DECODED).0.get(url) { return b.clone(); }
     let b = data_url(url).map(bytes::Bytes::from);

@@ -149,7 +149,9 @@ let decode s =
 
 external same_user : Unix.file_descr -> bool = "lfm_same_user"
 external resident : unit -> int = "lfm_resident"
-external detach : string -> string -> string array -> Unix.file_descr -> unit = "lfm_detach"
+
+external detach : string -> string -> string array -> Unix.file_descr -> Unix.file_descr -> unit
+  = "lfm_detach"
 
 let environment () =
   let keep s =
@@ -234,8 +236,9 @@ let receive fd deadline =
   Prof.count "reply bytes" n;
   decode (Bytes.unsafe_to_string (read n))
 
-let exchange fd deadline r =
+let exchange ?(sent = ignore) fd deadline r =
   transfer fd deadline true (Bytes.of_string (line r));
+  sent ();
   receive fd deadline
 
 let call ?(timeout = 1.) root r =
@@ -262,33 +265,45 @@ let attach root ~show =
        with Unix.Unix_error _ -> ());
       true
 
+(* A private, one-shot reply from the child. Waiting for the socket alone
+   cannot distinguish a slow watch installation from a failed one. *)
+let start root until fd =
+  let rd, wr = Unix.pipe ~cloexec:true () in
+  Fun.protect ~finally:(fun () -> Unix.close rd) @@ fun () ->
+  Fun.protect
+    ~finally:(fun () -> Unix.close wr)
+    (fun () -> detach (Fs.absolute Sys.executable_name) root (environment ()) fd wr);
+  if Unix.select [ rd ] [] [] (max 0. (until -. now ())) = ([], [], []) then
+    Error "timed out setting up the site watch and listener"
+  else
+    let b = Bytes.create 4096 in
+    match Unix.read rd b 0 (Bytes.length b) with
+    | 0 -> Error "startup channel closed without a reply (child killed or failed to initialise)"
+    | 1 when Bytes.get b 0 = '+' -> Ok ()
+    | n -> Error (Bytes.sub_string b 0 n)
+
 (* The first successful flock passes through exec. Other callers only wait for the
    listener, never for a PID or for the starter to finish compiling. *)
-let ask ~deadline ~fallback root r =
+let ask ?(sent = ignore) ~deadline ~fallback root r =
   let started = ref false in
   let rec attempt until =
     (* Only a missing listener needs the starter election. A warm hook
        never opens the lock or touches the compiler's state. *)
     match connect root with
+    | None when !started -> retry until
     | None -> (
-        match
-          Lock.try_start ~root (fun fd ->
-              if not !started then (
-                detach (Fs.absolute Sys.executable_name) root (environment ()) fd;
-                true)
-              else false)
-        with
-        | Ok true ->
+        match Lock.try_start ~root (start root until) with
+        | Ok (Ok ()) ->
             started := true;
-            retry until
-        | Ok false -> `Unavailable "lfm dev exited before listening"
+            attempt until
+        | Ok (Error why) -> `Unavailable why
         | Error (Cannot_open why) -> `Unavailable why
         | exception Unix.Unix_error (e, _, _) -> `Unavailable (Unix.error_message e)
         | Error (Busy _) -> retry until)
     | Some fd -> (
         let answer =
           Fun.protect ~finally:(fun () -> Unix.close fd) @@ fun () ->
-          match exchange fd deadline { r with starter = !started } with
+          match exchange ~sent fd deadline { r with starter = !started } with
           | Local -> `Fallback (fallback ()) (* The terminal keeps its lock until EOF. *)
           | Replace -> `Retry
           | Answer (url, v) -> `Answer (v, if !started then Some url else None)
@@ -300,7 +315,7 @@ let ask ~deadline ~fallback root r =
         match answer with
         | `Retry ->
             started := false;
-            retry (min deadline (now () +. 3.))
+            retry (min deadline (now () +. 10.))
         | (`Answer _ | `Fallback _ | `Unavailable _ | `Timeout) as a -> a)
   and retry until =
     if now () >= until then `Unavailable "lfm dev did not open its socket"
@@ -308,7 +323,7 @@ let ask ~deadline ~fallback root r =
       Unix.sleepf 0.005;
       attempt until)
   in
-  attempt (min deadline (now () +. 3.))
+  attempt (min deadline (now () +. 10.))
 
 let%test "the local protocol requires a build and preserves the file and session" =
   let r = request ~lease:"a" ~files:[ "a\nb" ] ~session:"s" ~call:"c" (Check Hook) in

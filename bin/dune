@@ -11,4 +11,7 @@
  (package lfm)
  (link_flags
   (:include link_flags.sexp))
+ (foreign_stubs
+  (language c)
+  (names startup))
  (libraries lfm_cli unix))

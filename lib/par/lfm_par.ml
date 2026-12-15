@@ -37,7 +37,7 @@ let rec work p =
       work p
   | None -> ()
 
-let start workers =
+let start () =
   let p =
     {
       jobs = Queue.create ();
@@ -47,8 +47,14 @@ let start workers =
       domains = [];
     }
   in
-  p.domains <- List.init workers (fun _ -> Domain.spawn (fun () -> work p));
   p
+
+(* A dev starting under contention need not create domains for cores
+   another site holds. Add them only when a later map can use them. *)
+let grow p workers =
+  for _ = List.length p.domains + 1 to workers do
+    p.domains <- Domain.spawn (fun () -> work p) :: p.domains
+  done
 
 let finish p =
   Mutex.protect p.lock (fun () ->
@@ -76,7 +82,7 @@ let run ?domains f =
   else
     (* Domains start on the first map that needs them: a run that never does pays nothing. Maps
        are only called from the main domain, so forcing the lazy value is never contended. *)
-    let pool = lazy (start workers) in
+    let pool = lazy (start ()) in
     Fun.protect
       ~finally:(fun () -> if Lazy.is_val pool then finish (Lazy.force pool))
       (fun () -> f (Pool { pool; workers; utility = false }))
@@ -105,11 +111,16 @@ let min_chunk = 4
    elements is not worth handing off at all. *)
 let light_min = 64
 
+(* Dev may receive a smaller grant between two maps. Keep the parked
+   domains, but enqueue at most one chunk per granted core in that case. *)
+let granted = Atomic.make max_int
+let limit n = Atomic.set granted n
+
 let map ?(light = false) ?(heavy = false) t f l =
   match t with
   | Sequential -> List.map f l
   (* A map from inside a worker runs where it is: the pool never waits on itself. *)
-  | Pool _ when not (Domain.is_main_domain ()) -> List.map f l
+  | Pool _ when Atomic.get granted <= 1 || not (Domain.is_main_domain ()) -> List.map f l
   | Pool { pool; _ } when light && not (Lazy.is_val pool) -> List.map f l
   | Pool { pool; workers; utility = low } ->
       let a = Array.of_list l in
@@ -119,7 +130,11 @@ let map ?(light = false) ?(heavy = false) t f l =
         (* About four chunks per domain balances uneven pages without paying per element; heavy
            elements are a chunk each. *)
         let chunks =
-          if heavy then n else min ((workers + 1) * 4) ((n + min_chunk - 1) / min_chunk)
+          let normal =
+            if heavy then n else min ((workers + 1) * 4) ((n + min_chunk - 1) / min_chunk)
+          in
+          let grant = Atomic.get granted in
+          if grant <= workers then min normal grant else normal
         in
         let size = (n + chunks - 1) / chunks in
         (* Rounding the size up can leave the last chunks empty (50 elements in 12 chunks of 5):
@@ -138,6 +153,7 @@ let map ?(light = false) ?(heavy = false) t f l =
             | exception e -> Error (e, Printexc.get_raw_backtrace ()))
         in
         let p = Lazy.force pool in
+        grow p (min workers (Atomic.get granted - 1));
         let left = ref (chunks - 1) and m = Mutex.create () and all_done = Condition.create () in
         Mutex.protect p.lock (fun () ->
             for c = 1 to chunks - 1 do

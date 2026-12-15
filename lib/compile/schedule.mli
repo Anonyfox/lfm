@@ -31,8 +31,10 @@ val rendered : t -> rendered
 val changed : t -> string list
 (** The changed pages already known when an early error arrives. *)
 
-val create : ?previous:rendered -> retries -> rank:(unit -> string -> priority) -> t
-(** A new run. Take a fresh snapshot of priorities before each batch. *)
+val create :
+  ?previous:rendered -> ?grant:(unit -> int) -> retries -> rank:(unit -> string -> priority) -> t
+(** A new run. [grant] renews the CPU share. Take a fresh snapshot of priorities before each batch.
+*)
 
 val invalidate : t -> string list -> unit
 (** Drop work for these pages at the next boundary between stages. *)

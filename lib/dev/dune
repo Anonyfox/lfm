@@ -16,7 +16,7 @@
   lfm_testkit)
  (foreign_stubs
   (language c)
-  (names lfm_poll_stubs))
+  (names lfm_poll_stubs lfm_share_stubs lfm_pressure_stubs))
  (inline_tests
   (backend fennec_hunt_runner))
  (preprocess

@@ -14,11 +14,17 @@
 
 typedef unsigned char byte;
 
-extern size_t lfm_rs_collect(void);
-value lfm_native_collect(value unit) {
-  CAMLparam1(unit);
+extern void lfm_rs_width(size_t threads);
+value lfm_native_width(value n) {
+  lfm_rs_width(Long_val(n));
+  return Val_unit;
+}
+
+extern size_t lfm_rs_collect(_Bool pressure);
+value lfm_native_collect(value pressure) {
+  CAMLparam1(pressure);
   caml_release_runtime_system();
-  size_t retained = lfm_rs_collect();
+  size_t retained = lfm_rs_collect(Bool_val(pressure));
   caml_acquire_runtime_system();
   CAMLreturn(Val_long(retained));
 }
@@ -200,3 +206,24 @@ value lfm_native_js_bundle(value req) {
   return call(req, js_bundle, go_release);
 }
 
+
+/* The tool payload may already have been read by the native entry point. */
+extern const char *lfm_hook_input(size_t *);
+extern byte *lfm_hook_targets(const char *, size_t, size_t *);
+
+
+CAMLprim value lfm_hook_buffer(value unit) {
+  size_t len;
+  const char *p = lfm_hook_input(&len);
+  if (!p) return Val_none;
+  value s = caml_alloc_initialized_string(len, p);
+  return caml_alloc_some(s);
+}
+
+CAMLprim value lfm_route(value payload) {
+  size_t len;
+  byte *p = lfm_hook_targets(String_val(payload), caml_string_length(payload), &len);
+  value s = caml_alloc_initialized_string(len, (const char *)p);
+  lfm_rs_free(p, len);
+  return s;
+}

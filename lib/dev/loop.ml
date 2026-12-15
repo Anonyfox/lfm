@@ -8,8 +8,8 @@ module Schedule = Lfm_compile.Schedule
 
 (* Only the event loop changes the queue. Workers see immutable snapshots
    of priorities and cancellations, and send findings back to the loop. *)
-let run ~par ~root ~sessions ~control ~sw ~clock ~slots ~socket ~skip ~compiling ~browsers ~install
-    w =
+let run ~share ~par ~root ~sessions ~control ~sw ~clock ~slots ~socket ~skip ~compiling ~browsers
+    ~install w =
   let identity = Fs.identity root in
   let mutex = Eio.Mutex.create () in
   let exclusive f = Eio.Mutex.use_rw ~protect:true mutex f in
@@ -21,7 +21,9 @@ let run ~par ~root ~sessions ~control ~sw ~clock ~slots ~socket ~skip ~compiling
   let work = Eio.Condition.create () in
   let serial = ref 0 and installed = ref (-1) and active = ref None in
   let waiting = ref [] and urgent = Atomic.make [] and candidates = ref [] in
+  let requested = Atomic.make false in
   let priorities () =
+    Atomic.set requested (!waiting <> []);
     match (!active, S.graph sessions) with
     | Some (_, _, writes), Some graph ->
         let wanted c =
@@ -120,7 +122,9 @@ let run ~par ~root ~sessions ~control ~sw ~clock ~slots ~socket ~skip ~compiling
     pending := [];
     generated := [];
     last := day ();
-    let schedule = Schedule.create ?previous:!rendered !retries ~rank in
+    let waiting () = first || Atomic.get requested || Atomic.get browsers <> [] in
+    let grant () = Share.renew share ~waiting:(waiting ()) in
+    let schedule = Schedule.create ?previous:!rendered ~grant !retries ~rank in
     let version = !serial in
     active := Some (schedule, version, writes);
     priorities ();
@@ -147,6 +151,7 @@ let run ~par ~root ~sessions ~control ~sw ~clock ~slots ~socket ~skip ~compiling
     let foreground = first || Control.foreground control in
     let result =
       Eio_unix.run_in_systhread (fun () ->
+          Share.run share ~waiting:(waiting ()) @@ fun () ->
           try Some (if foreground then compile par else Lfm_par.background par compile)
           with Schedule.Stale -> None)
     in

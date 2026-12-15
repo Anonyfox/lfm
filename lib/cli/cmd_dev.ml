@@ -4,10 +4,13 @@ module R = Lfm_agent.Rpc
 module Lock = Lfm_compile.Lock
 module Dev = Lfm_dev.Dev
 
-let serve ~json ~port ~open_ ~log root =
-  match Lfm_par.run (fun par -> Dev.run ~par ~port ~open_ ~log root) with
+let serve ?(notify = ignore) ~json ~port ~open_ ~log root =
+  match
+    Lfm_par.run (fun par -> Dev.run ~ready:(fun () -> notify "+") ~par ~port ~open_ ~log root)
+  with
   | Dev.Served code -> code
   | Dev.Failed why ->
+      notify why;
       print_report ~json ~strict:false
         (Report.make "dev"
            ~findings:
@@ -22,11 +25,26 @@ external descriptor : int -> Unix.file_descr = "%identity"
 
 let detached root =
   let fd = descriptor 3 in
-  if not (Lock.inherited ~root fd) then 1
-  else
-    Fun.protect
-      ~finally:(fun () -> Unix.close fd)
-      (fun () -> serve ~json:false ~port:8080 ~open_:false ~log:None root)
+  let sent = ref false in
+  let notify msg =
+    if not !sent then (
+      sent := true;
+      let pipe = descriptor 4 in
+      (try ignore (Unix.single_write_substring pipe msg 0 (min 4096 (String.length msg)))
+       with Unix.Unix_error _ -> ());
+      Unix.close pipe)
+  in
+  try
+    if not (Lock.inherited ~root fd) then (
+      notify "could not inherit the site lock";
+      1)
+    else
+      Fun.protect
+        ~finally:(fun () -> Unix.close fd)
+        (fun () -> serve ~notify ~json:false ~port:8080 ~open_:false ~log:None root)
+  with e ->
+    notify (Printexc.to_string e);
+    raise e
 
 let stop ~json root =
   let stopped = match R.call root (R.request Stop) with Some Stopped -> true | _ -> false in

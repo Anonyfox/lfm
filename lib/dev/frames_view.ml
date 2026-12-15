@@ -68,7 +68,7 @@ let submit t served (input : B.preview) changed =
 
 let resume t = Eio.Condition.broadcast t.ready
 
-let start ~sw ~compiling ~notify =
+let start ~share ~sw ~compiling ~notify =
   Fs.rm_rf ".lfm/frames";
   let t =
     {
@@ -96,6 +96,7 @@ let start ~sw ~compiling ~notify =
         let files = t.resources page.path and paths = t.paths in
         let frames =
           Eio_unix.run_in_systhread (fun () ->
+              Share.run share ~waiting:false @@ fun () ->
               Lfm_par.background Lfm_par.sequential (fun _ -> paint ~files ~paths page))
         in
         t.painting <- None;

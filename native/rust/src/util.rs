@@ -10,6 +10,8 @@ pub type FastSet<K> = std::collections::HashSet<K, rustc_hash::FxBuildHasher>;
 /// The machine's parallelism, never zero; LFM_DOMAINS caps it, as it caps lfm's own domains, so a
 /// measurement with fewer cores is one.
 pub fn cores() -> usize {
+    let granted = WIDTH.load(Ordering::Relaxed);
+    if granted > 0 { return granted; }
     let all = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4);
     match std::env::var("LFM_DOMAINS").ok().and_then(|v| v.parse::<usize>().ok()) {
         Some(n) if n >= 1 => n.min(all),
@@ -45,16 +47,31 @@ pub fn par_map_heaviest_first<T: Sync, R: Send>(items: &[T], weight: impl Fn(&T)
 
 /// The engines' threads: one per core (as [cores] counts them), with stacks large enough for a
 /// page that, waiting for its own runs, runs another page's on top of its stack.
-pub fn pool() -> &'static rayon::ThreadPool {
-    static POOL: std::sync::OnceLock<rayon::ThreadPool> = std::sync::OnceLock::new();
-    POOL.get_or_init(|| {
-        rayon::ThreadPoolBuilder::new()
+pub fn pool() -> std::sync::Arc<rayon::ThreadPool> {
+    let mut slot = lock(&POOL);
+    slot.get_or_insert_with(|| {
+        std::sync::Arc::new(rayon::ThreadPoolBuilder::new()
             .num_threads(cores())
             .stack_size(64 << 20)
             .thread_name(|i| format!("lfm-engine-{i}"))
             .build()
-            .expect("the engines' thread pool")
-    })
+            .expect("the engines' thread pool"))
+    }).clone()
+}
+
+static POOL: Mutex<Option<std::sync::Arc<rayon::ThreadPool>>> = Mutex::new(None);
+static WIDTH: AtomicUsize = AtomicUsize::new(0);
+
+/// Dev changes the grant only between batches. Nested layout, scripts and
+/// parallel maps all use this same pool. Never retain one pool per size.
+#[unsafe(no_mangle)]
+pub extern "C" fn lfm_rs_width(threads: usize) {
+    if WIDTH.swap(threads, Ordering::Relaxed) != threads {
+        let mut slot = lock(&POOL);
+        if slot.as_ref().is_some_and(|p| p.current_num_threads() != threads) {
+            *slot = None;
+        }
+    }
 }
 
 /// `a` and `b` at once on the engines' pool (one after the other when it has one thread), as

@@ -65,10 +65,12 @@ val attach : string -> show:(string -> string list -> unit) -> bool
 (** Follow the terminal log until disconnected. False if no listener answered. *)
 
 val ask :
+  ?sent:(unit -> unit) ->
   deadline:float ->
   fallback:(unit -> 'a) ->
   string ->
   request ->
   [ `Answer of answer * string option | `Fallback of 'a | `Timeout | `Unavailable of string ]
-(** Ask, starting dev if necessary. Only the starter receives the preview URL. A terminal running a
-    different build serialises [fallback] with its own work. *)
+(** Ask, starting dev if necessary. [sent] can submit another site’s request before waiting. Only
+    the starter receives the preview URL. A terminal running a different build serialises [fallback]
+    with its own work. *)

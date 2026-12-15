@@ -22,8 +22,15 @@ val environment : unit -> string option
 val call : Json.t -> string
 (** The tool call id, empty for an unnumbered call. *)
 
-val files : Json.t -> string list
-(** The absolute files named by the edit, empty for an unnamed write. *)
+val root_of : string -> string option
+(** The enclosing site, or [None] outside a project. *)
 
-val printed : Json.t -> bool
-(** Whether this shell tool explicitly invoked [lfm compile]. *)
+val targets : string -> string list * string list * bool
+(** The named edits, distinct sites and whether the tool ran [lfm compile]. Shell paths select sites
+    but do not claim edits. *)
+
+val input : unit -> string
+(** The piped payload, shared by startup and the command. Empty at a terminal. *)
+
+val lifecycle : Json.t -> [ `Start | `End | `Pre | `Tool ]
+(** The harness event, defaulting to a completed tool call. *)
