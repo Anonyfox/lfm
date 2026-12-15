@@ -2,8 +2,7 @@ open Lfm_base
 
 let identity excerpt (d : Diagnostic.t) =
   let file = match d.location with None -> "" | Some l -> l.file in
-  Digest.to_hex
-    (Digest.string (String.concat "\000" [ Rule_id.to_string d.rule; file; d.message; excerpt ]))
+  Digest.string (String.concat "\000" [ Rule_id.to_string d.rule; file; d.message; excerpt ])
 
 let identify () =
   let lines = Hashtbl.create 16 in

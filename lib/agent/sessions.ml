@@ -69,6 +69,9 @@ let cursor t id =
   match Hashtbl.find_opt t.live id with
   | Some c -> c
   | None ->
+      let files =
+        if W.history t.windows = [] then S.of_list (State.owned ~root:t.root id) else S.empty
+      in
       let c =
         {
           compiling = [];
@@ -76,13 +79,13 @@ let cursor t id =
           claimed = false;
           unstable = false;
           announced = S.empty;
-          files = S.empty;
+          files;
           frames = S.empty;
           work = S.empty;
           pages = S.empty;
           seen = S.empty;
           named = S.empty;
-          last = t.generation;
+          last = (if S.is_empty files then t.generation else -1);
           blocked = -1;
           next = "";
           progress = "";
@@ -112,6 +115,7 @@ let touched t graph change pages =
       match Hashtbl.find_opt t.live id with
       | None -> ()
       | Some c ->
+          if not (S.mem file c.files) then State.remember ~root:t.root id file;
           c.files <- S.add file c.files;
           c.reached <- S.union c.reached pages;
           Option.iter (fun p -> c.pages <- S.add p c.pages) (Impact.own graph file);
@@ -228,8 +232,23 @@ let frames t changes paths =
          page can produce a new drawing before the cursor is read again. *)
       Hashtbl.iter (fun _ c -> c.announced <- S.empty) t.live
 
-let gate t id name =
+(* A fresh dev may receive the request before the first graph exists. Only
+   recover at answer time, and only from this session’s own files. *)
+let ready t id =
   let c = cursor t id in
+  if c.last < 0 then
+    Option.iter
+      (fun graph ->
+        S.iter
+          (fun file ->
+            Option.iter (fun path -> c.pages <- S.add path c.pages) (Impact.own graph file);
+            Option.iter (fun path -> c.work <- S.add path c.work) (Impact.page graph file))
+          c.files)
+      t.graph;
+  c
+
+let gate t id name =
+  let c = ready t id in
   if c.blocked = t.generation then ""
   else
     let errors =
@@ -260,13 +279,14 @@ let started t c text =
     "lfm dev started · preview " ^ t.url ^ if text = "" then "" else "\n" ^ text)
 
 let answer t id ~name ~ms ~printed =
-  let c = cursor t id in
+  let c = ready t id in
   let printed = printed || c.printed = Some t.generation in
   c.printed <- None;
   if c.last = t.generation && not c.claimed then if printed then "" else started t c ""
   else
     let owned f =
-      mine t id c f && (caused id f || (f.born > 0 && (f.born > c.last || S.mem f.key c.seen)))
+      mine t id c f
+      && (c.last < 0 || caused id f || (f.born > 0 && (f.born > c.last || S.mem f.key c.seen)))
     in
     let findings =
       List.filter_map

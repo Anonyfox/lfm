@@ -47,10 +47,8 @@ let create root =
   }
 
 let record t c =
-  try
-    State.record t.root
-      { time = Unix.gettimeofday (); path = Fs.relative ~base:t.root c.file; sessions = c.owners }
-  with Unix.Unix_error _ | Sys_error _ -> ()
+  State.record t.root
+    { time = Unix.gettimeofday (); path = Fs.relative ~base:t.root c.file; sessions = c.owners }
 
 let begin_call t session id names = t.calls <- { session; id; names; start = t.serial } :: t.calls
 

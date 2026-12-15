@@ -2,6 +2,8 @@ Notable changes per release. Older releases: https://github.com/Anonyfox/lfm/rel
 
 ## Unreleased (OCaml rewrite)
 
+- Agent state now lives in each project's `.lfm/agent/`. Cross-site files are temporary. `lfm agent status` reports state write failures. The old `$XDG_STATE_HOME/lfm` folder can be deleted.
+
 - `lfm compile <page>/deliverables/<id>` now checks and publishes just that product. Cold and live reports follow the requested targets.
 
 - Incremental builds now track CSS imports, linked SVG images, image fonts and book assets read during rendering.

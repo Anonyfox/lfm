@@ -77,3 +77,10 @@
  (name copy_loop)
  (modules copy_loop)
  (libraries lfm_check unix))
+
+; The large private fixture is supplied by the caller, on a scratch copy.
+
+(executable
+ (name agent_state)
+ (modules agent_state)
+ (libraries lfm_agent lfm_base lfm_par unix))

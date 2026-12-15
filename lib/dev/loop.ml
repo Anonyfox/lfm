@@ -31,6 +31,7 @@ let start ~share ~par ~root ~sessions ~control ~sw ~clock ~skip ~compiling ~brow
   let mutex = Eio.Mutex.create () in
   let exclusive f = Eio.Mutex.use_rw ~protect:true mutex f in
   let state = Filename.concat root ".lfm" in
+  let state_id = Fs.identity state in
   let watcher = Watch_sync.create ~state source in
   let skip = state :: skip in
   let rendered = ref None in
@@ -126,7 +127,7 @@ let start ~share ~par ~root ~sessions ~control ~sw ~clock ~skip ~compiling ~brow
       full := true)
   in
   let drain () =
-    if not (same_root root identity) then (
+    if not (same_root root identity && same_root state state_id) then (
       Control.stop control 0;
       raise End_of_file);
     (* A lost stream is signalled by the root. Recover real edits without

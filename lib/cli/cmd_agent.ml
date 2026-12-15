@@ -95,12 +95,13 @@ let run ~json (action : Spec.agent) (p : Args.parsed) =
       print_report ~json ~strict:false ~body
         (Report.make "agent"
            ~findings:
-             (List.map
-                (fun (s : A.Agent.status) ->
-                  Rule.report Cli_rules.agent_selftest
-                    (Printf.sprintf "The %s adapter fails its self-test." s.harness.name)
-                    ~fix:"Report this to lfm; the harness may have changed its hook format.")
-                broken)
+             (A.State.faults ()
+             @ List.map
+                 (fun (s : A.Agent.status) ->
+                   Rule.report Cli_rules.agent_selftest
+                     (Printf.sprintf "The %s adapter fails its self-test." s.harness.name)
+                     ~fix:"Report this to lfm; the harness may have changed its hook format.")
+                 broken)
            ~headline:
              (Printf.sprintf "%d of %d harnesses hooked"
                 (List.length (List.filter (fun (s : A.Agent.status) -> s.hooked) all))

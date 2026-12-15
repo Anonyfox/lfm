@@ -308,3 +308,28 @@ let%test "live delta counts only owned fixes and gates once per verdict" =
   initial = [ "error page.missing index/page.html\nfirst\nfix: Add the page."; block; "" ]
   && again = [ ""; block; "" ]
   && fixed = [ "lfm site · 0 errors · 0 warnings (fixed 1, new 0) · 12 ms"; ""; "" ]
+
+let%test "after .lfm loss a restarted dev replays this session’s errors and gates once" =
+  site @@ fun t a b build ->
+  let root = Filename.dirname (Filename.dirname a) in
+  let findings = [ error a "mine"; error b "elsewhere" ] in
+  build [] [];
+  build [ edit t "alice" a; edit t "bob" b ] findings;
+  let first = answer t "alice" in
+  let blocked = gate t "alice" in
+  Lfm_base.Fs.rm_rf (Filename.concat root ".lfm");
+  let next = Sessions.create ~root ~url:"preview" in
+  tool next "alice" Hook [];
+  Sessions.update next
+    (Option.get (Sessions.graph t))
+    []
+    { Lfm_compile.Compile.no_work with findings };
+  let again = answer next "alice" in
+  Lfm_base.Text.contains first "mine"
+  && blocked <> ""
+  && Lfm_base.Text.contains again "mine"
+  && (not (Lfm_base.Text.contains again "elsewhere"))
+  && answer next "alice" = ""
+  && gate next "alice" = blocked
+  && gate next "alice" = ""
+  && Lfm_base.Text.contains (gate next "bob") "elsewhere"

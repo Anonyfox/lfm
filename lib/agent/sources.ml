@@ -1,6 +1,5 @@
-(* The digest of a project's sources (section 8): every file under its folder that a compile can
-   read, by path and content. Files are hashed only when their size, modification time or inode
-   changed since the stamps last recorded them, so an unchanged site costs one stat per file. *)
+(* The digest of a project's sources (section 8), by path and content.
+   Reuse a settled file's hash only on a full stamp match. *)
 open Lfm_base
 
 (* Public trees follow the publisher's rules even for hidden names. Remember each directory as
@@ -45,28 +44,67 @@ let filters project =
   in
   (enter, include_file)
 
-(* What the stamps file remembers of a file: its stamp as text and its content's hash. *)
-type known = { stamp : string; hash : string }
+(* A stamp already names the underlying file by device and inode. Paths
+   still enter the source digest in full, even for aliases. Keep all five
+   fields losslessly. In inode order, successive times and inode numbers
+   often differ by just a few bits. Group the deltas by field so repeated
+   hashes and the high zero bytes compress well. *)
+let record = (5 * 8) + 16
+let version = "S1"
 
-let read_stamps file =
-  let t = Hashtbl.create 512 in
-  (match Fs.read file with
-  | None -> ()
-  | Some text ->
-      List.iter
-        (fun line ->
-          match String.split_on_char '\t' line with
-          | [ path; stamp; hash ] -> Hashtbl.replace t path { stamp; hash }
-          | _ -> ())
-        (String.split_on_char '\n' text));
-  t
+let encode table =
+  let rows = Hashtbl.to_seq table |> Array.of_seq in
+  Array.sort
+    (fun ((a : Fs.stamp), _) ((b : Fs.stamp), _) -> compare (a.dev, a.ino) (b.dev, b.ino))
+    rows;
+  let n = Array.length rows in
+  let bytes = Bytes.create (record * n) in
+  let column k value =
+    let prev = ref 0L in
+    Array.iteri
+      (fun i (stamp, _) ->
+        let x = value stamp in
+        Bytes.set_int64_le bytes (8 * ((k * n) + i)) (Int64.sub x !prev);
+        prev := x)
+      rows
+  in
+  column 0 (fun s -> Int64.of_int s.dev);
+  column 1 (fun s -> Int64.of_int s.ino);
+  column 2 (fun s -> Int64.of_int s.size);
+  column 3 (fun s -> Int64.bits_of_float s.mtime);
+  column 4 (fun s -> Int64.bits_of_float s.ctime);
+  Array.iteri (fun i (_, hash) -> Bytes.blit_string hash 0 bytes ((40 * n) + (16 * i)) 16) rows;
+  Bytes.unsafe_to_string bytes
 
-let write_stamps file stamps =
-  let b = Buffer.create 16384 in
-  List.iter (fun (path, k) -> Printf.bprintf b "%s\t%s\t%s\n" path k.stamp k.hash) stamps;
-  Fs.write_atomic file (Buffer.contents b)
+let decode data =
+  let n = String.length data / record in
+  let table = Hashtbl.create n in
+  let column k =
+    let prev = ref 0L in
+    fun i ->
+      prev := Int64.add !prev (String.get_int64_le data (8 * ((k * n) + i)));
+      !prev
+  in
+  let dev = column 0
+  and ino = column 1
+  and size = column 2
+  and mtime = column 3
+  and ctime = column 4 in
+  for i = 0 to n - 1 do
+    let stamp =
+      {
+        Fs.dev = Int64.to_int (dev i);
+        ino = Int64.to_int (ino i);
+        size = Int64.to_int (size i);
+        mtime = Int64.float_of_bits (mtime i);
+        ctime = Int64.float_of_bits (ctime i);
+      }
+    in
+    Hashtbl.replace table stamp (String.sub data ((40 * n) + (16 * i)) 16)
+  done;
+  table
 
-(* The digest, and the files read: [(relative path, stamp)] in path order. *)
+(* Relative paths and content hashes in path order. *)
 let scan ?visit project =
   (* Empty folders matter too: a new component without a template is a finding. *)
   let dirs = ref [] in
@@ -77,36 +115,44 @@ let scan ?visit project =
   let root = State.root project in
   let enter, include_file = filters project in
   let file = State.file root "sources" in
-  let old = read_stamps file in
+  let saved = State.load file version in
+  let old =
+    match saved with
+    | Some data when String.length data mod record = 0 -> decode data
+    | _ -> Hashtbl.create 512
+  in
+  let kept = Hashtbl.create (Hashtbl.length old)
+  and changed = ref (saved = None && Fs.exists file) in
   let now = Unix.gettimeofday () in
   (* Each file with its hash, and whether the hash may be remembered: a file changed in the last
      seconds may change again under the same stamp, so it is hashed again next time. The walk
      states each file once; its stamp is the one the stamps file compares. *)
-  let read =
+  let stamps =
     List.filter_map
       (fun (rel, (e : Fs.entry)) ->
         if e.kind <> Fs.File || not (include_file rel) then None
         else
-          let stamp = Fs.stamp_text e.stamp in
-          match Hashtbl.find_opt old rel with
-          | Some k when k.stamp = stamp -> Some (rel, k, true)
-          | _ -> (
+          let stamp = e.stamp in
+          match Hashtbl.find_opt old stamp with
+          | Some hash ->
+              Hashtbl.replace kept stamp hash;
+              Some (rel, hash)
+          | None -> (
               match Digest.file (Filename.concat root rel) with
-              | h -> Some (rel, { stamp; hash = Digest.to_hex h }, Fs.settled ~now e.stamp)
+              | hash ->
+                  if Fs.settled ~now stamp then (
+                    changed := true;
+                    Hashtbl.replace kept stamp hash);
+                  Some (rel, hash)
               | exception Sys_error _ -> None))
       (Fs.walk ~visit ~follow:true ~enter root)
   in
-  let stamps = List.map (fun (rel, k, _) -> (rel, k)) read in
-  let kept = List.filter_map (fun (rel, k, keep) -> if keep then Some (rel, k) else None) read in
-  let changed =
-    Hashtbl.length old <> List.length kept
-    || List.exists (fun (rel, k) -> Hashtbl.find_opt old rel <> Some k) kept
-  in
-  (if changed then try write_stamps file kept with Sys_error _ | Unix.Unix_error _ -> ());
+  if !changed || Hashtbl.length kept <> Hashtbl.length old then
+    State.save root file version (encode kept);
   let b = Buffer.create (List.length stamps * 48) in
   Buffer.add_string b (Lfm_compile.Build.ambient (Lfm_research.Day.today ()));
   List.sort compare !dirs |> List.iter (fun d -> Printf.bprintf b "%s/\000" d);
-  List.iter (fun (rel, s) -> Printf.bprintf b "%s\000%s\n" rel s.hash) stamps;
+  List.iter (fun (rel, s) -> Printf.bprintf b "%s\000%s\n" rel (Digest.to_hex s)) stamps;
   (Digest.to_hex (Digest.string (Buffer.contents b)), stamps)
 
 let digest project = fst (scan project)
@@ -116,3 +162,11 @@ let snapshot project =
   let digest = fst (scan ~visit:(Snapshot.visit t) project) in
   Stage.snapshot t;
   digest
+
+let%test "the binary stamp table keeps exact time bits, device, inode, size and digest" =
+  let table = Hashtbl.create 3 in
+  let a = { Fs.size = 42; mtime = 1.0000000000000002; ctime = 2.5; dev = 1; ino = max_int } in
+  let stamps = [ a; { a with dev = 2; mtime = 1. }; { a with size = 0; ino = 1; ctime = -1. } ] in
+  List.iter (fun s -> Hashtbl.add table s (Digest.string (Fs.stamp_text s))) stamps;
+  let back = decode (encode table) in
+  List.for_all (fun s -> Hashtbl.find_opt back s = Some (Hashtbl.find table s)) stamps

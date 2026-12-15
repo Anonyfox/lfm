@@ -143,7 +143,7 @@ let live ?trace ?schedule ~par ~snapshot ~preview root =
   in
   let digest = Printf.sprintf "%s-%h" Stage.build_id start in
   let v = summary ~digest ~ms:((Unix.gettimeofday () -. start) *. 1000.) s in
-  (try Verdict.append root v with Sys_error _ | Unix.Unix_error _ -> ());
+  Verdict.append root v;
   (project, v, s)
 
 (* A shared config can report errors for several products at the same location.

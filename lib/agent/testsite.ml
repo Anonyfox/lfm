@@ -1,7 +1,7 @@
 (* Tests' one-page site with its own agent state, shared by the hook's and the service's tests.
    Fixtures only: a release build strips them. *)
 
-(* A fresh folder whose state/ holds the agent state for the length of [f]; [f] gets the folder. *)
+(* A fresh folder whose state/ isolates temporary cross-site files for [f]; [f] gets the folder. *)
 let%fixture with_state f =
   Lfm_testkit.with_temp_dir "lfm-agent" @@ fun d ->
   State.with_base (Filename.concat d "state") (fun () -> f d)

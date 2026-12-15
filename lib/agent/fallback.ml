@@ -29,20 +29,25 @@ let cursor_file root harness session =
   let safe = Digest.to_hex (Digest.string session) in
   Filename.concat (Filename.concat (State.dir root) "cursors") (harness ^ "-" ^ safe)
 
+(* The previous identities are a set. Multiplicity and ordering of new
+   occurrences come from the current verdict, exactly as in Feedback.delta. *)
 let read_cursor file =
-  match Fs.read file with
-  | None -> None
-  | Some text -> (
-      match String.split_on_char '\n' text with
-      | digest :: blocked :: next :: progress :: seen ->
-          Some { digest; blocked; next; progress; seen = List.filter (( <> ) "") seen }
-      | _ -> None)
+  Option.bind (State.load file "C1") @@ fun bytes ->
+  Option.bind (String.index_opt bytes '\n') @@ fun split ->
+  let length = String.length bytes - split - 1 in
+  match Json.of_string (String.sub bytes 0 split) with
+  | Ok (`List [ `String digest; `String blocked; `String next; `String progress ])
+    when length mod 16 = 0 ->
+      let seen = List.init (length / 16) (fun i -> String.sub bytes (split + 1 + (i * 16)) 16) in
+      Some { digest; blocked; next; progress; seen }
+  | _ -> None
 
-let write_cursor file c =
-  try
-    Fs.write_atomic file
-      (String.concat "\n" (c.digest :: c.blocked :: c.next :: c.progress :: c.seen) ^ "\n")
-  with Sys_error _ | Unix.Unix_error _ -> ()
+let write_cursor root file c =
+  let header =
+    Json.to_string
+      (`List (List.map (fun s -> `String s) [ c.digest; c.blocked; c.next; c.progress ]))
+  in
+  State.save root file "C1" (header ^ "\n" ^ String.concat "" (S.elements (S.of_list c.seen)))
 
 (* ── The text ── *)
 
@@ -71,7 +76,7 @@ let check ~par ~wait ~borrowed ~printed ~stop ~root ~file ~harness ~session =
       let key = Feedback.identify () in
       let name = place root p file in
       let save blocked =
-        write_cursor cf
+        write_cursor root cf
           {
             digest = v.digest;
             seen = List.map key v.findings;

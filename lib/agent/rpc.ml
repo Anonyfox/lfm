@@ -174,7 +174,7 @@ external detach : string -> string -> string array -> Unix.file_descr -> Unix.fi
 let environment entries =
   let keep s =
     let k = String.sub s 0 (String.index s '=') in
-    List.mem k [ "PATH"; "HOME"; "XDG_STATE_HOME"; "LANG"; "LANGUAGE" ]
+    List.mem k [ "PATH"; "HOME"; "TMPDIR"; "LANG"; "LANGUAGE" ]
     || String.starts_with ~prefix:"LC_" k
     || String.starts_with ~prefix:"LFM_" k
   in
@@ -389,7 +389,7 @@ let%test "only locale, lfm settings and the named process paths cross startup" =
     [
       "PATH=/bin";
       "HOME=/home";
-      "XDG_STATE_HOME=/state";
+      "TMPDIR=/tmp";
       "LANG=en";
       "LANGUAGE=de";
       "LC_TIME=en";
@@ -403,6 +403,7 @@ let%test "only locale, lfm settings and the named process paths cross startup" =
       "PWD=/elsewhere";
       "SANDBOX=x";
       "HOME_EXTRA=value";
+      "XDG_STATE_HOME=/state";
       "LFM=other";
       "LANGUAGE_ID=b";
     ]

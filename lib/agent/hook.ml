@@ -12,6 +12,7 @@ let root_of = Tool.root_of
 let sessions_file harness session = State.shared ("sessions/" ^ lease harness session)
 
 let touched harness session =
+  State.guard ~default:[] @@ fun () ->
   match Fs.read (sessions_file harness session) with
   | Some t ->
       (* In the order first touched, each once. *)
@@ -25,15 +26,13 @@ let touched harness session =
 let week = 7. *. 86400.
 
 let touch harness session root =
+  State.guard ~default:() @@ fun () ->
   if not (List.mem root (touched harness session)) then begin
     let file = sessions_file harness session in
-    (try
-       Fs.mkdir_p (Filename.dirname file);
-       Out_channel.with_open_gen [ Open_append; Open_creat; Open_binary ] 0o644 file (fun oc ->
-           output_string oc (root ^ "\n"))
-     with Sys_error _ | Unix.Unix_error _ -> ());
+    Fs.mkdir_p (Filename.dirname file);
+    State.append_line file root;
     State.sweep (Filename.dirname file) ~older_than:week;
-    State.sweep (Filename.concat (State.dir root) "cursors") ~older_than:week
+    State.sweep ~root (Filename.concat (State.dir root) "cursors") ~older_than:week
   end
 
 (* ── The answer log ── *)
@@ -41,21 +40,19 @@ let touch harness session root =
 (* Every answer the hook gives at a site, silence included, so a session can be followed afterwards:
    answers.jsonl in the site's state directory. *)
 let log root ~(harness : Harness.t) ~session ~live ~event ~tool ~t0 text =
-  try
-    State.append root "answers.jsonl"
-      (Json.to_string
-         (`Assoc
-            [
-              ("time", `Float (Unix.gettimeofday ()));
-              ("harness", `String harness.id);
-              ("session", `String session);
-              ("event", `String event);
-              ("dev", `Bool live);
-              ("tool", match tool with Some t -> `String t | None -> `Null);
-              ("ms", `Float ((Unix.gettimeofday () -. t0) *. 1000.));
-              ("answer", `String text);
-            ]))
-  with Sys_error _ | Unix.Unix_error _ -> ()
+  State.append root "answers.jsonl"
+    (Json.to_string
+       (`Assoc
+          [
+            ("time", `Float (Unix.gettimeofday ()));
+            ("harness", `String harness.id);
+            ("session", `String session);
+            ("event", `String event);
+            ("dev", `Bool live);
+            ("tool", match tool with Some t -> `String t | None -> `Null);
+            ("ms", `Float ((Unix.gettimeofday () -. t0) *. 1000.));
+            ("answer", `String text);
+          ]))
 
 (* Cursor runs its own hooks and Claude Code's user hooks, from whichever files it read when the
    session started. With lfm in both, two hooks answer the same tool call; which of them Cursor
@@ -73,6 +70,7 @@ let claimed json ~stop ~pre =
       match call with
       | None -> false
       | Some call -> (
+          State.guard ~default:false @@ fun () ->
           let dir = State.shared "claims" in
           let file =
             Filename.concat dir
@@ -87,8 +85,7 @@ let claimed json ~stop ~pre =
               Unix.close fd;
               State.sweep dir ~older_than:3600.;
               false
-          | exception Unix.Unix_error (Unix.EEXIST, _, _) -> true
-          | exception Unix.Unix_error _ -> false))
+          | exception Unix.Unix_error (Unix.EEXIST, _, _) -> true))
 
 (* How long a hook waits for another compile of its site (lfm dev, a parallel tool's hook): well
    inside the harness's own timeout ({!Harness.timeout}), so the hook always answers itself and is
@@ -112,7 +109,7 @@ let ask ?par ~sent ~deadline ~harness ~session root (r : Rpc.request) =
     let path = Fallback.cursor_file root harness session ^ ".notice" in
     if pre || stop || Fs.read path = Some why then text
     else (
-      Fs.write_atomic path why;
+      State.write root path why;
       String.concat "\n"
         (List.filter (( <> ) "")
            [ "lfm dev " ^ why ^ " · checking the whole site without attribution"; text ]))
@@ -136,7 +133,9 @@ let answer ~ask ~(harness : Harness.t) ~pre ~stop ~input =
   let pre = pre || lifecycle json = `Pre in
   let files, roots, printed = targets input in
   let one ?(sent = ignore) root =
-    let lease = if Sys.file_exists (marker key) then Some key else None in
+    let lease =
+      if State.guard ~default:false (fun () -> Sys.file_exists (marker key)) then Some key else None
+    in
     let query = if pre then Rpc.Pre else if stop then Gate else Hook in
     let files = List.filter (Fs.is_under ~dir:root) files in
     let r = Rpc.request ?lease ~session:key ~call:(call json) ~files ~printed (Check query) in
@@ -150,10 +149,11 @@ let answer ~ask ~(harness : Harness.t) ~pre ~stop ~input =
   try
     match lifecycle json with
     | `Start ->
-        Fs.write_atomic (marker key) "";
+        State.guard ~default:() (fun () -> Fs.write_atomic (marker key) "");
         harness.render_feedback ~text:""
     | `End ->
-        (try Sys.remove (marker key) with Sys_error _ -> ());
+        State.guard ~default:() (fun () -> State.remove (marker key));
+        State.forget key;
         List.iter
           (fun root ->
             ignore (Rpc.call ~timeout:0.5 root (Rpc.request ~lease:key ~session:key End)))
@@ -354,3 +354,21 @@ let%test "one shell opens and closes the same window at both sites, without clai
   calls := [];
   tool true "echo x >> index/page.html";
   both && !calls = expected Pre [ a ]
+
+let%test
+    "deleting .lfm mid-session replays current findings and Stop recomputes once [budget 1000ms: \
+     three fallback builds]" =
+  Testsite.with_state @@ fun d ->
+  let root = Testsite.site ~template:(Testsite.page ~h1:"{{ page.now }}" ()) d in
+  let harness = Option.get (Registry.find "claude") in
+  let input = Printf.sprintf {|{"session_id":"forget","cwd":%s}|} (Harness.json_string root) in
+  let check stop = test_run ~harness ~stop ~input () in
+  let tool () = Text.contains (check false) "page.now" && check false = "" in
+  let gate () = Text.contains (check true) {|"decision":"block"|} && check true = "" in
+  let forget () = Fs.rm_rf (Filename.concat root ".lfm") in
+  tool () && gate ()
+  && (forget ();
+      tool () && gate ())
+  &&
+  (forget ();
+   gate ())

@@ -252,10 +252,13 @@ let run ~ready ~par ~port ~open_ ~log root =
       | Ok w ->
           Fun.protect ~finally:(fun () -> Option.iter Watch.stop w) @@ fun () ->
           let socket = R.bind root in
+          let bound = Fs.identity ".lfm/dev.sock" in
           let cleanup () =
             Unix.close socket;
-            (try Unix.unlink ".lfm/dev.sock" with Unix.Unix_error _ -> ());
-            try Fs.rm_rf ".lfm/frames" with Unix.Unix_error _ | Sys_error _ -> ()
+            (* A replacement dev may already own the new .lfm directory. *)
+            if bound <> None && Fs.identity ".lfm/dev.sock" = bound then (
+              (try Unix.unlink ".lfm/dev.sock" with Unix.Unix_error _ -> ());
+              try Fs.rm_rf ".lfm/frames" with Unix.Unix_error _ | Sys_error _ -> ())
           in
           Fun.protect ~finally:cleanup @@ fun () ->
           let unregister = State.register root in

@@ -48,7 +48,7 @@ val latest : string -> t option
 (** The newest verdict stored for the project at [root]. *)
 
 val store : string -> t -> unit
-(** Stores a verdict; only the newest few are kept. *)
+(** Atomically replaces the one stored verdict. *)
 
 val events : string -> string
 (** The event stream's file: one JSON line per compile, rotated at a fixed size. *)

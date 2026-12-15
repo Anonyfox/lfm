@@ -76,17 +76,21 @@ demand or nightly, never on every push.
 
 ### C3. Disk and resources
 
-- Persistent state is exactly four things:
-  - the output folder;
-  - the distribution folder with the store packages (6.6, Store packages), never deployed, written like the output;
-  - the project's `.lfm/` cache (section 6.3);
-  - one small agent state directory (a few hundred KB, rotated).
-  
+- Three things persist, all in the project.
+  - The output folder.
+  - The distribution folder with the store packages (6.6, Store packages), never deployed.
+  - The project's `.lfm/` cache (section 6.3), including a few hundred KB of agent state in
+    `.lfm/agent/` (section 8).
+
+  One private per-user folder in the system temporary directory holds the cross-site session files,
+  duplicate-call claims, dev registry, CPU slots and pending state faults. It is disposable.
+  lfm ignores the old `$XDG_STATE_HOME/lfm` tree and leaves its removal to the user.
+
   No Chrome profiles, no frame archives, no scratch directories left behind. While `lfm dev` runs,
   `.lfm/` also holds its socket and the latest frames of changed pages; both go when it ends (section 9). The Go version holds
   454 MB in `~/Library/Caches/lfm` on this machine, beyond its own 300 MiB cap, and has grown to
   gigabytes on agent cloud machines.
-- The cache holds only expensive transform outputs (image encodes and rasterised listing images), keyed by their inputs.
+- The transform cache holds only expensive outputs (image encodes and rasterised listing images), keyed by their inputs.
   After every successful full build, entries the build did not use are deleted, so it never exceeds what
   the current site needs. Deleting it is always safe.
 - Publishing hard-links unchanged files and cached images; only changed bytes are written. Disk use stays
@@ -2161,9 +2165,12 @@ the asking session's pages run first, and a first error is answered early).
 
 ### Without lfm dev: one compile in the hook's process
 
-Where lfm dev cannot run, the hook does what `lfm compile` does: the digest of the sources (mtimes and
-sizes; only changed files are hashed), the verdict stored for that digest if any, else a compile of the
-whole site under `.lfm/lock`, its verdict stored. Same pipeline, same findings. With no lfm dev there is
+Where lfm dev cannot run, the hook checks the digest of the sources. The binary stamp table in
+`.lfm/agent/sources` reuses a settled file's content hash when device, inode, size, modification
+time and change time all match. Each path still enters the digest. A matching latest verdict answers
+immediately. Otherwise the hook compiles under `.lfm/lock` and atomically replaces the one verdict.
+The stamp table and verdict use checksummed DEFLATE records. Damaged records are cache misses.
+Same pipeline, same findings. With no lfm dev there is
 no attribution: the answer is the difference of the whole site's verdict, as before, and says so. A
 compile that could not lock or publish is never stored as a verdict. CI never runs hooks: `lfm compile`
 there compiles cold, as always.
@@ -2183,8 +2190,11 @@ there compiles cold, as always.
 
 - Plain text, at most about 600 characters, no escape codes. Rendered from the same verdict type as the
   terminal and `--json`, so they never disagree.
-- What a session has seen is a small cursor per harness session in lfm dev's memory (and in the agent
-  state directory without lfm dev), so two agents on one site each get their own difference.
+- Each session has a cursor in dev's memory or, without dev, in `.lfm/agent/cursors/`.
+  It keeps finding identity hashes for fixed and new counts. The current verdict supplies text,
+  order and repeated occurrences. Deleting `.lfm/` loses those cursors. The next check reports current
+  findings again and Stop recomputes. A restarted dev recovers the session's own files from its
+  temporary cross-site list when the attribution ledger is missing.
 - The frames line names one page; with several changed, the first and `+4 more · /_dev/frames/`. An
   agent opens the PNGs with its file tools; no fetching.
 - With dev running, `lfm compile` without targets prints the whole site's verdict, whoever caused
@@ -2240,7 +2250,7 @@ before.
   Cursor's CLI is detected by `CURSOR_AGENT` or `CURSOR_CONVERSATION_ID`.
 - The installer will run `lfm agent attach` for every harness on the machine, so sessions started later
   are hooked from their first tool call, in Codex too (section 11).
-- Every hook answer, silence included, is appended to `answers.jsonl` in the site's state directory
+- Every hook answer, silence included, is appended to `answers.jsonl` in `.lfm/agent/`
   (rotated like the event stream): what each harness was told, after which tool, how fast, and whether
   lfm dev answered or the hook compiled.
 - An offline self-test of every adapter runs in lfm's test suite and in `lfm agent status`, so a
@@ -2252,9 +2262,11 @@ before.
 - `lfm agent wait` blocks until the next verdict, for harnesses without hooks and background agents.
   It asks lfm dev through its socket (starting it like a hook); without lfm dev it watches
   `events.jsonl`.
-- Every run appends one line to `events.jsonl` in `$XDG_STATE_HOME/lfm/<root-hash>/`, next to the
-  stored verdicts. Rotated at a fixed size of a few hundred KB; with the session cursors it is the only
-  state lfm keeps outside the site (C3).
+- Each whole-site run appends one line to `.lfm/agent/events.jsonl`. This log, the answer log
+  and the attribution ledger each rotate at 256 KiB and keep one prior segment.
+- The first failed state write in a process leaves its cause in the private temporary folder.
+  `lfm agent status` reports pending failures once as `lfm.internal` in text and JSON. If the
+  temporary folder itself cannot be written, the process reports the fault on stderr.
 
 ### Budgets
 
@@ -2447,7 +2459,7 @@ on a site whose lfm dev a hook started attaches to it and shows the same log.
 Each preview binds loopback, starting at 8080 by default. Only an address in use advances to the
 next port. The detached child reports readiness or the setup error through a private pipe.
 
-Devs sharing the user's state directory share one CPU budget. Byte locks on a single empty file
+Devs using the same private per-user temporary directory share one CPU budget. Byte locks on a single empty file
 mark membership, waiting requests, active sites and one slot per core. The last dev unlinks it.
 The kernel releases a dead process's locks. An idle site takes no slots. A verifier yields between
 batches, a painter between pages. The grant limits both OCaml work and the engine pool. Foreground
@@ -2487,7 +2499,7 @@ Six rules settle most of them:
 | Case | Resolution |
 | --- | --- |
 | Two hooks start lfm dev at once | The starter takes the lock without waiting; the other waits a bounded time for the socket, then connects. |
-| lfm dev crashes mid-run | Rule 1 finds it gone; the next hook starts a new one. The attribution of changes to sessions is appended to a small ledger in the state directory, so the new process still knows who changed what. |
+| lfm dev crashes mid-run | Rule 1 finds it gone; the next hook starts a new one. The attribution of changes to sessions is appended to a small ledger in `.lfm/agent/`, so the new process still knows who changed what. |
 | A hook-started lfm dev inherits the harness's pipes or process group | It starts in its own session (`setsid`), stdin from `/dev/null`, its output closed. Otherwise a harness waits for the hook's pipes forever, or kills lfm dev with the session. |
 | The harness's environment leaks into lfm dev (`CLAUDECODE`, sandbox variables, working folder) | lfm dev starts with an explicit environment (PATH, HOME, locale, the `LFM_*` the user set) and the site root as its folder. Who asks travels in each request, never in the environment. |
 | A sandboxed harness (Codex) starts lfm dev, and another harness's hooks ask it | lfm dev keeps that sandbox, so the compile needs no network and writes nothing outside the site: all lfm dev keeps lives in `.lfm/`. Anything that needs the network (`lfm paper cite`) is a command, never part of a compile. |
@@ -4177,12 +4189,9 @@ These are what make immersive affordable: rich, and still fast, cool and accessi
        - Proof claims and section headings are English and German until the language packs.
 4. **`lfm dev`** and the agent hooks.
    **Progress (2026-12-07):**
-   - **The compile service** (`lfm_agent`): the agent state directory per site (`$XDG_STATE_HOME/lfm/
-     <digest of its real path>/`); the source digest (one stat per file, only changed files hashed,
-     5 to 7 ms for 756 files); verdicts stored per digest (the newest eight) and the event stream
-     (rotated at 256 KB). `lfm compile`, the hook and `lfm dev` all record and reuse through it; a
-     verdict is stored only for a whole project, and only when the sources did not change while it
-     compiled.
+   - **The compile service** (`lfm_agent`) computes the source digest (one stat per file,
+     5 to 7 ms for 756 files). Only a whole project with unchanged sources can supply a stored
+     verdict. Step 10 records the current storage layout.
    - **The hook** finds the site from the edited file or the working folder, reuses or compiles, and
      tells only what changed since the session's cursor: nothing, `lfm ✓ page · N ms`, counts with
      the first new finding, or the first error with its line, an excerpt and the fix. The Stop hook
@@ -4886,6 +4895,10 @@ These are what make immersive affordable: rich, and still fast, cool and accessi
      reuses recorded stages and answers separately, even when the site cannot publish. Tests cover
      merged scopes, untouched sibling bytes, download path collisions, bundle dependencies and
      agreement with cold reports through the dev protocol.
+   - **Agent state (2026-12-15).** The 135-page scratch copy with two verdict generations used
+     8,179,044 bytes. The local stamp table and one verdict now take about 242 KB together.
+     `bench/agent_state.exe` checks the same site with a fallback cursor and journals against
+     400,000 bytes. Tests cover deletion during live and fallback sessions and failed writes.
 
 ## Engines: heavy tools and their replacements
 
