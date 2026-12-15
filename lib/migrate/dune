@@ -3,6 +3,7 @@
 
 (library
  (name lfm_migrate)
+ (private_modules jinja_tree jinja_fold jinja_html translate_scope go_dot)
  (libraries
   lfm_base
   lfm_par
