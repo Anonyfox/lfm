@@ -81,7 +81,8 @@ demand or nightly, never on every push.
   - the project's `.lfm/` cache (section 6.3);
   - one small agent state directory (a few hundred KB, rotated).
   
-  No Chrome profiles, no frame archives, no scratch directories left behind. The Go version holds
+  No Chrome profiles, no frame archives, no scratch directories left behind. While `lfm dev` runs,
+  `.lfm/` also holds its socket and the latest frames of changed pages; both go when it ends (section 9). The Go version holds
   454 MB in `~/Library/Caches/lfm` on this machine, beyond its own 300 MiB cap, and has grown to
   gigabytes on agent cloud machines.
 - The cache holds only expensive transform outputs (image encodes and rasterised listing images), keyed by their inputs.
@@ -170,10 +171,11 @@ The full model is in sections 1–3.
 - Feedback costs few tokens: about three lines on success, and on failure the first finding with its fix.
 - Human output and agent output come from one model, so they never disagree. `--json` mirrors the human
   output.
-- One process per site in fast mode: `lfm dev` holds the site in memory and runs only what an edit
-  affects; every agent's hook asks it and reports only what changed since the agent last looked;
-  silence when nothing did. Without `lfm dev` the hook compiles in its own process, as `lfm compile`
-  does (section 8, revised 2026-12-15).
+- One process per site: `lfm dev`, started by the first hook when none runs and ended when idle, holds
+  the site in memory and runs only what an edit affects. Every agent's hook asks it and hears only the
+  findings its own changes caused, as the difference since it last looked; silence when nothing did.
+  Where lfm dev cannot run, the hook compiles in its own process, as `lfm compile` does (section 8,
+  revised 2026-12-15; this replaces "no daemon").
 - The Stop hook blocks a turn that ends with errors, once per verdict. Hooks install themselves from
   `lfm init` and `lfm skills install` inside a harness (section 8, Decided 2026-12-06).
 
@@ -2017,94 +2019,145 @@ compression check, the shop notes. Starter detection carries over (known starter
 
 fennec's fastlane (`cli/dev/fastlane/`, `cli/dev/verdict.ml`, about 1,900 lines) is the blueprint: one
 adapter value per harness in a registry, one global hook entry marked so that installing and detaching
-are exact, one verdict sum type rendered for terminal, journal and hook. fennec's hook asks the running
-dev server; lfm's does too. fennec's pre-tool mark still goes: lfm dev answers for the sources as they
-are when the hook asks (below), so no mark is needed to tie a verdict to an edit.
+are exact, one verdict sum type rendered for terminal, journal and hook. Like fennec's, lfm's hook asks
+the running dev server, and its pre-tool hook marks where a tool call begins, so a change is tied to
+the agent that made it.
 
-**Why this was revised (2026-12-15).** The first design let every hook compile in its own process,
-on the premise that lfm compiles in milliseconds. Measured on the 135-page anonyfox.com site, it does
-not: a page's verification costs about 0.26 s (seven styled variants and five script runs, section 10
+**Why this was revised (2026-12-15).** The first design let every hook compile in its own process, on
+the premise that lfm compiles in milliseconds. Measured on the 135-page anonyfox.com site, it does not:
+a page's verification costs about 0.26 s (seven styled variants and five script runs, section 10
 "Measuring a compile") and the whole site about 9 s. A hook process starts with an empty memory, so
 without a stored verdict for the exact sources it paid the whole site on every edit, and it raced lfm
-dev's watcher for `.lfm/lock`: when the hook won, it compiled the site cold while lfm dev waited. The
-process that already holds the site in memory is lfm dev, so the hook asks it.
+dev's watcher for `.lfm/lock`. Every agent also got the verdict of the whole site, so one agent's
+half-done work reached every other agent on the site as new errors, and the Stop gate blocked agents on
+errors they did not make. The owner set the bar (2026-12-15): efficiency, speed, quality, and each
+worker gets its own errors with nothing leaking sideways.
 
-### Fast mode: lfm dev is the session, the hook is its client
+### One process per site, started by the first hook
 
-Editing a site means running `lfm dev` (section 9). It is the one process per site that holds the
-loaded site, every stage's results per page, the preview and the frames. Hooks and the Stop gate of
-every agent working on the site ask it; none compiles.
+- `lfm dev` (section 9) is the one process per site that holds the loaded site, every stage's results
+  per page, the preview and the frames. Every hook of every agent on the site asks it; none compiles.
+- **The first hook that touches a site starts it** when none runs, detached from the harness, and the
+  hook's answer says so once: `lfm dev started · preview http://127.0.0.1:8080`. A person may start it
+  in a terminal instead; it is the same process. A second start finds the running one.
+- **It ends itself when idle**: about 15 minutes with no hook request, no open browser and no terminal
+  attached. A started-by-hook lfm dev prints nothing; one started in a terminal runs until Ctrl-C.
+- **It is never hidden.** `lfm agent status` lists every running lfm dev with its site, start, last
+  request and resident memory; `lfm dev --stop [path]` ends one. This reverses C8's first "no daemon"
+  (2026-12-06): without it every agent must remember to start lfm dev, or pays the whole site on every
+  edit.
+- **Hooks reach it through `.lfm/dev.sock`**, a Unix socket in the site's `.lfm/` folder, created with
+  the owner's permissions only. No port: nothing else on the machine can ask it, it works in sandboxes
+  that forbid network listeners but let the agent write its workspace, and a round trip costs well
+  under a millisecond. The browser preview keeps its 127.0.0.1 port (section 9).
+- Where it cannot start (a sandbox that kills a harness's children, a read-only `.lfm/`), the hook
+  compiles in its own process as `lfm compile` does (below), and its answer says why once.
+
+### Who changed what
+
+lfm dev attributes every change on disk to the agent session that made it, or to nobody (a person in
+an editor):
+
+- **The pre-tool hook** tells lfm dev that a session's tool call begins; the post-tool hook, that it
+  ended. A change lfm dev sees between the two belongs to that session. Edit tools also name the files
+  they wrote, which settles them exactly.
+- **Overlapping windows.** When the tool calls of two sessions run at the same time and neither named
+  the file (shell commands), a change in the overlap belongs to both. That is the one imprecise case,
+  and it errs towards telling too many sessions, never too few.
+- A harness without a pre-tool event for shell tools: a change not named by an edit tool belongs to
+  every session whose shell tool ended after it and had not yet been answered for it.
+- A change with no session (a person's editor, `git checkout`) belongs to nobody. It shows in the
+  terminal, the overlay and `/_dev/`, never in an agent's answer.
+
+**Who owns a finding.** A finding belongs to the sessions whose changes it depends on. The dependency
+graph (recorded reads, section 9) names, for each page, the files its result was computed from: a new
+or changed finding on a page goes to every session that changed one of them since the page's previous
+result. A site rule's finding (a broken link between pages, a duplicate canonical) goes to the sessions
+that changed one of the pages it names. A finding that only disappeared is reported to the same
+sessions as fixed.
+
+So an agent hears only what its own changes caused. Another agent's half-done refactor never appears
+in its answers, even when its page depends on the file being refactored; the agent doing the refactor
+hears it.
+
+**The limit, stated.** Agents sharing one folder share its files: agent A's page can compile against
+agent B's unfinished component, and A's answer stays silent about it because the cause is B's. Agents
+that need isolation work in their own git worktree; each worktree is its own site root with its own lfm
+dev.
+
+### The hooks
+
+The pre-tool hook finds the site, tells lfm dev the session and tool call, and exits; it never answers
+the agent. Under 10 ms, nothing to report.
 
 The post-tool hook:
 
 1. finds the site from the edited file or the working directory (the page's `lfm.json`, then
    `lfm-root.json`, section 1) and exits silently outside lfm;
-2. finds the site's lfm dev from its record in the agent state directory (URL and process id, the
-   record a second `lfm dev` already reads), and checks that it answers;
-3. asks it `GET /_dev/verdict`, naming the files the tool call wrote when the harness says (edit tools
-   do, shell commands do not);
-4. reports what changed since the last verdict this agent session saw, or nothing.
+2. reaches lfm dev through `.lfm/dev.sock`, starting it when none runs;
+3. tells it the tool call ended, with the files it wrote when the harness says;
+4. receives this session's part of the verdict and renders the difference since the last one this
+   session saw, or nothing.
 
-lfm dev answers for the sources as they are when the request arrives:
+lfm dev answers for the sources as they are when the post-tool request arrives: it first takes in every
+change on disk up to that moment (the named files are stated directly; the watcher's pending events
+are drained, waiting out one coalescing window of about 20 ms when nothing was named). If those changes
+are compiled, it answers at once; otherwise the request waits for the run that includes them (section 9:
+the asking session's pages run first, and a first error is answered early).
 
-- It first takes in every change on disk up to that moment: the files the request names are stated
-  directly, and the watcher's pending events are drained, waiting out one coalescing window (about
-  20 ms) when the request names nothing, as after a shell command.
-- If those changes are already compiled, it answers at once. If a run is going, or one is needed, the
-  request waits for the run that includes them. Requests that arrive during a run join the next one,
-  so many agents editing one site cost one incremental run per burst, not one compile each.
-- The answer is the verdict of the whole site (every page, the site rules), the pages that run changed,
-  and the frames of each changed page (section 9). It is plain JSON on 127.0.0.1; the hook renders it
-  with the agent's cursor, as before.
+- **Every tool call is one step.** A harness waits for the hook (60 s at most). The hook waits inside
+  that, then answers either way: the verdict, or why it is not checked yet, which the next tool's
+  answer then includes.
+- **Shell tools are covered.** The hook also runs after shell commands, since agents write files with
+  `sed`, scripts and image tools. A tool call that changed nothing is silent, so harmless commands cost
+  nothing.
+- **Image encodes are part of the verdict** (image weight budgets read encoded sizes, section 15,
+  step 4). lfm dev keeps encodes per image, so only a changed image encodes again.
 
 ### Without lfm dev: one compile in the hook's process
 
-When no lfm dev runs (CI, a one-off agent run, a sandbox that cannot keep a process), the hook does
-what `lfm compile` does: the digest of the sources (mtimes and sizes; only changed files are hashed),
-the verdict stored for that digest if any, else a compile of the whole site under `.lfm/lock`, its
-verdict stored. Same pipeline, same findings, no flag: only the memory is missing, so every edit pays a
-whole compile. The first such answer in an agent session adds one line: `faster: run lfm dev in the
-background`. The skills and `lfm init` tell agents to start lfm dev before editing.
+Where lfm dev cannot run, the hook does what `lfm compile` does: the digest of the sources (mtimes and
+sizes; only changed files are hashed), the verdict stored for that digest if any, else a compile of the
+whole site under `.lfm/lock`, its verdict stored. Same pipeline, same findings. With no lfm dev there is
+no attribution: the answer is the difference of the whole site's verdict, as before, and says so. A
+compile that could not lock or publish is never stored as a verdict. CI never runs hooks: `lfm compile`
+there compiles cold, as always.
 
-- **No hidden process.** The hook never starts lfm dev itself; the user or the agent starts it, and it
-  shows in their terminal or their harness's background tasks. Its record is removed on exit, and a
-  record whose process is gone is ignored.
-- **Every tool call is one step.** A harness waits for the hook (60 s at most). The hook waits inside
-  that, then answers either way: the verdict, or why it is not checked yet, which the next tool's
-  answer then includes. A compile that could not lock or publish is never stored as a verdict.
-- **Shell tools are covered.** The hook also runs after shell commands, since agents write files with
-  `sed`, scripts and image tools. Nothing changed is silent, so harmless commands cost nothing.
-- **Image encodes are part of the verdict** (image weight budgets read encoded sizes, section 15,
-  step 4). lfm dev keeps encodes in memory per image, so only a changed image encodes again.
-
-### Feedback: few tokens, only the difference
+### Feedback: few tokens, only yours
 
 | Situation | The agent gets |
 | --- | --- |
-| Nothing changed | nothing |
-| Clean, findings unchanged | `lfm ✓ pricing · 31 ms` |
-| Findings changed | `lfm pricing · 0 errors · 3 warnings (fixed 1, new 1) · 34 ms` and the new finding with location and fix |
-| Error | the first error with location, excerpt and fix, then `+2 more errors · lfm compile shows all` |
-| A page's output changed (lfm dev) | one line: `frames  http://127.0.0.1:8080/_dev/frames/pricing/` |
+| Nothing of its changes changed a finding | nothing |
+| Clean, its pages' findings unchanged | `lfm ✓ pricing · 31 ms` |
+| Its findings changed | `lfm pricing · 0 errors · 3 warnings (fixed 1, new 1) · 34 ms` and the new finding with location and fix |
+| An error it caused | the first error with location, excerpt and fix, then `+2 more errors · lfm compile shows all` |
+| An error found while pages are still checked | the first error at once, then `still checking 118 pages · the next tool's answer has the rest` |
+| A page it changed looks different | `frames  .lfm/frames/pricing/{phone,tablet,desktop}.png` |
 | Phase progress | `research 42/60 voices · 4/5 platforms · 8/12 peers`, only when the numbers move |
 | Phase change | the next step once, e.g. `next  write concept.md (lfm-design)` |
 
 - Plain text, at most about 600 characters, no escape codes. Rendered from the same verdict type as the
   terminal and `--json`, so they never disagree.
-- What a session has seen is a small cursor file per harness session, so two agents on one site each
-  get their own difference.
-- The frames line names one page; with several changed, the first and `+4 more · /_dev/frames/`.
+- What a session has seen is a small cursor per harness session in lfm dev's memory (and in the agent
+  state directory without lfm dev), so two agents on one site each get their own difference.
+- The frames line names one page; with several changed, the first and `+4 more · /_dev/frames/`. An
+  agent opens the PNGs with its file tools; no fetching.
+- `lfm compile` with lfm dev running prints the whole site's verdict, every finding, whoever caused it.
 
 ### The gate at the end of a turn
 
-When an agent ends its turn with **errors** in a site it touched this session, the Stop hook blocks once:
-`pricing has 1 error: intensity.section … fix it before finishing`. Without errors it blocks once while
-a page is short of built (research, design or implementation), naming the phase and the next step, and
-lets the agent finish when only the user can unblock it. Warnings never block, as they never block
-output. (Decided 2026-12-08, after the toy runs: Claude and Codex both stopped at 0 errors and 0
-warnings while the next step still said research.) Once per verdict, so it cannot loop. For harnesses
-with a stop event: Claude Code and Codex (`decision: block`), Cursor (`followup_message`). It asks lfm
-dev like the post-tool hook, and compiles only without one.
+When an agent ends its turn, the Stop hook blocks once if the session owns an error: one its changes
+caused (above), or one on a page whose own files (`page.html`, `page.css`, `page.js`, its `lfm.json`,
+its concept) it edited this session, older errors included: a page an agent worked on is left clean.
+Errors elsewhere, older ones on pages it reached only through a shared component included, never block;
+they are named once, in one line, the first time the session's changes reach them. Without errors it
+blocks once while a page it worked on is short of built (research, design or implementation), naming
+the phase and the next step, and lets the agent finish when only the user can unblock it. Warnings never
+block, as they never block output. (Decided 2026-12-08, after the toy runs: Claude and Codex both
+stopped at 0 errors and 0 warnings while the next step still said research.) Once per verdict, so it
+cannot loop. For harnesses with a stop event: Claude Code and Codex (`decision: block`), Cursor
+(`followup_message`). Without lfm dev, the gate falls back to errors in a site the session touched, as
+before.
 
 ### Installing itself
 
@@ -2146,25 +2199,29 @@ dev like the post-tool hook, and compiles only without one.
 - An offline self-test of every adapter runs in lfm's test suite and in `lfm agent status`, so a
   harness changing its format fails lfm's CI, not a user's session.
 
+
 ### The event stream
 
 - `lfm agent wait` blocks until the next verdict, for harnesses without hooks and background agents.
-  With lfm dev running it reads lfm dev's event stream; without, it watches `events.jsonl`.
-- Every compile appends one line to `events.jsonl` in `$XDG_STATE_HOME/lfm/<root-hash>/`, next to the
-  stored verdicts, the session cursors and lfm dev's record. Rotated at a fixed size of a few hundred
-  KB; it is the only state lfm keeps outside the site (C3).
+  It asks lfm dev through its socket (starting it like a hook); without lfm dev it watches
+  `events.jsonl`.
+- Every run appends one line to `events.jsonl` in `$XDG_STATE_HOME/lfm/<root-hash>/`, next to the
+  stored verdicts. Rotated at a fixed size of a few hundred KB; with the session cursors it is the only
+  state lfm keeps outside the site (C3).
 
 ### Budgets
 
-- hook process start: < 10 ms;
-- nothing changed, answered: < 15 ms;
-- with lfm dev: the hook's round trip < 10 ms on top of lfm dev's run (section 9);
+- hook process start: < 10 ms; the pre-tool hook in all: < 10 ms;
+- a tool call that changed nothing, answered: < 15 ms;
+- with lfm dev: the hook's round trip < 5 ms on top of lfm dev's run (section 9);
+- lfm dev started by the first hook: the hook answers within the harness's limit; the first answer
+  waits for the first whole-site run;
 - without lfm dev: process start plus one whole compile (C1, section 10 "Measuring a compile").
 
 ## 9. Dev server — Decided (2026-12-06), revised (2026-12-15)
 
 Kept from Go lfm's `serve`:
-- 127.0.0.1 only, a Host check against DNS rebinding, GET and HEAD only.
+- 127.0.0.1 only, a Host check against DNS rebinding, GET and HEAD only on the browser port.
 - The reload client is injected into served HTML only; deployed output is never touched. A page whose CSP
   blocks the client is reported.
 - Browsers reload only when what they show changed; scroll position is restored.
@@ -2175,18 +2232,23 @@ Kept from Go lfm's `serve`:
 
 `lfm compile` and `lfm dev` run one pipeline. `lfm compile` runs it once with an empty memory and
 publishes the output folder only when every page verifies. `lfm dev` runs it on every change with
-everything it computed before, and is the process the agent hooks ask (section 8). Nothing compiles
+everything it computed before, and is the process every agent hook asks (section 8). Nothing compiles
 twice, and no compile of the site runs beside lfm dev while it is up: it holds `.lfm/lock` for its life,
-so a `lfm compile` meanwhile asks it for its verdict instead.
+and `lfm compile` meanwhile asks it for the whole site's verdict through `.lfm/dev.sock` instead.
 
-**Only what a change affects runs again.** Each stage keeps its result per page under a key of
-everything it read, and the dependency graph from analyse (section 3) names the pages a file
-feeds:
+**Dependencies are recorded, never declared.** Every file a stage reads goes through the file layer,
+which records it with its stamp against the page and stage reading it, as page verification already
+does (its scripts and the files its checks read, 2026-12-08). A stage's result is reused only while
+every file it read keeps its stamp and its other inputs (config, concept, URL, the date) are equal. No
+one writes the graph by hand, so it cannot miss a file; the static component calls of section 3 are
+only what lets the graph be complete before a template's branch runs.
+
+**Only what a change affects runs again.** Each stage keeps its result per page:
 
 | Stage | Runs again when |
 | --- | --- |
 | discover | a file is added or removed, or a config file changes |
-| render | the page's template, a component it calls, its config, data or concept changed |
+| render | a file it read changed: the page's template, a component it calls, config, data, concept |
 | bundle | an entry point or a file the bundler read changed |
 | media | an image or its sizes changed; encodes are kept per image |
 | verify (oracle, Blitz, scripts, rules) | the page's output, or a file its checks read, changed |
@@ -2194,39 +2256,56 @@ feeds:
 | deliverables | their sources changed; a book re-paginates from the edited chapter on |
 | frames | the page's output changed (below) |
 
-So the cost of a change follows the change: an edit to one page costs that page's verification plus
-milliseconds; a component used by every page costs every page's verification, on all cores.
+An edit to one page costs that page's verification plus milliseconds; a component used by every page
+costs every page's verification, on all cores.
 
-**Where it stood on 2026-12-15.** Only verify kept its results (each page's result in memory, keyed by
-everything it was computed from, 2026-12-08); discover, render, bundling, media and the site rules ran
-for all 135 pages on every change. On the anonyfox.com site an edit to one page's `page.html` took
-0.99 s, an edit to its `concept.md` 0.83 s, a component edit that changed no output 0.90 s: the floor
-was the stages before verify, not the page.
+**Order, early answers, dropped work.**
+- A run checks first the pages of the session waiting for it (the pages its changes reach), then pages
+  open in a browser, then the rest; site rules run as soon as every summary they need is current. A
+  session is answered when its own pages and the site rules are done, while the rest still run.
+- An error is answered early: the first one a waiting session owns is sent at once with how many of its
+  pages are still being checked (section 8). A clean verdict waits for all of them.
+- A change that arrives during a run stops the work it made stale (a page whose inputs changed again)
+  and queues it with the change; work it did not touch finishes. Agents editing quickly never stack up
+  whole runs.
 
-- Budgets: an edit to one page, save → verdict and browser reloaded: ≤ 50 ms plus that page's
-  verification; nothing changed in the output: ≤ 50 ms (C1).
-- Memory is the cost of fast mode: lfm dev keeps every page's stage results, not its documents (Blitz
-  documents are dropped after verify). Its resident size on the 135-page site is measured and kept in
-  the bench.
+**Proven, not assumed.** A property test applies random sequences of edits to the fixture sites (a
+page, a component, config, data, an image, a page added, renamed and removed) and, after every step,
+requires lfm dev's verdict to be byte identical to a cold `lfm compile` of the same tree, the
+attribution of each finding to match the edits that caused it, and the frames to be those of the cold
+pages. It runs in CI on Linux and macOS, on one domain and on all; the 135-page anonyfox.com copy runs it
+in the nightly.
+
+**Where it stood on 2026-12-15.** Only verify kept its results; discover, render, bundling, media and
+the site rules ran for all 135 pages on every change. An edit to one page's `page.html` took 0.99 s, an
+edit to its `concept.md` 0.83 s, a component edit that changed no output 0.90 s: the floor was the stages
+before verify, not the page.
+
+- Budgets: an edit to one page, save → answer and browser reloaded: ≤ 50 ms plus that page's
+  verification; a change that alters no output: ≤ 50 ms (C1).
+- Memory is the price of fast mode: lfm dev keeps every page's stage results, not its documents (Blitz
+  documents are dropped after verify), and gives all of it back when it ends. Its resident size on the
+  135-page site is measured and kept in the bench.
 
 ### Watching
 
 - Native events (FSEvents, inotify) through Rust `notify` in the staticlib; polling only where native
   events are unavailable (network mounts).
 - Events within about 20 ms coalesce into one change; editors' write-and-rename saves compile once.
-- Watched: exactly the files the compile read (the dependency graph from analyse), plus new files in the
-  site's folders.
-- A hook's request drains pending events first, so an answer never predates the edit (section 8).
+- Watched: every file any stage read (the recorded graph), plus new files in the site's folders.
+- Each change is attributed to a session as it arrives (section 8). A hook's request drains pending
+  events first, so an answer never predates the edit.
 
 ### Each page publishes on its own
 
 - lfm dev serves pages from its memory, not from the output folder. A page whose verification found no
   error is served in its new version at once, whatever errors other pages have.
 - A page with errors keeps showing its last good version, with an overlay listing its errors
-  (`file:line`, fix, link to `lfm rules <id>`). It disappears and the page reloads when they are fixed.
-  A site error (a broken link between pages, a duplicate canonical) shows on every page it names.
-- The output folder is written only as `lfm compile` writes it: when the whole site verifies. Nothing
-  is written until verify passes, for the folder that ships.
+  (`file:line`, fix, link to `lfm rules <id>`, and which session or person caused each). It disappears
+  and the page reloads when they are fixed. A site error (a broken link between pages, a duplicate
+  canonical) shows on every page it names.
+- The output folder is written only as `lfm compile` writes it: when the whole site verifies. Nothing is
+  written until verify passes, for the folder that ships.
 - (Until 2026-12-15 lfm dev published like `lfm compile`: one error anywhere kept every page at its last
   good version, so on a site with 82 errors no edit reached the browser.)
 
@@ -2241,22 +2320,26 @@ was the stages before verify, not the page.
 ### Frames: drawn when a page changes
 
 - After each run, lfm dev draws the frames (phone, tablet, desktop) of every page whose output changed,
-  off the answer's path: the hook and the browsers are answered first, the frames follow (a full
-  raster costs 8–48 ms per viewport, 6.5 tier 2). The other pages' frames stay as they were.
-- `/_dev/frames/<page>/` shows them; `/_dev/frames/<page>/<viewport>.png` serves each as an image, so an
-  agent looks with its browser tool or fetches it with `curl`. Nothing is written to disk.
-- The hook's answer names the frames of a changed page in one line (section 8), so an agent knows there
-  is something new to look at without asking.
+  after the waiting sessions and the browsers are answered (a full raster costs 8–48 ms per viewport,
+  6.5 tier 2). Other pages' frames stay as they were.
+- Each frame is written to `.lfm/frames/<page>/<viewport>.png`, overwritten by the next drawing of that
+  page, and the folder is deleted when lfm dev ends. Agents open images through their file tools; a URL
+  would cost them a fetch first. These are the only files lfm dev writes outside the output and the
+  `.lfm/` cache, and they live only while it runs (C3).
+- `/_dev/frames/<page>/` shows the same frames in the browser.
+- The hook's answer names a changed page's frames in one line (section 8), so an agent knows there is
+  something new to look at without asking.
 
 ### `/_dev/`: the site overview
 
 A path that exists only in the dev server, never in the output:
-- every page and deliverable with errors, warnings, the four Lighthouse scores and its intensity;
+- every page and deliverable with errors, warnings, the four Lighthouse scores and its intensity, and
+  who caused each finding;
+- the agent sessions working on the site, with the files each changed and the findings each owns;
 - links to download pages and deliverable previews (PDFs, page images, listing images);
 - `/_dev/frames/<page>/`: the frames above, the review agents and owners did in `qa/` folders (8 MB per
-  page on disk), with nothing written;
-- `/_dev/verdict`: the verdict the hooks ask for (section 8);
-- the event stream for reloads and `lfm agent wait`.
+  page on disk, kept forever);
+- the event stream for reloads.
 
 When no page serves `/`, `/` redirects to `/_dev/`.
 
@@ -2267,21 +2350,26 @@ One writer, as in fennec's `ui.ml`: an append-only event log, and the open probl
 ```
 lfm dev  http://127.0.0.1:8080  ·  135 pages · 2 deliverables  ·  compiled in 8.5 s
 12:04:31  pricing/page.css → pricing · css swapped · 18 ms
-12:04:40  _shared/footer/footer.html → 135 pages · reloaded 2 browsers · 8.1 s
-12:05:02  pricing/page.html → pricing · reloaded 1 browser · asked by 2 agents · 290 ms
+12:04:40  _shared/footer/footer.html (claude 3f2a) → 135 pages · reloaded 2 browsers · 8.1 s
+12:05:02  pricing/page.html (codex 91c0) → pricing · reloaded 1 browser · 290 ms
 ─────────────────────────────────────────────
-1 error  intensity.section  pricing/page.html:88  Section "Plans" lacks motion
+1 error  intensity.section  pricing/page.html:88  Section "Plans" lacks motion  (codex 91c0)
 3 warnings
 ```
 
-Piped, it prints one plain line per event.
+Piped, it prints one plain line per event. Started by a hook, it prints nothing; `lfm dev` in a terminal
+on a site whose lfm dev a hook started attaches to it and shows the same log.
 
 ### Lifecycle
 
-- A second `lfm dev` on the same site prints the running server's URL (from the agent state directory)
-  and exits 0.
+- `lfm dev` in a terminal starts it, or attaches to the running one and prints its URL and log.
+- Started by the first hook (section 8), it ends after about 15 minutes with no hook request, no open
+  browser and no attached terminal. Started in a terminal, it runs until Ctrl-C, and keeps running
+  detached while hooks still ask it when the terminal closes.
+- `lfm dev --stop [path]` ends it; `lfm agent status` lists every running one.
 - Its first run compiles the whole site, so the first edit is incremental.
-- Ctrl-C leaves nothing beyond the four things C3 names, removes its record and releases `.lfm/lock`.
+- On exit it removes `.lfm/dev.sock`, `.lfm/frames/` and its record, and releases `.lfm/lock`; nothing
+  stays beyond the four things C3 names. A socket left by a crash is detected (no answer) and replaced.
 - `lfm check http://127.0.0.1:8080/pricing/ --origin https://example.com` works against it.
 
 ## 10. Code structure and OCaml — Decided (2026-12-06)
@@ -4503,14 +4591,14 @@ These are what make immersive affordable: rich, and still fast, cool and accessi
    writes on a committed git tree only, leaving nothing of Go lfm or itself behind; `lfm skills
    migrate` (printed, never installed) covers the agent's part. Horizon and the shop migrate with
    every compared page rendering the same; an unsupervised Codex trial migrated the shop end to end.
-10. **The fast loop** (sections 8 and 9, revised 2026-12-15): the hooks, the Stop gate, `lfm compile`
-   and `lfm agent wait` ask a running `lfm dev` (`/_dev/verdict`, its record in the state directory);
-   every stage keeps its results per page and reruns from the dependency graph; lfm dev serves pages
-   from memory and publishes each on its own; frames are drawn for changed pages after each run and
-   named in the hook's answer. Proven on the 135-page anonyfox.com copy: the verdict identical to a
-   cold `lfm compile` after every kind of edit (page, component, config, image, added and removed
-   page), a one-page edit at that page's verification plus milliseconds, two and five agents editing at
-   once answered from shared runs.
+10. **The fast loop** (sections 8 and 9, revised 2026-12-15): lfm dev started by the first hook and
+   ended when idle, reached through `.lfm/dev.sock` by the hooks, the Stop gate, `lfm compile` and
+   `lfm agent wait`; pre-tool marks and the attribution of changes and findings to sessions; recorded
+   reads as the dependency graph of every stage; the asking session's pages first, early first errors,
+   stale work dropped; each page published on its own; frames of changed pages in `.lfm/frames/`.
+   Done when the edit-sequence property test passes in CI (verdict byte identical to a cold compile,
+   attribution exact), a one-page edit on the 135-page anonyfox.com copy costs that page's verification
+   plus milliseconds, and two and five agents editing it at once each hear only their own findings.
 
 ## Engines: heavy tools and their replacements
 
