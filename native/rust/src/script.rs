@@ -107,9 +107,39 @@ struct Host {
     time: f64,
     dirty: bool,
     run: Run,
+    /// The bytecode of the modules this run loaded from [compiled]: QuickJS reads it in place, so
+    /// it lives as long as the run's context.
+    bytecode: Vec<Arc<Vec<u8>>>,
 }
 
 type Shared = Rc<RefCell<Host>>;
+
+/// A page's module, compiled once per process: the same file on every page of a site, and in every
+/// run of a page, reads in from bytecode instead of being parsed again. The bytecode keeps the
+/// source and line tables (error stacks and `toString` read them), so the module behaves as
+/// compiled from its text. Up to 64 MB of sources, then started over.
+fn compiled<'js>(ctx: &Ctx<'js>, host: &Shared, name: String, code: String) -> rquickjs::Result<Module<'js, rquickjs::module::Declared>> {
+    type Memo = HashMap<(String, String), Arc<Vec<u8>>>;
+    static COMPILED: std::sync::LazyLock<std::sync::Mutex<(Memo, usize)>> = std::sync::LazyLock::new(Default::default);
+    let key = (name, code);
+    let hit = crate::util::lock(&COMPILED).0.get(&key).cloned();
+    if let Some(bytes) = hit {
+        // SAFETY: QuickJS's own bytecode of this source, written by this build below; the run
+        // holds it for as long as its context lives.
+        let m = unsafe { Module::load(ctx.clone(), &bytes) }?;
+        host.borrow_mut().bytecode.push(bytes);
+        return Ok(m);
+    }
+    let (name, code) = key;
+    let m = Module::declare(ctx.clone(), name.clone(), code.clone())?;
+    if let Ok(bytes) = m.write(rquickjs::WriteOptions::default()) {
+        let mut memo = crate::util::lock(&COMPILED);
+        if memo.1 > 64 << 20 { *memo = Default::default(); }
+        memo.1 += code.len();
+        memo.0.insert((name, code), Arc::new(bytes));
+    }
+    Ok(m)
+}
 
 impl Host {
     fn doc(&self) -> &BaseDocument { &self.doc }
@@ -285,7 +315,7 @@ impl Loader for Files {
                 // Errors in it are reported against its own path.
                 let path = url::Url::parse(name).map(|u| u.path().to_string()).unwrap_or_else(|_| name.to_string());
                 if ctx.globals().get::<_, Object>("__lfm").and_then(|l| l.get::<_, Object>("scripts")).and_then(|m| m.get::<_, Function>("set").and_then(|f| f.call::<_, ()>((rquickjs::function::This(m.clone()), path, -1)))).is_err() { let _ = ctx.catch(); }
-                Module::declare(ctx.clone(), name, c)
+                compiled(ctx, &self.0, name.to_string(), c)
             }
             None => {
                 let host = self.0.borrow();
@@ -744,7 +774,7 @@ pub(crate) fn run(doc: HtmlDocument, ids: &[NodeId], mut setup: Setup<'_>) -> (H
     let base = url::Url::parse(setup.base).unwrap_or_else(|_| url::Url::parse("https://lfm.invalid/").unwrap());
     let host: Shared = Rc::new(RefCell::new(Host {
         doc, net: setup.net, base, viewport: setup.viewport, reduce: setup.reduce, css_offset: setup.css_offset,
-        until: setup.until, time: 0.0, dirty: true, run: Run::default(),
+        until: setup.until, time: 0.0, dirty: true, run: Run::default(), bytecode: Vec::new(),
     }));
     let scripts = page_scripts(&mut host.borrow_mut(), ids);
     if !scripts.is_empty()
@@ -889,7 +919,7 @@ fn execute_in(rt: &Runtime, host: &Shared, scripts: Vec<PageScript>, failed: &st
             ctx.with(|ctx| {
                 let l: Object = ctx.globals().get("__lfm").unwrap();
                 let _ = l.set("current", num(s.node));
-                match Module::evaluate(ctx.clone(), s.name.clone(), code) {
+                match compiled(&ctx, host, s.name.clone(), code).and_then(|m| m.eval()).map(|(_, p)| p) {
                     Ok(p) => { if let Ok(f) = lfm(&ctx, "module") && f.call::<_, ()>((p,)).is_err() { let _ = ctx.catch(); } }
                     Err(_) => fail(&ctx, None),
                 }

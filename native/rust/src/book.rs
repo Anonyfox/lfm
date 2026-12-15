@@ -277,8 +277,16 @@ fn kept_whole(doc: &BaseDocument, net: &FolderNet, base: &url::Url) -> HashSet<N
     out
 }
 
+/// A link on a page: where it is, where it goes, its text and its URL when it leaves the book.
+type PageLink = (KRect, krilla::destination::XyzDestination, String, Option<String>);
+
+/// What [lay_out] answers: the leaves, each section's id with its first page, each section's
+/// bands, and each page's column tops and bottoms.
+type LaidOut = (Vec<Leaf>, Vec<(String, usize)>, Vec<Vec<Band>>, Vec<(f64, f64)>);
+
 /// The bands of an element's box, at `top` (its border box's top in the column), into `out`. What
 /// `skip` names leaves the flow: its border box goes to `holes` with its top margin, and no bands.
+#[allow(clippy::too_many_arguments)]
 fn bands_of(doc: &BaseDocument, id: NodeId, top: f64, whole: &HashSet<NodeId>, page: f64, skip: &HashSet<NodeId>, holes: &mut Vec<(f64, f64, f64)>, out: &mut Vec<Band>) {
     let Some(node) = doc.get_node(id) else { return };
     let height = node.final_layout().size.height as f64;
@@ -504,7 +512,7 @@ fn folio(s: &mut Surface, folio: &mut Folio, shared: &mut Shared, number: usize,
 #[allow(clippy::too_many_arguments)]
 fn running(s: &mut Surface, face: &mut Folio, shared: &mut Shared, number: usize, pages: usize, section: &str, book: &Book, r: &Running) {
     let fill = |t: &str| t.replace("{page}", &number.to_string()).replace("{pages}", &pages.to_string()).replace("{section}", section);
-    let even = number % 2 == 0;
+    let even = number.is_multiple_of(2);
     let (header, footer) = if even { (r.header_even.as_ref().unwrap_or(&r.header), r.footer_even.as_ref().unwrap_or(&r.footer)) } else { (&r.header, &r.footer) };
     let [w, h] = book.size;
     let m = book.margins;
@@ -559,7 +567,7 @@ pub(crate) fn paginate(book: &Book) -> BookOut {
     if !(cw >= 1.0 && ch >= 1.0) { return fail("the margins leave no room for text".into()); }
     let two = layout.columns >= 2;
     let colw = if two { (cw - if layout.column_gap > 0.0 { layout.column_gap } else { 18.0 } / PT_PER_PX) / 2.0 } else { cw };
-    if !(colw >= 1.0) { return fail("the column gap leaves no room for text".into()); }
+    if colw.partial_cmp(&1.0).is_none_or(|o| o.is_lt()) { return fail("the column gap leaves no room for text".into()); }
     let Some(page_size) = KSize::from_wh(pw, ph) else { return fail("the page has no size".into()) };
     // A PDF keeps the geometry as laid out (no snapping to a screen's pixels), and the painter
     // records each run's text for the tags; both are put back however this returns.
@@ -641,7 +649,7 @@ pub(crate) fn paginate(book: &Book) -> BookOut {
     // Links, read before the viewport scrolls; placed on screen only. The full width's layout
     // answers only for what it shows.
     let mut unlinked: Vec<String> = Vec::new();
-    let mut links: HashMap<usize, Vec<(KRect, krilla::destination::XyzDestination, String, Option<String>)>> = HashMap::new();
+    let mut links: HashMap<usize, Vec<PageLink>> = HashMap::new();
     for (d, doc) in docs.iter().enumerate() {
         let (found, missing) = links_of(doc);
         if d == 0 { unlinked.extend(missing); }
@@ -879,7 +887,7 @@ impl Sec {
     fn real(&self, a: f64, b: f64) -> Vec<(f64, f64)> {
         self.segs.iter().filter_map(|&(v, r0, r1)| {
             let (lo, hi) = (a.max(v), b.min(v + (r1 - r0)));
-            (hi - lo > EPS).then(|| (r0 + lo - v, r0 + hi - v))
+            (hi - lo > EPS).then_some((r0 + lo - v, r0 + hi - v))
         }).collect()
     }
 }
@@ -1021,7 +1029,7 @@ fn fill(sec: &Sec, figs: &[Fig], notes: &[Note], st: &St, avail: f64, strict: bo
         if rest <= space + EPS {
             fr.notes.push((x, off, notes[x].h));
             space -= rest + NOTE_GAP;
-        } else if let Some(c) = notes[x].cuts.iter().copied().filter(|&c| c > off + EPS && c - off <= space + EPS).last() {
+        } else if let Some(c) = notes[x].cuts.iter().copied().rfind(|&c| c > off + EPS && c - off <= space + EPS) {
             fr.notes.push((x, off, c));
             st.carry.push((x, c));
         } else {
@@ -1042,7 +1050,7 @@ fn fill(sec: &Sec, figs: &[Fig], notes: &[Note], st: &St, avail: f64, strict: bo
 /// The pages of a book laid out with `layout`: each section's frames, page by page, and the
 /// sections' bands in flow heights. `docs[0]` is the column's layout, `docs[1]` the full width's.
 #[allow(clippy::too_many_arguments)]
-fn lay_out(docs: &[&BaseDocument], sections: &[NodeId], whole: &HashSet<NodeId>, page: f64, colw: f64, cw: f64, layout: Layout, profile: Profile) -> (Vec<Leaf>, Vec<(String, usize)>, Vec<Vec<Band>>, Vec<(f64, f64)>) {
+fn lay_out(docs: &[&BaseDocument], sections: &[NodeId], whole: &HashSet<NodeId>, page: f64, colw: f64, cw: f64, layout: Layout, profile: Profile) -> LaidOut {
     let doc = docs[0];
     let two = docs.len() > 1;
     let query = |d: &BaseDocument, sel: &str| -> Vec<NodeId> { d.query_selector_all(sel).unwrap_or_default().into_iter().collect() };
@@ -1227,7 +1235,7 @@ fn lay_out(docs: &[&BaseDocument], sections: &[NodeId], whole: &HashSet<NodeId>,
                     if layout.line_numbers > 0 {
                         for band in sec.bands.iter().filter(|l| l.para.is_some() && l.top >= a - 0.5 && l.bottom <= b + 0.5) {
                             line_no += 1;
-                            if line_no % layout.line_numbers as usize == 0 {
+                            if line_no.is_multiple_of(layout.line_numbers as usize) {
                                 laid.numbers.push((line_no, x, colw, y0 + band.top - a, y0 + band.bottom - a, c == 1));
                             }
                         }

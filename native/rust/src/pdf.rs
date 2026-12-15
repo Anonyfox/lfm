@@ -548,6 +548,10 @@ fn position_of(doc: &BaseDocument, id: NodeId) -> Option<[f64; 4]> {
     None
 }
 
+/// A link on its page: the page, its box on it, the page and height its target opens at, its text
+/// and its URL when it leaves the document.
+type PageLink = (usize, [f64; 4], usize, f64, String, Option<String>);
+
 /// A link in document coordinates: to `#id` (or a page reference), with the id, its own box, where
 /// its target opens, and its text; or to an address outside the document (`http:`, `https:`,
 /// `mailto:`), with `uri` set and its own box as the target, which opens in the reader's browser or
@@ -633,7 +637,7 @@ fn one(d: &Doc, net: &Arc<MemNet>, req: &Request) -> DocOut {
     let mut misplaced = 0;
     // Links to #id: where each link is, and the page and height its target opens at.
     let (found, unlinked) = links_of(&doc);
-    let links: Vec<(usize, [f64; 4], usize, f64, String, Option<String>)> = found.into_iter().map(|l| {
+    let links: Vec<PageLink> = found.into_iter().map(|l| {
         let (k, tk) = (page_of(l.rect[1]), page_of(l.target[1]));
         (k, [l.rect[0], l.rect[1] - tops[k], l.rect[2], l.rect[3]], tk, l.target[1] - tops[tk], l.text, l.uri)
     }).collect();

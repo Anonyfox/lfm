@@ -34,6 +34,9 @@ use serde_json::{json, Map, Value};
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
+/// A work as CSL-JSON, with the fields it had that CSL has no place for, and its line in the source.
+type CslWork = (Map<String, Value>, Vec<(String, String)>, usize);
+
 #[derive(Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
 #[serde(rename_all = "kebab-case")]
 pub enum Kind {
@@ -103,7 +106,7 @@ fn locate(src: &str, at: usize) -> (u32, u32) {
 
 pub fn read(kind: Kind, src: &str) -> Library {
     let mut lib = Library::default();
-    let csl: Vec<(Map<String, Value>, Vec<(String, String)>, usize)> = match kind {
+    let csl: Vec<CslWork> = match kind {
         Kind::Bibtex => bibtex(src, &mut lib.problems),
         Kind::CslJson => csl_json(src, &mut lib.problems),
     };
@@ -227,7 +230,7 @@ fn normalise_dates(m: &mut Map<String, Value>) {
     }
 }
 
-fn csl_json(src: &str, problems: &mut Vec<Problem>) -> Vec<(Map<String, Value>, Vec<(String, String)>, usize)> {
+fn csl_json(src: &str, problems: &mut Vec<Problem>) -> Vec<CslWork> {
     let items: Vec<Value> = match serde_json::from_str(src) {
         Ok(Value::Array(a)) => a,
         Ok(_) => {
@@ -270,7 +273,7 @@ fn csl_json(src: &str, problems: &mut Vec<Problem>) -> Vec<(Map<String, Value>, 
     out
 }
 
-fn bibtex(src: &str, problems: &mut Vec<Problem>) -> Vec<(Map<String, Value>, Vec<(String, String)>, usize)> {
+fn bibtex(src: &str, problems: &mut Vec<Problem>) -> Vec<CslWork> {
     use biblatex::{Bibliography, ChunksExt, Person, RawBibliography};
     let raw = match RawBibliography::parse(src) {
         Ok(r) => r,
