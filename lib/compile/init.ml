@@ -218,13 +218,17 @@ let apply p =
   with Sys_error e -> Error e
 
 let%test "a file made between plan and apply is left as it is" =
-  Lfm_testkit.with_temp_dir "lfm-init" @@ fun dir ->
+  (* plan discovers the parent. Keep it private so the test never scans unrelated
+     projects in the system temp directory or inherits their site settings. *)
+  Lfm_testkit.with_temp_dir "lfm-init" @@ fun parent ->
+  let dir = Filename.concat parent "offer" in
+  Fs.mkdir_p dir;
   match plan ~site:false dir with
   | Error _ -> false
   | Ok p ->
       let f = Filename.concat dir "page.html" in
       Lfm_base.Fs.write_atomic f "mine";
-      Result.is_error (apply p) && Lfm_base.Fs.read f = Some "mine"
+      p.kind = `Standalone && Result.is_error (apply p) && Lfm_base.Fs.read f = Some "mine"
 
 let%test "titles from folder names" =
   title_of "my-offer" = "My offer"
