@@ -20,10 +20,10 @@ let v ?(skip = []) ~width ~height rgb =
     { width; height; rgb; masked }
   end
 
-let skipped t x y =
+let[@inline] skipped t x y =
   Bytes.length t.masked > 0 && Bytes.unsafe_get t.masked ((y * t.width) + x) = '\001'
 
-let get t x y k = Char.code (String.unsafe_get t.rgb ((((y * t.width) + x) * 3) + k))
+let[@inline] get t x y k = Char.code (String.unsafe_get t.rgb ((((y * t.width) + x) * 3) + k))
 
 (* Hue in degrees, saturation and value, each from 0 to 1 (HSV): the reference [hsv_into] is
    checked against. *)

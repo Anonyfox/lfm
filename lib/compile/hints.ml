@@ -33,12 +33,12 @@ let decide c =
     let d = Lfm_check.Ctx.dom c in
     let imgs = List.mapi (fun k i -> (k, i)) (images d) in
     let screens = List.filter (fun v -> not (Styles.dark v)) Styles.all in
-    let src i =
-      String.lowercase_ascii (String.trim (Option.value ~default:"" (Dom.attr d i "src")))
-    in
+    let src i = String.trim (Option.value ~default:"" (Dom.attr d i "src")) in
     let candidates =
       List.filter
-        (fun (_, i) -> src i <> "" && not (String.starts_with ~prefix:"data:" (src i)))
+        (fun (_, i) ->
+          let s = src i in
+          s <> "" && not (Lfm_base.Text.starts_with_ci ~prefix:"data:" s))
         imgs
     in
     let lazy_ =

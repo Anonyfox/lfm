@@ -170,7 +170,7 @@ let compute c =
   let items = ref [] and seen = Hashtbl.create 16 and candidates = ref [] in
   let add ?(first_too = true) el kind u =
     if
-      (not (String.starts_with ~prefix:"data:" (String.lowercase_ascii (String.trim u))))
+      (not (Text.starts_with_ci ~prefix:"data:" (String.trim u)))
       && String.trim u <> ""
     then
       match resolve u with

@@ -61,7 +61,7 @@ let lh_images c =
           let _, _, w, h = Styles.box c v i in
           let w = Float.round w and h = Float.round h in
           let src = loaded i w in
-          if w <= 1. || h <= 1. || Filename.check_suffix (String.lowercase_ascii src) ".svg" then
+          if w <= 1. || h <= 1. || Text.at_ci src (String.length src - 4) ".svg" then
             None
           else
             match Option.bind (Ctx.shipped_at c src) (fun (s : Page.shipped) -> s.pixels) with
@@ -85,7 +85,7 @@ let audits : audit list =
         in
         let insecure = List.filter_map (fun i ->
             match loads i with
-            | Some u when String.starts_with ~prefix:"http://" (String.lowercase_ascii (String.trim u)) -> el i (u ^ " loads over HTTP")
+            | Some u when Text.starts_with_ci ~prefix:"http://" (String.trim u) -> el i (u ^ " loads over HTTP")
             | _ -> None) (elements c) in
         if not page_https then Fail [ (None, "the page is not served over HTTPS") ] else fails insecure);
     (* A static host's redirect is its own setting: modern static hosts redirect HTTP to HTTPS. *)
