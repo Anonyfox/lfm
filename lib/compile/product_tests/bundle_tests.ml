@@ -1,10 +1,12 @@
+open! Lfm_compile
+
 let%fixture with_paper ?(budget = false) ?(papers = [ "paper" ]) ~cfg ~body f =
   Lfm_testkit.with_temp_dir "lfm-goods" @@ fun root ->
   let write rel s =
     Lfm_base.Fs.mkdir_p (Filename.dirname (Filename.concat root rel));
     Lfm_base.Fs.write_atomic (Filename.concat root rel) s
   in
-  let src = "../paper/testdata/example" in
+  let src = "../../paper/testdata/example" in
   List.iter
     (fun folder ->
       List.iter
@@ -17,10 +19,10 @@ let%fixture with_paper ?(budget = false) ?(papers = [ "paper" ]) ~cfg ~body f =
   if budget then
     List.iter
       (fun rel ->
-        match Lfm_base.Fs.read (Filename.concat "../spreadsheet/testdata/budget" rel) with
+        match Lfm_base.Fs.read (Filename.concat "../../spreadsheet/testdata/budget" rel) with
         | Some s -> write ("deliverables/spreadsheet/" ^ rel) s
         | None -> failwith rel)
-      (Lfm_base.Fs.files_under "../spreadsheet/testdata/budget");
+      (Lfm_base.Fs.files_under "../../spreadsheet/testdata/budget");
   let run cfg body =
     write "lfm.json"
       ({|{"title":"Deflate Levels","url":"https://t.test","language":"en","description":"A short empirical paper.","seller":{"name":"Riverside Systems Lab"},|}
@@ -161,7 +163,7 @@ let%test
     {|{"title":"How Much Do the Higher DEFLATE Levels Buy?","url":"https://t.test","language":"en","description":"A short empirical paper.","seller":{"name":"Riverside Systems Lab"},"deliverables":{"paper":{"path":"p4k8qz2vbx7kw9rn3hcd"}}}|};
   write "page.html"
     {|<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{{ page.title }}</title><meta name="description" content="{{ page.description }}"><link rel="canonical" href="{{ page.url }}"></head><body><main><h1>{{ page.title }}</h1></main></body></html>|};
-  let src = "../paper/testdata/example" in
+  let src = "../../paper/testdata/example" in
   List.iter
     (fun rel ->
       match Lfm_base.Fs.read (Filename.concat src rel) with

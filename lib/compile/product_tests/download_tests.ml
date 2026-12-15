@@ -1,3 +1,5 @@
+open! Lfm_compile
+
 let%test
     "a page's printable renders in the build, a site component included and used; its findings are \
      the build's [budget 400ms: a compile]" =
@@ -142,7 +144,7 @@ let%test
     {|<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{{ page.title }}</title><meta name="description" content="{{ page.description }}"><link rel="canonical" href="{{ page.url }}"></head><body><main><h1>{{ page.title }}</h1></main></body></html>|};
   List.iter
     (fun f ->
-      match Lfm_base.Fs.read (Filename.concat "../spreadsheet/testdata/budget" f) with
+      match Lfm_base.Fs.read (Filename.concat "../../spreadsheet/testdata/budget" f) with
       | Some s -> write ("budget/deliverables/spreadsheet/" ^ f) s
       | None -> failwith f)
     [ "workbook.json"; "concept.md"; "listing.md"; "listing.de.md" ];

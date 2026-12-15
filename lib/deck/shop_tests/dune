@@ -1,0 +1,10 @@
+(library
+ (name lfm_deck_shop_tests)
+ (libraries lfm_deck lfm_site lfm_base lfm_deliver)
+ (inline_tests
+  (backend fennec_hunt_runner)
+  (deps
+   (glob_files_rec ../testdata/briefing/**)
+   (glob_files ../../book/data/fonts/*.bin)))
+ (preprocess
+  (pps fennec_hunt_ppx)))

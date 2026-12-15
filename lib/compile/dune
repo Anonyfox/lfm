@@ -1,11 +1,6 @@
 (library
  (name lfm_compile)
- (private_modules
-  build_inputs
-  build_graph
-  product_assembly
-  download_tests
-  bundle_tests)
+ (private_modules build_inputs build_graph product_assembly)
  (libraries
   lfm_base
   lfm_lang
@@ -36,7 +31,6 @@
  (inline_tests
   (backend fennec_hunt_runner)
   (deps
-   (glob_files ../spreadsheet/testdata/budget/*)
-   (glob_files_rec ../paper/testdata/example/**)))
+   (glob_files ../spreadsheet/testdata/budget/*)))
  (preprocess
   (pps fennec_hunt_ppx)))

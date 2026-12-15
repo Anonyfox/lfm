@@ -510,8 +510,9 @@ let product ?par ?(id = "deck") ctx =
 
 (* ── Tests ── *)
 
-let%fixture run ?(config = {|{"path": "s7m2x9q4w8e3r6t5y1u0"}|}) set =
-  let dir = "testdata/" ^ set in
+let%fixture briefing () =
+  let dir = "testdata/briefing" in
+  let config = {|{"path": "s7m2x9q4w8e3r6t5y1u0"}|} in
   let config = Result.to_option (Lfm_site.Config.parse ~file:"lfm.json" config) in
   make_fresh
     {
@@ -539,7 +540,7 @@ let%test
     "the briefing checks clean, builds both languages' ZIPs and ships its download page, the same \
      bytes twice [budget 6000ms: two decks laid out, written, checked and printed with notes and \
      quiz sheets on three papers, two guides, two ZIPs, all twice]" =
-  let t = run "briefing" and again = run "briefing" in
+  let t = briefing () and again = briefing () in
   if show t <> [] then List.iter print_endline (show t);
   let zip lang = List.find (fun (z : Sell.download) -> z.lang = lang) t.zips in
   let names lang =
@@ -564,28 +565,3 @@ let%test
      = [ "fire-safety-briefing-de.zip"; "fire-safety-briefing-en.zip" ]
   && List.mem_assoc "en/briefing.html" t.previews
   && t.zips = again.zips
-
-let%test
-    "sold in shops: a package per language with its ZIP and listing images from the real slides \
-     [budget 6000ms: two decks built and printed, six 3000 x 2250 images painted]" =
-  let t = run ~config:{|{"sell": "shops"}|} "briefing" in
-  if show t <> [] then List.iter print_endline (show t);
-  let files = List.map fst t.distribution in
-  Sys.getenv_opt "LFM_KEEP_PICTURES"
-  |> Option.iter (fun d ->
-      List.iter
-        (fun (p, b) ->
-          if Filename.check_suffix p ".jpg" then
-            Fs.write_atomic (Filename.concat d (String.map (function '/' -> '_' | c -> c) p)) b)
-        t.distribution);
-  show t = []
-  && List.for_all
-       (fun f -> List.mem f files)
-       [
-         "en/fire-safety-briefing-en.zip";
-         "en/images/01-fire-safety-briefing.jpg";
-         "en/images/02-fire-safety-briefing-notes.jpg";
-         "en/images/03-works-with.jpg";
-         "de/images/01-brandschutzunterweisung.jpg";
-         "de/README.md";
-       ]
