@@ -890,3 +890,66 @@ let%test "copy.machine: one finding per flagged page, at its strongest passage" 
 type page = { name : string; scores : Lighthouse.scores; reasons : int }
 
 let page (s : summary) = { name = s.name; scores = s.lighthouse; reasons = s.reasons }
+
+(* Keep the bit boundary independent of the painter. The real section frames and
+   source positions are exercised separately in Design_machine. *)
+let%fixture appearance name sections =
+  let page = Probe.page ~url:("https://x.dev" ^ name) "<main></main>" in
+  let summary = summarize (snd (Engine.run_ctx (Engine.plan []) page)) in
+  let looks =
+    List.map
+      (fun (line, hash, heading) -> (hash, heading, Diagnostic.file ~line (name ^ "page.html")))
+      sections
+  in
+  { summary with looks }
+
+let%fixture matches pages =
+  check pages
+  |> List.filter_map (fun (d : Diagnostic.t) ->
+      if d.rule = Rule.id Design_machine.cross_page then Some (d.location, d.severity, d.message)
+      else None)
+
+let%test "design.cross-page includes six bits of distance and excludes seven" =
+  let a = appearance "/a/" [ (1, 0L, "Blue") ] in
+  let b hash = appearance "/b/" [ (8, hash, "Red") ] in
+  let six = Int64.logor Int64.min_int 0x1fL in
+  let seven = Int64.logor six 0x20L in
+  Pixels.distance 0L six = 6
+  && Pixels.distance 0L seven = 7
+  && matches [ a; b six ]
+     = [
+         ( Some (Diagnostic.file ~line:8 "/b/page.html"),
+           Severity.Warning,
+           {|The section "Red" looks the same as "Blue" on /a/.|} );
+       ]
+  && matches [ a; b seven ] = []
+
+let%test "design.cross-page ignores repeats on one page and pairs each later section once" =
+  let first = appearance "/one/" [ (1, 0L, "A"); (2, 0L, "B") ] in
+  let second = appearance "/two/" [ (3, 0L, "C"); (4, 0L, "D") ] in
+  let third = appearance "/three/" [ (5, 0L, "E") ] in
+  matches [ first ] = []
+  && matches [ first; second; third ]
+     = [
+         ( Some (Diagnostic.file ~line:3 "/two/page.html"),
+           Severity.Warning,
+           {|The section "C" looks the same as "B" on /one/.|} );
+         ( Some (Diagnostic.file ~line:4 "/two/page.html"),
+           Severity.Warning,
+           {|The section "D" looks the same as "B" on /one/.|} );
+         ( Some (Diagnostic.file ~line:5 "/three/page.html"),
+           Severity.Warning,
+           {|The section "E" looks the same as "D" on /two/.|} );
+       ]
+
+let%test "three identical sections produce two warnings pointing to the most recent other page" =
+  let one name = appearance name [ (9, 42L, "") ] in
+  matches (List.map one [ "/a/"; "/b/"; "/c/" ])
+  = [
+      ( Some (Diagnostic.file ~line:9 "/b/page.html"),
+        Severity.Warning,
+        "The section here looks the same as a section on /a/." );
+      ( Some (Diagnostic.file ~line:9 "/c/page.html"),
+        Severity.Warning,
+        "The section here looks the same as a section on /b/." );
+    ]

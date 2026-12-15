@@ -128,3 +128,29 @@ let%test "the fitted model reads the features lfm counts, in their order" =
   match Design_machine_model.fitted with
   | Some m -> m.features = Design_features.names && Array.length m.weights = Array.length m.features
   | None -> false
+
+let%test "painted sections start at 160 px and exclude only shared sources" =
+  let page =
+    Probe.page ~styled:true
+      {|<!doctype html><html><head><style>
+        body,h2 {margin:0} section {height:160px;background:#ccd}
+        section:first-child {height:159px}
+      </style></head><body><main>
+      <section><h2>Short</h2></section><section><h2>Limit</h2></section>
+      </main></body></html>|}
+  in
+  let context file =
+    let at _ = { Lfm_html.Html.file; line = 7 } in
+    Ctx.make { page with at = Some at }
+  in
+  let local = context "about/page.html" in
+  let heights =
+    Array.to_list (Array.map (fun (r : Shape.registers) -> r.frame.h) (Shape.registers local))
+  in
+  heights = [ 159.; 160. ]
+  && (match looks local with
+    | [ (_, "Limit", at) ] -> at = Diagnostic.file ~line:7 "about/page.html"
+    | _ -> false)
+  && looks (context "_shared/banner/banner.html") = []
+  && looks (context "site/_shared/banner/banner.html") = []
+  && List.length (looks (context "site/not_shared/banner.html")) = 1
