@@ -59,31 +59,24 @@ let%test
   else
     Lfm_testkit.with_temp_dir "lfm-lock" @@ fun root ->
     Lfm_base.Fs.mkdir_p (Filename.concat root ".lfm");
-    let lock = Filename.concat root ".lfm/lock" and held = Filename.concat root "held" in
     let script =
-      "import fcntl, sys, time\n\
+      "import fcntl, sys\n\
        f = open(sys.argv[1], 'a+')\n\
        fcntl.flock(f, fcntl.LOCK_EX)\n\
-       open(sys.argv[2], 'w').close()\n\
-       time.sleep(0.4)\n"
+       print('locked', flush=True)\n\
+       sys.stdin.read()\n"
     in
-    let pid =
-      Unix.create_process "python3"
-        [| "python3"; "-c"; script; lock; held |]
-        Unix.stdin Unix.stdout Unix.stderr
-    in
-    let rec until_held n =
-      if n > 0 && not (Sys.file_exists held) then (
-        Unix.sleepf 0.01;
-        until_held (n - 1))
-    in
-    until_held 300;
+    (* The child holds the lock from its acknowledgement through EOF on its input.
+       Closing both channels also waits for it, even if an assertion fails. *)
+    let channels = Unix.open_process_args "python3" [| "python3"; "-c"; script; path root |] in
     let waited = ref false in
-    let busy = with_lock ~root ~timeout:0.05 ~on_wait:(fun () -> waited := true) (fun () -> ()) in
-    let rec reap () =
-      try ignore (Unix.waitpid [] pid) with Unix.Unix_error (Unix.EINTR, _, _) -> reap ()
+    let busy =
+      Fun.protect ~finally:(fun () -> ignore (Unix.close_process channels)) @@ fun () ->
+      let input, _ = channels in
+      let ready, _, _ = Unix.select [ Unix.descr_of_in_channel input ] [] [] 3. in
+      if ready = [] || input_line input <> "locked" then failwith "lock helper did not start";
+      with_lock ~root ~timeout:0.05 ~on_wait:(fun () -> waited := true) (fun () -> ())
     in
-    reap ();
     let free = with_lock ~root ~timeout:0.05 (fun () -> 42) in
     !waited && (match busy with Error (Busy _) -> true | _ -> false) && free = Ok 42
 

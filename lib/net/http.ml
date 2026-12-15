@@ -271,15 +271,39 @@ let%fixture serve handler f =
           let rec skip () = if Eio.Buf_read.line r <> "" then skip () in
           skip ();
           let path = match String.split_on_char ' ' line with _ :: p :: _ -> p | _ -> "/" in
-          Eio.Flow.copy_string (handler (Eio.Stdenv.clock env) path) flow));
+          Eio.Flow.copy_string (handler path) flow));
   let io = { net :> [ `Generic ] Eio.Net.ty Eio.Resource.t; clock = Eio.Stdenv.clock env } in
   f io (Printf.sprintf "http://127.0.0.1:%d" port)
+
+(* Each request starts one timer, cancelled on completion. Advance the test clock to
+   the batch deadline only after the server received /slow and all its siblings
+   finished. This exercises the real timeout and cancellation on a live socket. *)
+let%fixture batch_clock ~received count =
+  let others, done_ = Eio.Promise.create () in
+  let remaining = ref count in
+  let module Clock = struct
+    type t = unit
+    type time = float
+
+    let now () = 0.
+
+    let sleep_until () deadline =
+      if deadline <> 1. then failwith "unexpected GET deadline";
+      Fun.protect ~finally:(fun () ->
+          decr remaining;
+          if !remaining = 1 then Eio.Promise.resolve done_ ())
+      @@ fun () ->
+      Eio.Promise.await received;
+      Eio.Promise.await others
+  end in
+  Eio.Resource.T ((), Eio.Time.Pi.clock (module Clock))
 
 let%test
     "GET with sized and chunked bodies, redirects, headers, limits and failures [budget 1500ms: a \
      local server and a timeout]" =
+  let received, signal = Eio.Promise.create () in
   serve
-    (fun clock -> function
+    (function
       | "/page" ->
           "HTTP/1.1 200 OK\r\n\
            Content-Type: text/html; charset=utf-8\r\n\
@@ -304,35 +328,40 @@ let%test
       | "/neg" -> "HTTP/1.1 200 OK\r\nContent-Length: -1\r\n\r\nx"
       | "/wrap" -> "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n7fffffffffffffff\r\nx\r\n"
       | "/slow" ->
-          Eio.Time.sleep clock 1.2;
-          "HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n"
+          Eio.Promise.resolve signal ();
+          Eio.Fiber.await_cancel ()
       | _ -> "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n")
     (fun io base ->
-      match
-        get io ~timeout:1.
-          (List.map
-             (fun p -> base ^ p)
-             [
-               "/page";
-               "/chunked";
-               "/moved";
-               "/loop";
-               "/big";
-               "/eof";
-               "/nope";
-               "/slow";
-               "/neg";
-               "/wrap";
-             ])
-        @ get io [ "ftp://x" ]
-      with
+      let urls =
+        List.map
+          (fun p -> base ^ p)
+          [
+            "/page";
+            "/chunked";
+            "/moved";
+            "/loop";
+            "/big";
+            "/eof";
+            "/nope";
+            "/slow";
+            "/neg";
+            "/wrap";
+          ]
+      in
+      let clock = batch_clock ~received (List.length urls) in
+      let batch =
+        Eio.Time.with_timeout_exn io.clock 1. (fun () -> get { io with clock } ~timeout:1. urls)
+      in
+      match batch @ get io [ "ftp://x" ] with
       | [ page; chunked; moved; loop; big; eof; nope; slow; neg; wrap; ftp ] ->
           page.body = Ok "hello" && page.status = 200 && page.robots = [ "noindex" ]
           && page.content_type = "text/html; charset=utf-8"
           && chunked.body = Ok "abcde" && moved.body = Ok "hello"
           && String.ends_with ~suffix:"/page" moved.final
           && Result.is_error loop.body && Result.is_error big.body && eof.body = Ok "until the end"
-          && nope.status = 404 && Result.is_error slow.body && Result.is_error ftp.body
+          && nope.status = 404 && Result.is_error slow.body
+          && slow.body = Error "no answer within 1 s"
+          && Result.is_error ftp.body
           (* A hostile length is an error of that file, never a crash of the batch. *)
           && Result.is_error neg.body
           && Result.is_error wrap.body
