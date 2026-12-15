@@ -24,9 +24,6 @@ type t = {
   prune : string list;
 }
 
-(* A folder, not a file or a link to nothing. *)
-let is_dir p = try Sys.is_directory p with Sys_error _ -> false
-
 let errors t =
   List.length (List.filter (fun (d : Diagnostic.t) -> d.severity = Severity.Error) t.findings)
 
@@ -63,7 +60,6 @@ let go_config dir =
   | Some (Ok (`Assoc l)) when List.mem_assoc "schemaVersion" l -> Some l
   | _ -> None
 
-(* Every folder under the root (relative), the root first. *)
 (* Folders that never hold a page: hidden ones, build output, vendored code and test fixtures, whose
    copies of pages would claim their URLs. *)
 let not_pages name =
@@ -71,17 +67,72 @@ let not_pages name =
   || List.mem name skipped_dirs
   || List.mem name [ "target"; "vendor"; "testdata"; "fixtures"; "__fixtures__" ]
 
-let folders root =
-  let rec walk rel =
-    let abs = root / rel in
-    rel
-    :: List.concat_map
-         (fun name ->
-           let r = rel_join rel name in
-           if (not (not_pages name)) && is_dir (root / r) then walk r else [])
-         (Fs.entries abs)
+(* One walk for discovery, template inputs and moves. A directory link is
+   an entry to keep or move, never a second project or a route outside the
+   migration root. A project may own files under a non-page folder. *)
+type inventory = {
+  folders : string list;
+  projects : string list;
+  readable : string -> bool;
+  entries : string -> string list;
+  files : string -> string list;
+}
+
+let inventory root =
+  let listings = Hashtbl.create 32 and owners = Hashtbl.create 32 in
+  let searchable = Hashtbl.create 32 in
+  let parent rel = match Filename.dirname rel with "." -> "" | dir -> dir in
+  let enter rel =
+    let dir = parent rel and name = Filename.basename rel in
+    (Hashtbl.mem searchable dir && not (not_pages name))
+    ||
+    match Hashtbl.find_opt owners dir with
+    | Some project -> dir <> project || not (List.mem name skipped_dirs)
+    | None -> false
   in
-  walk ""
+  let visit path entries =
+    let rel = if path = root then "" else Fs.relative ~base:root path in
+    let names =
+      List.map (fun (e : Fs.entry) -> e.name) (Option.value ~default:[] entries)
+      |> List.sort compare
+    in
+    if Option.is_some entries then Hashtbl.add listings rel names;
+    let page_folder =
+      rel = "" || (Hashtbl.mem searchable (parent rel) && not (not_pages (Filename.basename rel)))
+    in
+    let project =
+      page_folder && List.mem "lfm.json" names && List.mem "index.html.tmpl" names
+      && is_go_project path
+    in
+    if page_folder then Hashtbl.add searchable rel project;
+    match Hashtbl.find_opt owners (parent rel) with
+    | Some project -> Hashtbl.add owners rel project
+    | None -> if project then Hashtbl.add owners rel rel
+  in
+  let by_project = Hashtbl.create 16 in
+  let lookup table key = Option.value ~default:[] (Hashtbl.find_opt table key) in
+  Fs.walk ~visit ~enter root
+  |> List.iter (fun (rel, (e : Fs.entry)) ->
+      if e.kind <> Fs.Dir then
+        Option.iter
+          (fun project ->
+            let file = if project = "" then rel else Fs.relative ~base:project rel in
+            Hashtbl.replace by_project project (file :: lookup by_project project))
+          (Hashtbl.find_opt owners (parent rel)));
+  (* Reproduce sorted depth-first directory order, including a/child before a-b.
+     Files already arrive in relative path order from Fs.walk. *)
+  let folders =
+    List.of_seq (Hashtbl.to_seq_keys searchable)
+    |> List.map (fun path -> (String.split_on_char '/' path, path))
+    |> List.sort compare |> List.map snd
+  in
+  {
+    folders;
+    projects = List.filter (Hashtbl.find searchable) folders;
+    readable = Hashtbl.mem listings;
+    entries = lookup listings;
+    files = (fun dir -> List.rev (lookup by_project dir));
+  }
 
 let inside ~dir path = dir = "" || String.starts_with ~prefix:(dir ^ "/") path
 
@@ -97,7 +148,7 @@ type project = {
   source : string;  (** index.html.tmpl *)
 }
 
-let read_project root dir findings =
+let read_project tree root dir findings =
   let abs = root / dir in
   let file = abs / "lfm.json" in
   match Json_src.parse ~file (Option.value ~default:"" (Fs.read file)) with
@@ -105,21 +156,32 @@ let read_project root dir findings =
       findings := ds @ !findings;
       None
   | Ok json ->
+      (* Both folders go away after translation. Never treat a link or an
+         unreadable input folder as empty and discard its contents. *)
+      List.iter
+        (fun name ->
+          let rel = rel_join dir name in
+          if List.mem name (tree.entries dir) && not (tree.readable rel) then
+            findings :=
+              Rule.report Migrate_rules.config
+                ~at:(Diagnostic.file (root / rel))
+                "The migration needs a readable local folder here."
+                ~fix:"Replace the link or file with the folder contents and check its permissions."
+              :: !findings)
+        [ "data"; "partials" ];
       let data =
         let d = abs / "data" in
-        if Sys.file_exists d && is_dir d then
-          List.filter_map
-            (fun name ->
-              if Filename.check_suffix name ".json" then (
-                let f = d / name in
-                match Json_src.parse ~file:f (Option.value ~default:"" (Fs.read f)) with
-                | Ok j -> Some (f, j)
-                | Error ds ->
-                    findings := ds @ !findings;
-                    None)
-              else None)
-            (Fs.entries d)
-        else []
+        List.filter_map
+          (fun name ->
+            if Filename.check_suffix name ".json" then (
+              let f = d / name in
+              match Json_src.parse ~file:f (Option.value ~default:"" (Fs.read f)) with
+              | Ok j -> Some (f, j)
+              | Error ds ->
+                  findings := ds @ !findings;
+                  None)
+            else None)
+          (tree.entries (rel_join dir "data"))
       in
       let cfg = Config.page ~file json ~data in
       findings := cfg.findings @ !findings;
@@ -133,7 +195,8 @@ let read_project root dir findings =
       in
       let templates =
         (* What Go lfm parsed beside the page's template: its partials/ folder, nothing else. *)
-        Fs.files_under (abs / "partials")
+        tree.files dir
+        |> List.filter_map (Text.drop_prefix ~prefix:"partials/")
         |> List.filter (fun r -> Filename.check_suffix r ".tmpl")
         |> List.map (fun r ->
             (abs / "partials" / r, Option.value ~default:"" (Fs.read (abs / "partials" / r))))
@@ -242,8 +305,8 @@ let diag rule (file : string) message fix = Rule.report rule ~at:(Diagnostic.fil
 let make root =
   let root = Fs.absolute root in
   let findings = ref [] in
-  let all = folders root in
-  let go_dirs = List.filter (fun d -> is_go_project (root / d)) all in
+  let tree = inventory root in
+  let go_dirs = tree.projects in
   if go_dirs = [] then
     Error
       (if Sys.file_exists (root / "page.html") || Sys.file_exists (root / "lfm-root.json") then
@@ -265,18 +328,18 @@ let make root =
             (Printf.sprintf "Delete %s/ (git keeps it), then migrate." d)
           :: !findings)
       nested;
-    let projects = List.filter_map (fun d -> read_project root d findings) tops in
+    let projects = List.filter_map (fun d -> read_project tree root d findings) tops in
     (* A Go lfm.json above pages, with no page of its own: defaults the pages already carry. It
        goes; a setting some page lacks is named, so nothing is lost unseen. *)
     let defaults =
       List.filter_map
         (fun d ->
-          if is_go_project (root / d) then None
+          if (not (List.mem "lfm.json" (tree.entries d))) || List.mem d go_dirs then None
           else
             match go_config (root / d) with
             | Some l when List.exists (fun g -> g <> d && inside ~dir:d g) go_dirs -> Some (d, l)
             | _ -> None)
-        all
+        tree.folders
     in
     List.iter
       (fun (d, l) ->
@@ -365,19 +428,16 @@ let make root =
               (fun name ->
                 let r = rel_join rel name in
                 if List.exists (fun p -> p.dir = r) projects then true
-                else if is_dir (root / r) && List.exists (fun p -> inside ~dir:r p.dir) projects
-                then ok r
+                else if List.exists (fun p -> inside ~dir:r p.dir) projects then ok r
                 else List.mem name [ ".git"; ".gitignore"; ".DS_Store" ] && rel = "")
-              (Fs.entries (root / rel))
+              (tree.entries rel)
           in
           ok c
         in
         if pure then c
         else
           match
-            List.find_opt
-              (fun n -> not (Sys.file_exists (root / rel_join c n)))
-              [ "site"; "web"; "www" ]
+            List.find_opt (fun n -> not (List.mem n (tree.entries c))) [ "site"; "web"; "www" ]
           with
           | Some n -> rel_join c n
           | None ->
@@ -1067,8 +1127,7 @@ let make root =
             ]
           || List.mem top named
         in
-        Fs.files_under abs ~enter:(fun r ->
-            not (List.mem (List.hd (String.split_on_char '/' r)) skipped_dirs))
+        tree.files p.dir
         |> List.filter (fun r -> moving (List.hd (String.split_on_char '/' r)))
         |> List.iter (fun r ->
             let from = rel_join p.dir r in
@@ -1096,7 +1155,7 @@ let make root =
       (* A page at the root: its own entries are listed below, as every page's are. *)
       if List.mem "" lfm_dirs then []
       else
-        Fs.entries root
+        tree.entries ""
         |> List.filter (fun name ->
             (not (List.mem name [ ".git"; "lfm-root.json"; "AGENTS.md"; "CLAUDE.md"; "_shared" ]))
             && (not (List.exists (fun d -> d = name || inside ~dir:name d) lfm_dirs))
@@ -1107,15 +1166,13 @@ let make root =
       kept
       @ List.concat_map
           (fun name ->
-            if
-              List.exists (fun d -> d <> name && inside ~dir:name d) lfm_dirs && is_dir (root / name)
-            then
-              Fs.entries (root / name)
+            if List.exists (fun d -> d <> name && inside ~dir:name d) lfm_dirs then
+              tree.entries name
               |> List.map (fun e -> name / e)
               |> List.filter (fun e ->
                   not (List.exists (fun d -> d = e || inside ~dir:e d) lfm_dirs))
             else [])
-          (Fs.entries root)
+          (tree.entries "")
     in
     (* Every folder a move or removal may leave empty goes once it is, deepest first: a moved
        page's old folder and the folders around it, an assets/ whose files all moved, the skill
@@ -1147,12 +1204,12 @@ let make root =
           (* What remains of an entry: itself when none of it is lfm's, else what remains inside. *)
           let rec remains r =
             if goes r then []
-            else if holds r then List.concat_map (fun e -> remains (r / e)) (Fs.entries (root / r))
+            else if holds r then List.concat_map (fun e -> remains (r / e)) (tree.entries r)
             else [ r ]
           in
           List.concat_map
             (fun e -> if e = ".git" then [] else remains (rel_join p.dir e))
-            (Fs.entries (root / p.dir)))
+            (tree.entries p.dir))
         page_outputs
     in
     let kept = List.filter (fun k -> not (List.exists (fun d -> k = d) prune)) kept @ left_behind in
@@ -1178,3 +1235,74 @@ let make root =
         findings = List.rev !findings;
       }
   end
+
+let%fixture with_pages f =
+  Lfm_testkit.with_temp_dir "plan" @@ fun root ->
+  let page dir path =
+    Fs.mkdir_p (root / dir);
+    Fs.write_atomic
+      (root / dir / "lfm.json")
+      (Printf.sprintf
+         {|{"title":"Test","url":"https://c.dev/%s","language":"en","description":"Example"}|} path);
+    Fs.write_atomic (root / dir / "index.html.tmpl") "<html><body>{{.title}}</body></html>"
+  in
+  f root page (fun () -> Result.get_ok (make root))
+
+let%fixture has rule plan =
+  List.exists (fun (d : Diagnostic.t) -> d.rule = Rule.id rule) plan.findings
+
+let%test "one inventory keeps aliases, cycles and inaccessible folders out of discovery" =
+  with_pages @@ fun root page plan ->
+  page "a/child" "";
+  page "a-b" "about";
+  page "vendor/copy" "";
+  Unix.symlink "a" (root / "alias");
+  Unix.symlink "../.." (root / "a/child/parent");
+  Unix.mkdir (root / "closed") 0o000;
+  Fun.protect ~finally:(fun () -> Unix.chmod (root / "closed") 0o700) @@ fun () ->
+  let p = plan () in
+  errors p = 0
+  && List.map (fun pg -> pg.old_dir) p.pages = [ "a/child"; "a-b" ]
+  && p.kept = [ "a/child/parent"; "alias"; "closed"; "vendor" ]
+
+let%test "a nested copy and a sibling claiming the same URL are distinct refusals" =
+  with_pages @@ fun _ page plan ->
+  page "a" "";
+  page "b" "";
+  let duplicate = plan () in
+  page "b" "about";
+  let siblings = plan () in
+  page "a/copy" "";
+  let nested = plan () in
+  has Migrate_rules.duplicate duplicate
+  && (not (has Migrate_rules.nested duplicate))
+  && errors siblings = 0
+  && has Migrate_rules.nested nested
+  && not (has Migrate_rules.duplicate nested)
+
+let%test "reuse own folders, move assets in order, keep notes and refuse occupied destinations" =
+  with_pages @@ fun root page plan ->
+  page "index" "";
+  page "about" "about";
+  Fs.mkdir_p (root / "index/assets/.private");
+  let files = [ "assets/.private/a"; "assets/z" ] in
+  List.iter (fun file -> Fs.write_atomic (root / "index" / file) "mine") ("notes" :: files);
+  let own = plan () in
+  Fs.write_atomic (root / "other") "keep";
+  let moved = plan () in
+  List.iter (fun dir -> Unix.mkdir (root / dir) 0o700) [ "site"; "web"; "www" ];
+  let blocked = plan () in
+  errors own = 0
+  && own.moves = [] && own.site_dir = ""
+  && errors moved = 0
+  && moved.site_dir = "site"
+  && moved.kept = [ "index/notes"; "other" ]
+  && moved.moves = List.map (fun file -> ("index" / file, "site/index" / file)) files
+  && has Migrate_rules.collision blocked
+
+let%test "a linked input folder is never silently removed as empty" =
+  with_pages @@ fun root page plan ->
+  page "a" "";
+  Unix.mkdir (root / "shared") 0o700;
+  Unix.symlink "../shared" (root / "a/data");
+  has Migrate_rules.config (plan ())
