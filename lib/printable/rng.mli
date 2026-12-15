@@ -6,7 +6,7 @@ type t
 val make : int -> t
 
 val int : t -> int -> int
-(** [int r n]: uniform in [0, n), [n >= 1], without modulo bias. *)
+(** [int r n]: uniform from [0] to [n - 1], [n >= 1], without modulo bias. *)
 
 val perm : t -> int -> int array
 (** A uniform permutation of [0 … n-1]. *)
