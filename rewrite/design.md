@@ -2356,7 +2356,36 @@ not hoped for:
   in CI and fail when the median exceeds its absolute budget (`bench/budgets.ml`); a warm rebuild has
   a budget of its own, tight enough that losing the persistent index fails it;
 - a build or test step that starts taking seconds is treated as a bug: something is naive and gets
-  optimised, never accepted.
+  optimised, never accepted;
+- a budget judges the test's own time: its wall clock without the time its threads waited, runnable,
+  for a CPU other processes held (macOS `proc_pid_rusage`, Linux `schedstat`), never less than the CPU
+  it used; sleeps count. A loaded machine or every library's tests at once fails no budget.
+
+### Measuring a compile
+
+Compile time is measured, never guessed, and every optimisation is proven to change nothing:
+
+- `LFM_PROFILE=1`: each stage's wall time and the minor collections it caused, the native engines'
+  stages summed over threads (`p flush` with a histogram of the scripts' layouts), tallies per rule,
+  and the GC's counts at exit.
+- `LFM_MEMPROF=1`: where the OCaml heap is allocated, sampled, by function and the first caller in
+  another file, minor and major apart. Every minor collection stops every domain, and direct major
+  allocation paces the major slices that force them: allocation is what parallel phases pay for.
+- `LFM_DOMAINS=n` caps OCaml's domains and the engines' threads alike. Counts of instructions and cycles
+  (`/usr/bin/time -l`) are the measure on a busy machine; wall time is only trusted on an idle one.
+- The oracle is the verdict: the sorted findings of a real 135-page site (`compile --json`) must be byte
+  identical before and after a change, on one domain and on all. Equal results are proven, not argued:
+  a rewritten numeric kernel keeps its old version as a fixture and a property test compares them.
+
+Where a compile of the 135-page anonyfox.com site stood on 2026-12-15 (M5, 4 performance and 6
+efficiency cores): about 9 s wall and 50 s of CPU, down from about 12 s and 70 s; one page about
+0.26 s, down from 0.52 s. About 80 % of the CPU is the native style model: per page, seven styled
+variants (each width light, then dark, then reduced motion), the critical rules and their own document,
+a paint, and the scripts' probe, which loads the page five times (the first run on the styled
+document, a walk at each width, reduced motion, input) and lays it out after every change the scripts
+make. A page's independent documents run at once on the engines' pool. C1's 150-page budget (1 s) is
+not met by this design on today's Blitz; the remaining levers are in the engine: a document forked
+with its styles and layout instead of loaded again, and stylesheets shared between a page's documents.
 
 ### Development loop
 
