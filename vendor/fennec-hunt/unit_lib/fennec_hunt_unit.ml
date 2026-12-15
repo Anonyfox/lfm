@@ -149,14 +149,15 @@ let verbose = lazy (Array.exists (fun a -> a = "--verbose") Sys.argv)
    every dependency's tests. Running only the library's own keeps each test run once and lets a test
    find fixtures beside its source. *)
 let own_roots () =
-  (* _build/default/<dir>, or _build/.sandbox/<hash>/default/<dir> when dune sandboxes the run. *)
+  (* _build/default/<dir>, or _build/.sandbox/<hash>/default/<dir> when dune sandboxes the run; any
+     build folder named _build... (dune's --build-dir, as CI's _build-release). *)
   let cwd = Sys.getcwd () in
   let n = String.length cwd in
   let rec find k from =
     let m = String.length k in
     if from + m > n then None else if String.sub cwd from m = k then Some (from + m) else find k (from + 1)
   in
-  match Option.bind (find "/_build/" 0) (find "default/") with
+  match Option.bind (find "/_build" 0) (find "/default/") with
   | Some i -> [ String.sub cwd i (n - i) ^ "/" ]
   | None -> []
 
