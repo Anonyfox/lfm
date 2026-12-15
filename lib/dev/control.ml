@@ -9,6 +9,7 @@ type t = {
   root : string;
   url : string;
   origin : origin;
+  mode : R.watch_mode;
   started : float;
   mutable last : float;
   mutable terminal : bool;
@@ -24,13 +25,14 @@ type t = {
   finish : int Eio.Promise.u;
 }
 
-let create ~root ~url origin =
+let create ~root ~url ~mode origin =
   let done_, finish = Eio.Promise.create () in
   let started = Unix.gettimeofday () in
   {
     root;
     url;
     origin;
+    mode;
     started;
     last = started;
     terminal = origin = Terminal;
@@ -39,13 +41,14 @@ let create ~root ~url origin =
     waiting = 0;
     sessions = Hashtbl.create 4;
     clients = [];
-    latest = Log ("lfm dev  " ^ url ^ "  ·  compiling…", []);
+    latest = Log ("lfm dev  " ^ url ^ "  ·  " ^ R.mode_name mode ^ "  ·  compiling…", []);
     changed = Eio.Condition.create ();
     generation = 0;
     done_;
     finish;
   }
 
+let mode t = t.mode
 let notify t = Eio.Condition.broadcast t.changed
 let stop t code = if not (Eio.Promise.is_resolved t.done_) then Eio.Promise.resolve t.finish code
 
@@ -93,7 +96,8 @@ let attach t flow eof =
     follow ()
   in
   Eio.Fiber.first eof (fun () ->
-      if t.generation > 1 then send flow (Log ("lfm dev  " ^ t.url, []));
+      if t.generation > 1 then
+        send flow (Log ("lfm dev  " ^ t.url ^ "  ·  " ^ R.mode_name t.mode, []));
       send flow t.latest;
       follow ())
 
@@ -109,6 +113,7 @@ let request t ~clock ~check ~exclusive flow =
           send flow
             (Running
                {
+                 mode = t.mode;
                  site = t.root;
                  url = t.url;
                  started = t.started;
@@ -211,7 +216,7 @@ let signals t ~sw =
 let await t = Eio.Promise.await t.done_
 
 let%test "idle exit follows requests, sessions, browsers and terminals" =
-  let t = create ~root:"." ~url:"" Hook in
+  let t = create ~mode:Events ~root:"." ~url:"" Hook in
   t.last <- 10.;
   let ordinary = idle_until t = 910. in
   Hashtbl.add t.sessions "s" ();
@@ -222,14 +227,14 @@ let%test "idle exit follows requests, sessions, browsers and terminals" =
   Hashtbl.remove t.sessions "s";
   ordinary && session && browser
   && idle_until t = 910.
-  && idle_until (create ~root:"." ~url:"" Terminal) = infinity
+  && idle_until (create ~mode:Events ~root:"." ~url:"" Terminal) = infinity
 
 let%test "another build replaces a hook, borrows a terminal through EOF, and can always compile" =
   Eio_main.run @@ fun env ->
   let clock = Eio.Stdenv.clock env in
   let run origin build action expected =
     Eio.Switch.run @@ fun sw ->
-    let t = create ~root:"." ~url:"preview" origin in
+    let t = create ~mode:Events ~root:"." ~url:"preview" origin in
     let server, client = Eio_unix.Net.socketpair_stream ~sw () in
     let calls = ref 0 and held = ref false and borrowed = ref false in
     let exclusive f =

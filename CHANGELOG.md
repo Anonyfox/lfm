@@ -1,5 +1,9 @@
 Notable changes per release. Older releases: https://github.com/Anonyfox/lfm/releases.
 
+## Unreleased (OCaml rewrite)
+
+- `lfm dev` synchronises unnamed checks with the watcher and rescans when events are unreliable. Its banner and `lfm agent status` show the site's watch mode.
+
 ## 0.2.11 (2026-12-05)
 
 - `lfm check` and `lfm compile` accept `--strict-warnings` to exit 1 on warnings. Compile still writes `output/` when only warnings remain.

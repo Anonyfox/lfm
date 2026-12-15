@@ -2,6 +2,7 @@
 
 (library
  (name lfm_dev)
+ (private_modules watch_sync)
  (libraries
   lfm_base
   lfm_html

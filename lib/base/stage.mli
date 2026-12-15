@@ -29,6 +29,9 @@ type inputs
 val inputs : ?previous:inputs -> trace -> inputs
 (** Index the reads that changed since the preceding run. *)
 
+val changed : inputs -> string list
+(** Compare recorded reads with disk and return the paths that differ. *)
+
 val stamp : inputs -> string -> Fs.stamp option option
 (** The file's recorded lookup. [Some None] if absent, [None] without a lookup. *)
 

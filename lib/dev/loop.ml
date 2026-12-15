@@ -1,6 +1,5 @@
 open Lfm_base
 module R = Lfm_agent.Rpc
-module Watch = Lfm_native.Watch
 module S = Lfm_agent.Sessions
 module W = Lfm_agent.Windows
 module Impact = Lfm_agent.Impact
@@ -26,15 +25,16 @@ let same_root root identity = Fs.identity root = identity
 
 (* Only the event loop changes the queue. Workers see immutable snapshots
    of priorities and cancellations, and send findings back to the loop. *)
-let run ~share ~par ~root ~sessions ~control ~sw ~clock ~slots ~socket ~skip ~compiling ~browsers
-    ~install w =
+let start ~share ~par ~root ~sessions ~control ~sw ~clock ~skip ~compiling ~browsers ~install source
+    =
   let identity = Fs.identity root in
   let mutex = Eio.Mutex.create () in
   let exclusive f = Eio.Mutex.use_rw ~protect:true mutex f in
   let state = Filename.concat root ".lfm" in
-  let images = Filename.concat state "img" in
+  let watcher = Watch_sync.create ~state source in
+  let skip = state :: skip in
   let rendered = ref None in
-  let pending = ref [] and generated = ref [] and current = ref None in
+  let pending = ref [] and full = ref false and current = ref None in
   let events = Eio.Stream.create max_int and ready = Eio.Condition.create () in
   let work = Eio.Condition.create () in
   let serial = ref 0 and installed = ref (-1) and active = ref None in
@@ -98,27 +98,46 @@ let run ~share ~par ~root ~sessions ~control ~sw ~clock ~slots ~socket ~skip ~co
         Schedule.invalidate schedule (Impact.reaches graph path)
     | _ -> ()
   in
+  let change path =
+    if not (editor_file path) then
+      (* A named post-tool stat can beat this very event. *)
+      match Hashtbl.find_opt anticipated path with
+      | Some saved ->
+          Hashtbl.remove anticipated path;
+          if saved <> fingerprint path then observe path
+      | None -> observe path
+  in
+  let rescan ~query =
+    let paths = match S.graph sessions with None -> [] | Some graph -> Impact.changed graph in
+    List.iter
+      (fun path ->
+        if
+          Fs.is_under ~dir:root path
+          && (not (List.exists (fun dir -> Fs.is_under ~dir path) skip))
+          && not (List.exists (fun c -> W.file c = path) !pending)
+        then change path)
+      paths;
+    (* If a build is already in flight it may still be reading an older
+       snapshot. Only an installation at or beyond this version can answer. *)
+    (* Pre and Wait still validate reads on an unreliable volume. A clean
+       probe must not manufacture the next verdict that Wait is waiting for. *)
+    if paths <> [] || (query <> R.Pre && query <> R.Wait) then (
+      incr serial;
+      full := true)
+  in
   let drain () =
-    match Watch.drain w with
+    if not (same_root root identity) then (
+      Control.stop control 0;
+      raise End_of_file);
+    (* A lost stream is signalled by the root. Recover real edits without
+       attributing the signal itself to a session. *)
+    let lost = ref false in
+    let change path = if path = root then lost := true else change path in
+    match Watch_sync.drain watcher ~change with
     | Error why ->
         Control.stop control 1;
         failwith why
-    | Ok paths ->
-        if not (same_root root identity) then (
-          Control.stop control 0;
-          raise End_of_file);
-        let internal, paths = List.partition (Fs.is_under ~dir:state) paths in
-        generated := List.rev_append (List.filter (Fs.is_under ~dir:images) internal) !generated;
-        List.iter
-          (fun path ->
-            if not (editor_file path) then
-              (* A named post-tool stat can beat this very event. *)
-              match Hashtbl.find_opt anticipated path with
-              | Some saved ->
-                  Hashtbl.remove anticipated path;
-                  if saved <> fingerprint path then observe path
-              | None -> observe path)
-          paths
+    | Ok () -> if !lost then rescan ~query:R.Hook
   in
   let named file =
     let prior = match Hashtbl.find_opt changed file with None -> S.stamp sessions file | s -> s in
@@ -131,10 +150,10 @@ let run ~share ~par ~root ~sessions ~control ~sw ~clock ~slots ~socket ~skip ~co
     drain ();
     let first = !current = None in
     let writes = List.rev !pending in
-    let internal = !generated in
-    let changes = List.rev_append (List.map W.file writes) internal in
+    let recheck = !full in
+    let changes = if recheck then [ root ] else List.map W.file writes in
     pending := [];
-    generated := [];
+    full := false;
     last := day ();
     let waiting () = first || Atomic.get requested || Atomic.get browsers <> [] in
     let grant () = Share.renew share ~waiting:(waiting ()) in
@@ -187,22 +206,25 @@ let run ~share ~par ~root ~sessions ~control ~sw ~clock ~slots ~socket ~skip ~co
         Prof.count "cancelled pages" (List.length cancelled);
         Schedule.retry schedule;
         pending := !pending @ List.rev writes;
-        generated := List.rev_append internal !generated
+        full := recheck || !full
   in
   let check (r : R.request) =
     let id = Option.value ~default:"" r.session in
+    (match r.action with
+    | Check query ->
+        Watch_sync.check watcher ~clock ~mode:(Control.mode control) ~drain
+          ~rescan:(fun () -> rescan ~query)
+          r
+    | _ -> ());
     match r.action with
     | End ->
         S.leave sessions id;
         R.Feedback ""
     | Check Pre ->
-        drain ();
         S.tool sessions r id;
         Eio.Condition.broadcast work;
         R.Feedback ""
     | Check query ->
-        if r.files = [] && !current <> None && query <> Wait then Eio.Time.sleep clock 0.02;
-        drain ();
         if query = Hook then (
           List.iter named r.files;
           S.tool sessions r id);
@@ -245,22 +267,19 @@ let run ~share ~par ~root ~sessions ~control ~sw ~clock ~slots ~socket ~skip ~co
                 | _ -> None)
     | _ -> assert false
   in
-  Control.serve control ~sw ~clock ~slots ~socket ~check ~exclusive;
   Eio.Fiber.fork_daemon ~sw (fun () ->
       try
-        while true do
-          Eio_unix.await_readable (Watch.ready w);
-          Eio.Time.sleep clock 0.012;
-          drain ();
-          if !pending <> [] then Eio.Condition.broadcast work
-        done;
+        Watch_sync.pump watcher ~clock ~consume:(fun () ->
+            drain ();
+            if !pending <> [] || !full then Eio.Condition.broadcast work);
         `Stop_daemon
       with End_of_file -> `Stop_daemon);
   Eio.Fiber.fork_daemon ~sw (fun () ->
       try
         while true do
           Eio.Condition.loop_no_mutex work (fun () ->
-              if !current = None || !pending <> [] || !last <> day () then Some () else None);
+              if !current = None || !full || !pending <> [] || !last <> day () then Some ()
+              else None);
           Prof.stage "live run" refresh;
           Eio.Fiber.yield ()
         done;
@@ -271,6 +290,15 @@ let run ~share ~par ~root ~sessions ~control ~sw ~clock ~slots ~socket ~skip ~co
         wake_at_midnight clock work
       done;
       `Stop_daemon);
+  (check, exclusive)
+
+let run ~share ~par ~root ~sessions ~control ~sw ~clock ~slots ~socket ~skip ~compiling ~browsers
+    ~install w =
+  let check, exclusive =
+    start ~share ~par ~root ~sessions ~control ~sw ~clock ~skip ~compiling ~browsers ~install
+      (Option.map Watch_sync.source w)
+  in
+  Control.serve control ~sw ~clock ~slots ~socket ~check ~exclusive;
   Control.await control
 
 let%test "the idle loop wakes for the next UTC day, including after a long resume" =
@@ -328,3 +356,81 @@ let%test "a child rename keeps the watch, losing or replacing the site root ends
   let gone = not (same_root root identity) in
   Fs.mkdir_p root;
   child && gone && not (same_root root identity)
+
+(* Exercise the real check, schedule and installation with a watcher that
+   has delivered nothing. A synthetic timeout never waits for a wall clock. *)
+let%fixture missed mode =
+  Lfm_testkit.with_temp_dir "lfm-missed" @@ fun d ->
+  Lfm_agent.State.with_base (Filename.concat d "state") @@ fun () ->
+  let root = Filename.concat (Unix.realpath d) "site" in
+  let file = Filename.concat root in
+  Fs.mkdir_p (file ".lfm");
+  Fs.write_atomic (file "lfm.json")
+    {|{"title":"Test","language":"en","url":"https://example.com/"}|};
+  let write key = Fs.write_atomic (file "page.html") ("<main>{{ " ^ key ^ " }}</main>") in
+  write "before";
+  Fun.protect ~finally:(fun () -> Stage.forget root) @@ fun () ->
+  Eio_main.run @@ fun _ ->
+  Eio.Switch.run @@ fun sw ->
+  let ready, send = Unix.pipe ~cloexec:true () in
+  Eio.Switch.on_release sw (fun () ->
+      Unix.close ready;
+      Unix.close send);
+  let cookies = ref 0 in
+  let source : Watch_sync.source =
+    {
+      ready;
+      drain = (fun () -> Ok []);
+      cookie =
+        (fun _ wait ->
+          incr cookies;
+          wait ());
+    }
+  in
+  let module Clock = struct
+    type t = unit
+    type time = float
+
+    let now () = 0.
+
+    let sleep_until () deadline =
+      if deadline = 86400. then Eio.Fiber.await_cancel () else assert (deadline = 2.)
+  end in
+  let clock = Eio.Resource.T ((), Eio.Time.Pi.clock (module Clock)) in
+  let control = Control.create ~root ~url:"" ~mode Control.Terminal in
+  let sessions = S.create ~root ~url:"" in
+  let changed = ref [] in
+  let install ~first:_ ~writes ~products:_ _ _ _ = changed := List.map W.file writes in
+  let check, _ =
+    start ~share:(Share.create ~sw) ~par:Lfm_par.sequential ~root ~sessions ~control ~sw ~clock
+      ~skip:[] ~compiling:(ref true) ~browsers:(Atomic.make []) ~install (Some source)
+  in
+  let session = "test" in
+  let call ?(files = []) action = check (R.request ~session ~files (Check action)) in
+  let sees key =
+    match call Compile with
+    | R.Report (v, _) ->
+        List.exists (fun (d : Diagnostic.t) -> Text.contains d.message key) v.findings
+    | _ -> false
+  in
+  let edit i =
+    ignore (call Pre);
+    let key = "missed" ^ string_of_int i in
+    write key;
+    let files = if mode = R.Rescan && i = 2 then [ file "unrelated" ] else [] in
+    let answer = call ~files Hook in
+    (match answer with R.Feedback text -> Text.contains text key | _ -> false)
+    && List.mem (file "page.html") !changed
+    && sees key
+  in
+  sees "before" && edit 1 && edit 2 && !cookies = if mode = Events then 5 else 0
+
+let%test
+    "cookie timeout rechecks recorded reads and attributes the shell write [budget 1000ms: five \
+     live checks]" =
+  missed R.Events
+
+let%test
+    "network checks always recheck disk, even with an unrelated name [budget 1000ms: seven live \
+     checks]" =
+  missed (Watch_sync.mode "nfs")

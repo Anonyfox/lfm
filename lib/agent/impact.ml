@@ -55,6 +55,7 @@ let create ?previous root project trace =
     pages;
   t
 
+let changed t = Stage.changed t.inputs
 let stamp t file = Stage.stamp t.inputs file
 let recorded t file = Stage.consumers t.inputs file <> []
 

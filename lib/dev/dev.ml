@@ -194,7 +194,10 @@ let session ~par ~root ~url ~log ~control ~open_ ~sw ~clock ~slots ~socket ~skip
     broadcast t change;
     t.reclaim ();
     let line =
-      if first then Terminal.header ~products:(List.length products) url v
+      if first then
+        Terminal.header ~products:(List.length products) url v
+        ^ "  ·  "
+        ^ R.mode_name (Control.mode control)
       else Terminal.line ~browsers:(Atomic.get t.browsers) ~root ~writes change v
     in
     let pins = Terminal.pinned ~sessions ~url Lfm_tty.Tty.plain root v in
@@ -232,15 +235,22 @@ let run ~ready ~par ~port ~open_ ~log root =
       let port = match Eio.Net.listening_addr listening with `Tcp (_, p) -> p | _ -> port in
       let url = Printf.sprintf "http://127.0.0.1:%d" port in
       let origin = match log with None -> Control.Hook | Some _ -> Terminal in
-      let control = Control.create ~root ~url origin in
+      let mode = Watch_sync.mode (Watch_sync.filesystem root) in
+      let control = Control.create ~root ~url ~mode origin in
       let slots = Sockets.reserve ~sw in
       Control.signals control ~sw;
-      (* kqueue cannot open a Unix socket during its recursive installation. *)
+      (* Clear a stale socket before exposing the new service. *)
       R.clear root;
-      match Watch.start ~root ~skip with
+      let watcher =
+        match Watch.start ~root ~skip with
+        | Ok w -> Ok (Some w)
+        | Error _ when mode = Rescan -> Ok None
+        | Error why -> Error why
+      in
+      match watcher with
       | Error e -> Failed ("cannot watch the site: " ^ e)
       | Ok w ->
-          Fun.protect ~finally:(fun () -> Watch.stop w) @@ fun () ->
+          Fun.protect ~finally:(fun () -> Option.iter Watch.stop w) @@ fun () ->
           let socket = R.bind root in
           let cleanup () =
             Unix.close socket;

@@ -2061,9 +2061,9 @@ the rest. With a grant of *n* slots, the first batch for waiting pages holds up 
 Other batches hold up to *2n* pages with a reduced grant and *4n* with a full grant. The
 scheduler checks priorities again between batches.
 
-With a current verdict, `lib/dev/loop.ml` waits 20 ms before draining events for a check
-without named files, except for Pre and Wait. This delay alone exceeds the 15 ms unchanged
-tool target in section 8.
+An unnamed check on a local volume waits for its own watcher cookie (section 9).
+Pre and Wait skip the cookie. On volumes with unreliable events, each check validates
+recorded reads against disk.
 
 ### Many sites at once
 
@@ -2125,8 +2125,9 @@ The post-tool hook:
    session saw, or nothing.
 
 lfm dev answers for the sources as they are when the post-tool request arrives: it first takes in every
-change on disk up to that moment (the named files are stated directly; the watcher's pending events
-are drained, waiting out one coalescing window of about 20 ms when nothing was named). If those changes
+change on disk up to that moment. It checks named files directly and drains pending events.
+Without names it first synchronises with the watcher, or rescans recorded reads on an
+unreliable filesystem (section 9). If those changes
 are compiled, it answers at once; otherwise the request waits for the run that includes them (section 9:
 the asking session's pages run first, and a first error is answered early).
 
@@ -2319,11 +2320,28 @@ before verify, not the page.
 
 ### Watching
 
-- Rust `notify` uses kqueue on macOS and inotify on Linux.
-- Events within about 20 ms coalesce into one change; editors' write-and-rename saves compile once.
-- Watched: every file any stage read (the recorded graph), plus new files in the site's folders.
-- Each change is attributed to a session as it arrives (section 8). A hook's request drains pending
-  events first, so an answer never predates the edit.
+At startup `statfs` selects the mode for the site root. The dev banner and `lfm agent status`
+show the mode. JSON status includes `watchMode` for each dev. The watcher covers the site's
+files and new entries in its folders. Dev attributes changes to sessions as they arrive
+(section 8) and recovers missed edits from recorded reads during a rescan.
+
+- **events + cookies** on known local volumes (APFS, HFS, ext2/3/4, XFS, Btrfs, tmpfs, ZFS,
+  F2FS). Background events coalesce for 12 ms. A hook interrupts that window. Before answering
+  an unnamed hook, gate or compile, dev creates a unique cookie in `.lfm/`, waits for its own
+  event, drains the queue and removes the file. Concurrent requests each have their own cookie.
+  Nothing under `.lfm/` counts as a site edit.
+- **rescan** on network, virtual and unknown filesystems. Every check validates recorded reads
+  against disk, including directory contents and absent paths. Events can still prompt a
+  background build. A lost cookie also forces a rescan after two seconds. `LFM_PROFILE=1`
+  counts cookie timeouts and watch rescans.
+
+Linux delivers inotify events through one ordered queue. Rust `notify` dispatches in that order
+but adds new watches after dispatch. The forwarding thread waits for recursive registration
+before passing on a new directory and any later cookie. On macOS dev reads kqueue directly
+in activation order. It arms the cookie's own vnode before writing it. A directory event may
+combine several changes, so dev compares all children and arms new directories before listing
+them. The directory path invalidates the entire subtree, covering files created before watch
+installation. Every drain applies the site changes in its batch before releasing cookie waiters.
 
 ### Each page publishes on its own
 
@@ -2456,6 +2474,10 @@ Six rules settle most of them:
 | An agent thinks longer than the idle limit | lfm dev stays while a harness session that touched the site is open (its session start and end events where the harness has them), at most about two hours without a request. |
 | lfm is rebuilt or upgraded while lfm dev runs | Every request carries the build id. A hook-started lfm dev of another build finishes its run and is replaced. |
 | Two lfm builds on one site (a worktree build and the installed one) | A terminal-started lfm dev is never replaced by a hook. A hook of another build compiles in its own process and says so once, so two builds never replace each other in turns. |
+| Two shell checks overlap, or an old cookie arrives late | Only the outstanding request with that exact filename wakes. Cookie removal also runs on cancellation and timeout. |
+| A cookie cannot be created or the watcher stalls | Recheck every recorded read before answering. Wait at most two seconds for the cookie event. |
+| A tool writes into a directory it just created | Install watches before delivering the directory change. Recheck all reads below it. |
+| NFS, SMB/CIFS, AFP, WebDAV, FUSE, 9P, virtiofs, vboxsf or an unknown volume | Rescan on every check, including named requests. |
 | The laptop sleeps, or the watcher overflows | On an overflow or a rescan signal lfm dev states every recorded file again (milliseconds, `Fs.list`) instead of trusting events. |
 | The site's folder is moved or deleted | The watcher sees the root go; lfm dev ends. |
 | Many sites, each with an lfm dev | Separate listeners and verdicts, a shared CPU budget, idle exit and resident memory per site and in total. |
@@ -4166,9 +4188,9 @@ These are what make immersive affordable: rich, and still fast, cool and accessi
        on the Cursor CLI 2026.12.04 with a global attach (an edit, a `Delete` that breaks the
        structure). Cursor shows `additional_context` to the model. Its stop event did not fire in
        `-p` mode, so its Stop gate is checked only with replayed payloads.
-   - **The watcher**: `notify` through kqueue (macOS) and inotify (Linux). FSEvents is left out: it
-     links CoreServices, which macOS would load into every lfm process. A watch raises the open-file
-     limit (kqueue holds a descriptor per file); changes coalesce until 20 ms pass without one.
+   - **The watcher** uses kqueue directly on macOS and `notify` with inotify on Linux.
+     FSEvents would load CoreServices into every macOS process. A kqueue watch raises the open-file
+     limit for its per-file descriptors. Background changes coalesce for 12 ms (section 9).
    - **`lfm dev`**: Eio on 127.0.0.1 (first free port from 8080, `--port 0`, `--open`), a Host check,
      GET and HEAD only, clean URLs, the client injected into served HTML only. After each compile,
      every page's HTML is compared with what browsers last got: changed pages reload (scroll kept),
@@ -4782,8 +4804,11 @@ These are what make immersive affordable: rich, and still fast, cool and accessi
      12–14 the concept took 58 ms and the reload 60 ms over verify, both over budget.
    - In 31 warm trials, `--help` took 10.4 ms and pre-tool 12.1 ms, both over 10 ms. An unchanged
      named edit took 12.3 ms (95th percentile 20.7), including 0.9 ms on the socket. On edits the
-     socket time exceeded the run by at most 3.3 ms in those trials. Unnamed shells took 39 ms with a
-     20 ms wait, already longer than the 15 ms budget. First hook 14.49 s, fallback 14.46 s.
+     socket time exceeded the run by at most 3.3 ms in those trials. First hook 14.49 s, fallback 14.46 s.
+   - Unnamed shell hooks now synchronise with a watcher cookie on local volumes. On the same
+     one-page fixture, 31 unchanged post-tool calls had a median of 36.43 ms before the change
+     (21.40 ms in dev, load 6.2) and 15.87 ms after it (0.70 ms in dev, load 20.0).
+     The shell replay saw all 200 writes both alone and with 12 busy processes. See `bench/watch.py`.
    - With all 135 pages using the same head component, changing it took 9.83 s to answer and
      24.48 s to finish the 405 PNGs. A broken link there answered in 170 ms. Twenty saves 100 ms
      apart on one page cancelled six runs in three pairs. Each pair was followed by a completed

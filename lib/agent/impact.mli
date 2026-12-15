@@ -22,5 +22,8 @@ val reaches : t -> string -> string list
 val related : t -> Lfm_base.Diagnostic.t -> string list
 (** The pages named by a finding, including the other side of a site rule. *)
 
+val changed : t -> string list
+(** Compare recorded reads with disk and return the paths that differ. *)
+
 val stamp : t -> string -> Lfm_base.Fs.stamp option option
 (** The last recorded lookup for a file. [Some None] means absent, [None] means unknown. *)

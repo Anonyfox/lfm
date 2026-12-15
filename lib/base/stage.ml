@@ -210,8 +210,8 @@ let produced file stamp =
 let snapshot s = Option.iter (fun r -> r.snapshot <- Some s) (Thread_local.get current)
 let hash file = try Some (Digest.file file) with Sys_error _ -> None
 
-let valid run (file, event, digest, watched) =
-  match (run.snapshot, watched) with
+let valid snapshot (file, event, digest, watched) =
+  match (snapshot, watched) with
   | Some t, Some key when Snapshot.quiet t key event -> true
   | snapshot, _ -> (
       let same =
@@ -235,13 +235,25 @@ let valid run (file, event, digest, watched) =
       | Some t, Some _ -> Snapshot.watched t file event = watched
       | _ -> true)
 
+(* A rescan must also recover the paths a shell edited, so ownership
+   never depends on a working watcher. Use exactly the memo validation. *)
+let changed inputs =
+  Hashtbl.fold
+    (fun _ (_, reads) paths ->
+      List.fold_left
+        (fun paths ((file, _, _, _) as read) ->
+          if valid None read then paths else Names.add file paths)
+        paths reads)
+    inputs.groups Names.empty
+  |> Names.elements
+
 let find ?(equal = fun a b -> compare a b = 0) ?(valid_value = fun _ -> true) memo page input =
   match Thread_local.get current with
   | None -> None
   | Some run -> (
       let valid e =
         e.ambient = run.ambient && equal input e.input && valid_value e.value
-        && List.for_all (valid run) e.reads
+        && List.for_all (valid run.snapshot) e.reads
       in
       let lookup () =
         let hit = Memo.find memo ~scope:run.scope page ~valid in

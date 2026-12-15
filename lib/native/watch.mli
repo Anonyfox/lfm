@@ -17,5 +17,9 @@ val ready : t -> Unix.file_descr
 val drain : t -> (string list, string) result
 (** Consume all pending changes without waiting. An empty list means no relevant changes. *)
 
+val with_cookie : t -> string -> (unit -> bool) -> bool
+(** Create an exclusive cookie, arm and write it, run the wait and remove the cookie on every exit.
+    False if registration or the wait failed. *)
+
 val stop : t -> unit
 (** End the watch and release its event descriptor. *)

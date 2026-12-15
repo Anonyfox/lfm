@@ -82,8 +82,10 @@ let run ~json (action : Spec.agent) (p : Args.parsed) =
             (List.map
                (fun (s : A.Rpc.status) ->
                  Printf.sprintf
-                   "  lfm dev  %s  %s  ·  started %s  ·  last request %s  ·  %.1f MiB resident\n"
-                   (Render.printable s.site) (Render.printable s.url) (date s.started) (date s.last)
+                   "  lfm dev  %s  %s  ·  %s  ·  started %s  ·  last request %s  ·  %.1f MiB \
+                    resident\n"
+                   (Render.printable s.site) (Render.printable s.url) (A.Rpc.mode_name s.mode)
+                   (date s.started) (date s.last)
                    (float s.resident /. 1048576.))
                devs)
         ^

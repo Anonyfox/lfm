@@ -15,7 +15,17 @@ type request = {
   starter : bool;
 }
 
-type status = { site : string; url : string; started : float; last : float; resident : int }
+type watch_mode = Events | Rescan | Unknown
+
+type status = {
+  mode : watch_mode;
+  site : string;
+  url : string;
+  started : float;
+  last : float;
+  resident : int;
+}
+
 type answer = Report of Verdict.t * Json.t | Feedback of string
 
 type response =
@@ -39,6 +49,9 @@ val request :
 
 val parse : string -> request option
 (** The request on a line, or [None] for an invalid message. *)
+
+val mode_name : watch_mode -> string
+(** The watch mode in the dev banner and agent status. *)
 
 val info : status -> Json.t
 (** The live process details for [agent status]. *)

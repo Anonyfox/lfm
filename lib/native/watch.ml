@@ -31,20 +31,36 @@ let next ?(timeout = 1.0) ?(quiet = 0.02) t =
   call "the file watcher" watch_next request (fun v _ ->
       List.map (function `String s -> s | _ -> malformed "path") (list "paths" v))
 
-(* Clear readiness before draining the channel. A concurrent send can leave an extra wake,
-   but never an event without a wake. *)
-let drain t =
-  let b = Bytes.create 4096 in
-  let rec clear () =
-    match Unix.recv t.ready b 0 4096 [] with
-    | 0 -> ()
-    | _ -> clear ()
-    | exception Unix.Unix_error ((EAGAIN | EWOULDBLOCK), _, _) -> ()
-    | exception Unix.Unix_error (EINTR, _, _) -> clear ()
+let drain t = next ~timeout:0. ~quiet:0. t
+
+external number : Unix.file_descr -> int = "%identity"
+
+(* An exclusive create already queues the inotify event. On kqueue arm the
+   actual file before writing. Retain the fd until the wait finishes. *)
+let with_cookie t path wait =
+  let fd = Unix.openfile path [ O_CLOEXEC; O_WRONLY; O_CREAT; O_EXCL ] 0o600 in
+  let register name =
+    let w = Frame.writer () in
+    let frame =
+      Frame.encode w
+        (`Assoc
+           [
+             ("id", `Int t.id);
+             ("timeout_ms", `Int 0);
+             ("quiet_ms", `Int 0);
+             ("cookie", `List [ `Int (number fd); `String name ]);
+           ])
+    in
+    call "the file watcher" watch_next frame (fun _ _ -> ())
   in
-  Unix.set_nonblock t.ready;
-  clear ();
-  next ~timeout:0. ~quiet:0. t
+  Fun.protect ~finally:(fun () ->
+      ignore (register "");
+      Unix.close fd;
+      try Unix.unlink path with Unix.Unix_error (ENOENT, _, _) -> ())
+  @@ fun () ->
+  match register path with
+  | Error _ -> false
+  | Ok () -> Unix.single_write_substring fd "!" 0 1 = 1 && wait ()
 
 let stop t =
   let w = Frame.writer () in
@@ -66,7 +82,6 @@ let%test
   match start ~root:d ~skip:[ out ] with
   | Error _ -> false
   | Ok t -> (
-      Unix.sleepf 0.1;
       Lfm_base.Fs.write_atomic (Filename.concat out "x.html") "skipped";
       Lfm_base.Fs.write_atomic (Filename.concat d "a.html") "2";
       Lfm_base.Fs.write_atomic (Filename.concat d "b.css") "3";

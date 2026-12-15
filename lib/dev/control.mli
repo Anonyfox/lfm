@@ -3,8 +3,11 @@ type origin = Terminal | Hook
 
 type t
 
-val create : root:string -> url:string -> origin -> t
+val create : root:string -> url:string -> mode:Lfm_agent.Rpc.watch_mode -> origin -> t
 (** The running site, with its immutable startup origin and first idle deadline. *)
+
+val mode : t -> Lfm_agent.Rpc.watch_mode
+(** The filesystem policy selected at startup. *)
 
 val browsers : t -> int -> unit
 (** Set the number of open browser event streams. *)

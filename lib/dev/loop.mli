@@ -20,7 +20,7 @@ val run :
     Lfm_agent.Verdict.t ->
     Lfm_compile.Build.preview option ->
     unit) ->
-  Lfm_native.Watch.t ->
+  Lfm_native.Watch.t option ->
   int
 (** Run under the site lock until stopped and return the exit code. [install] receives the in-memory
     build, [None] if discovery failed. *)

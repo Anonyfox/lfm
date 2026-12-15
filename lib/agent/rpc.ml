@@ -17,7 +17,17 @@ type request = {
   starter : bool;
 }
 
-type status = { site : string; url : string; started : float; last : float; resident : int }
+type watch_mode = Events | Rescan | Unknown
+
+type status = {
+  mode : watch_mode;
+  site : string;
+  url : string;
+  started : float;
+  last : float;
+  resident : int;
+}
+
 type answer = Report of Verdict.t * Json.t | Feedback of string
 
 type response =
@@ -94,6 +104,8 @@ let parse s =
         (List.assoc_opt op actions)
   | _ -> None
 
+let mode_name = function Events -> "events + cookies" | Rescan -> "rescan" | Unknown -> "unknown"
+
 let info s : Json.t =
   `Assoc
     [
@@ -102,6 +114,7 @@ let info s : Json.t =
       ("start", `Float s.started);
       ("lastRequest", `Float s.last);
       ("residentBytes", `Int s.resident);
+      ("watchMode", string (mode_name s.mode));
     ]
 
 let encode reply =
@@ -133,14 +146,19 @@ let decode s =
   | Ok (`List [ `String "log"; `String l; `List pins ]) -> Log (l, List.filter_map optional pins)
   | Ok
       (`Assoc
-         [
-           ("site", `String site);
-           ("url", `String url);
-           ("start", a);
-           ("lastRequest", b);
-           ("residentBytes", `Int resident);
-         ]) ->
-      Running { site; url; started = num a; last = num b; resident }
+         (("site", `String site)
+         :: ("url", `String url)
+         :: ("start", a)
+         :: ("lastRequest", b)
+         :: ("residentBytes", `Int resident)
+         :: rest)) ->
+      let mode =
+        match List.assoc_opt "watchMode" rest with
+        | Some (`String name) when name = mode_name Events -> Events
+        | Some (`String name) when name = mode_name Rescan -> Rescan
+        | _ -> Unknown
+      in
+      Running { mode; site; url; started = num a; last = num b; resident }
   | Ok (`String "stopped") -> Stopped
   | Ok (`String "replace") -> Replace
   | Ok (`String "local") -> Local
@@ -332,6 +350,18 @@ let ask ?sent ~deadline ~fallback root r =
   ask_using ~connect ~start:(start_with detach)
     ~pause:(fun () -> Unix.sleepf 0.005)
     ?sent ~deadline ~fallback root r
+
+let%test "dev status keeps the watch mode across the local socket" =
+  let status mode =
+    Running { mode; site = "/site"; url = ""; started = 1.; last = 2.; resident = 3 }
+  in
+  List.for_all
+    (fun mode ->
+      let wire = encode (status mode) in
+      decode (String.sub wire 4 (String.length wire - 4)) = status mode)
+    [ Events; Rescan ]
+  && decode {|{"site":"/site","url":"","start":1,"lastRequest":2,"residentBytes":3}|}
+     = status Unknown
 
 let%test "the local protocol requires a build and preserves the file and session" =
   let r = request ~lease:"a" ~files:[ "a\nb" ] ~session:"s" ~call:"c" (Check Hook) in
