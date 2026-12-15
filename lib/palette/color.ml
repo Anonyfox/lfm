@@ -43,10 +43,16 @@ let linear c =
     (-1.2684380046 *. l) +. (2.6097574011 *. m) -. (0.3413193965 *. s),
     (-0.0041960863 *. l) -. (0.7034186147 *. m) +. (1.7076147010 *. s) )
 
+(* [linear]'s arithmetic written out, so no tuple of floats is made for it. *)
 let luminance c =
-  let r, g, b = linear c in
+  let l = c.l +. (0.3963377774 *. c.a) +. (0.2158037573 *. c.b) in
+  let m = c.l -. (0.1055613458 *. c.a) -. (0.0638541728 *. c.b) in
+  let s = c.l -. (0.0894841775 *. c.a) -. (1.2914855480 *. c.b) in
+  let l = l *. l *. l and m = m *. m *. m and s = s *. s *. s in
   let clamp v = Float.max 0. (Float.min 1. v) in
-  (0.2126 *. clamp r) +. (0.7152 *. clamp g) +. (0.0722 *. clamp b)
+  (0.2126 *. clamp ((4.0767416621 *. l) -. (3.3077115913 *. m) +. (0.2309699292 *. s)))
+  +. (0.7152 *. clamp ((-1.2684380046 *. l) +. (2.6097574011 *. m) -. (0.3413193965 *. s)))
+  +. (0.0722 *. clamp ((-0.0041960863 *. l) -. (0.7034186147 *. m) +. (1.7076147010 *. s)))
 
 let ratio x y =
   let hi = Float.max x y and lo = Float.min x y in

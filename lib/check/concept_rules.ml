@@ -59,9 +59,8 @@ let families stack =
    black or white as shading. *)
 let declared palette (c : Color.t) =
   (c.alpha < 1. && Color.chroma c < 0.02 && (c.l < 0.05 || c.l > 0.97))
-  || List.exists
-       (fun p -> Color.distance { c with alpha = 1. } { p with Color.alpha = 1. } < 0.04)
-       palette
+  || (* The distance reads lightness and the two axes only: opacity takes no part. *)
+  List.exists (fun p -> Color.distance c p < 0.04) palette
 
 (* Words for phrase matching, lowercase, apostrophes straight. *)
 let words s = Array.of_list (Lfm_lang.Split.words (Lfm_lang.Split.normalise s))
