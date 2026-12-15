@@ -24,8 +24,11 @@ val rename : string -> t -> unit
 (** [rename old rule]: lfm's rule [old] is now [rule], so config that still names it is told the new
     name. Called while modules initialise, next to the rule; [old] must no longer be a rule. *)
 
-val renamed : string -> t option
-(** The rule a former ID became. *)
+type resolution = Active of t | Renamed of t | Retired | Unknown
+
+val resolve : Rule_id.t -> resolution
+(** How to read an ID in config. Only a rename transfers a level. Retired IDs have no direct
+    successor and must never be treated as spelling mistakes. *)
 
 val catalogue : unit -> t list
 (** Every defined rule, by ID. *)

@@ -419,8 +419,16 @@ let rec check path kind (c : Config.t) =
   | Level_map, Object l ->
       List.concat_map
         (fun (k, (m : Config.member)) ->
-          (match Rule_id.of_string k with
-            | Ok id when match Rule.find id with Some r -> Rule.fixed r | None -> false ->
+          let unused fix =
+            [
+              Rule.report Site_rules.config_unused ~at:(Config.location m.key_origin)
+                (Printf.sprintf "%s.%s names no rule lfm has." path k)
+                ~fix;
+            ]
+          in
+          let catalogue = "lfm rules lists every rule ID." in
+          (match Result.map Rule.resolve (Rule_id.of_string k) with
+            | Ok (Active r) when Rule.fixed r ->
                 [
                   Rule.report Base_rules.config_invalid ~at:(Config.location m.key_origin)
                     (Printf.sprintf
@@ -433,25 +441,24 @@ let rec check path kind (c : Config.t) =
                           them."
                          k);
                 ]
-            | Ok id when Rule.find id <> None -> []
-            | Ok _ when Rule.renamed k <> None ->
-                let now = Rule_id.to_string (Rule.id (Option.get (Rule.renamed k))) in
+            | Ok (Active _) -> []
+            | Ok (Renamed r) ->
+                let now = Rule_id.to_string (Rule.id r) in
                 [
                   Rule.report Site_rules.config_unused ~at:(Config.location m.key_origin)
                     (Printf.sprintf "%s.%s is a former rule ID: lfm calls it %s now." path k now)
                     ~fix:(Printf.sprintf "Write %s instead." now);
                 ]
-            | Ok _ ->
-                (* A level for a rule lfm does not have changes nothing: said, with the nearest. *)
+            | Ok Retired ->
+                unused
+                  (if k = "book.pdf" then "Remove rules.book.pdf. lfm builds PDFs without Chrome."
+                   else catalogue)
+            | Ok Unknown ->
                 let ids = List.map (fun r -> Rule_id.to_string (Rule.id r)) (Rule.catalogue ()) in
-                [
-                  Rule.report Site_rules.config_unused ~at:(Config.location m.key_origin)
-                    (Printf.sprintf "%s.%s names no rule lfm has." path k)
-                    ~fix:
-                      (match Fuzzy.closest ~max:3 k ids with
-                      | Some r -> Printf.sprintf "Did you mean %s?" r
-                      | None -> "lfm rules lists every rule ID.");
-                ]
+                unused
+                  (match Fuzzy.closest ~max:3 k ids with
+                  | Some r -> Printf.sprintf "Did you mean %s?" r
+                  | None -> catalogue)
             | Error why ->
                 [
                   at m.v Base_rules.config_invalid
@@ -1017,3 +1024,34 @@ let%test "a key lfm knows for other products says where this one's value lives" 
   with
   | f :: _ -> Text.contains f "concept.md"
   | [] -> false
+
+let%test "retired rules keep their key positions and never suggest unrelated settings" =
+  let check_id name fix =
+    let src =
+      Printf.sprintf {|{"title":"t","description":"d","language":"en","rules":{
+  "%s":"off"}}|}
+        name
+    in
+    match validate ~site:true (cfg "lfm.json" src) with
+    | [ d ] ->
+        d.rule = Rule.id Site_rules.config_unused
+        && d.location = Some (Diagnostic.file ~line:2 ~column:3 "lfm.json")
+        && d.message = "rules." ^ name ^ " names no rule lfm has."
+        && d.fix = fix
+    | _ -> false
+  in
+  check_id "book.pdf" "Remove rules.book.pdf. lfm builds PDFs without Chrome."
+  && List.for_all
+       (fun name ->
+         Rule.resolve (Rule_id.v name) = Retired && check_id name "lfm rules lists every rule ID.")
+       [
+         "links.literal";
+         "template.browser-data";
+         "release.browser";
+         "release.lighthouse";
+         "release.pending";
+         "release.validate";
+         "lighthouse.run";
+         "template.inactive";
+       ]
+  && check_id "config.unsed" "Did you mean config.unused?"

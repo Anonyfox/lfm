@@ -59,13 +59,11 @@ let levels (v : J.t) : Json.t =
              let id =
                match Rule_id.of_string k.name with
                | Ok id -> (
-                   match Rule.find id with
-                   | Some r when Rule.fixed r -> None
-                   | Some _ -> Some k.name
-                   | None -> (
-                       match Rule.renamed k.name with
-                       | Some r -> Some (Rule_id.to_string (Rule.id r))
-                       | None -> Some k.name))
+                   match Rule.resolve id with
+                   | Active r when Rule.fixed r -> None
+                   | Renamed r -> Some (Rule_id.to_string (Rule.id r))
+                   (* Preserve unsupported keys for a positioned config finding. *)
+                   | Active _ | Retired | Unknown -> Some k.name)
                | Error _ -> Some k.name
              in
              match id with
@@ -702,3 +700,7 @@ let%test
                | v -> v))
            configs s.pages)
     (real_projects ())
+
+let%test "a retired level stays at its own key, even next to a similar live ID" =
+  show (go {|{"build":{"validation":{"rules":{"book.pdf":"off","book.epub":"warn"}}}}|}).config
+  = {|{"rules":{"book.pdf":"off","book.epub":"warn"}}|}

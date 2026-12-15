@@ -39,7 +39,24 @@ let rename old r =
   if Hashtbl.mem defined old then invalid_arg ("Rule.rename: " ^ old ^ " is still a rule");
   Hashtbl.replace renames old r
 
-let renamed old = Hashtbl.find_opt renames old
+(* Rule IDs carried over (section 6). A retired ID has no rule to transfer its
+   severity to. Even a close spelling can govern something quite different. *)
+type resolution = Active of t | Renamed of t | Retired | Unknown
+
+let resolve id =
+  match find id with
+  | Some r -> Active r
+  | None -> (
+      let name = Rule_id.to_string id in
+      match Hashtbl.find_opt renames name with
+      | Some r -> Renamed r
+      | None -> (
+          match name with
+          | "links.literal" | "template.browser-data" | "release.browser" | "release.lighthouse"
+          | "release.pending" | "release.validate" | "lighthouse.run" | "book.pdf"
+          | "template.inactive" ->
+              Retired
+          | _ -> Unknown))
 
 let catalogue () =
   Hashtbl.fold (fun _ r acc -> r :: acc) defined []
