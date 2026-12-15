@@ -1156,24 +1156,49 @@ pub(crate) struct Probe {
 /// What each rendered element shows of motion: its opacity and its transforms as computed, and the
 /// animations it and its ::before and ::after run. An entrance that a class starts ends at rest, so
 /// only the animation it runs tells the positions apart.
-fn motion_state(doc: &BaseDocument) -> HashMap<NodeId, (u16, String)> {
-    use style::properties::{LonghandId, PropertyDeclarationId};
-    let get = |st: &style::properties::ComputedValues, l: LonghandId| st.computed_value_to_string(PropertyDeclarationId::Longhand(l));
+/// What [motion_state] has read before in this walk: each style's motion values by the style
+/// itself (Stylo shares one style among elements styled alike and keeps it across restyles that do
+/// not change it; each entry keeps its style alive, so no address is reused), and each state's
+/// text by a number, so states compare as numbers.
+#[derive(Default)]
+struct MotionSeen {
+    styles: HashMap<usize, (style::servo_arc::Arc<style::properties::ComputedValues>, String, String)>,
+    texts: HashMap<String, u32>,
+}
+
+impl MotionSeen {
+    /// A style's transforms and animation name, and its animation name alone.
+    fn of(&mut self, st: &style::servo_arc::Arc<style::properties::ComputedValues>) -> (&str, &str) {
+        use style::properties::{LonghandId, PropertyDeclarationId};
+        let e = self.styles.entry(&**st as *const _ as usize).or_insert_with(|| {
+            let get = |l: LonghandId| st.computed_value_to_string(PropertyDeclarationId::Longhand(l));
+            let all = [LonghandId::Transform, LonghandId::Translate, LonghandId::Rotate, LonghandId::Scale, LonghandId::AnimationName]
+                .iter().map(|&l| get(l)).collect::<Vec<_>>().join(" ");
+            (st.clone(), all, get(LonghandId::AnimationName))
+        });
+        (&e.1, &e.2)
+    }
+}
+
+fn motion_state(doc: &BaseDocument, seen: &mut MotionSeen) -> HashMap<NodeId, (u16, u32)> {
+    let mut t = String::new();
     crate::style::elements(doc).into_iter().filter_map(|n| {
         let node = doc.get_node(n)?;
         let st = node.primary_styles()?;
         if st.get_box().display.is_none() { return None; }
-        let mut t: String = [LonghandId::Transform, LonghandId::Translate, LonghandId::Rotate, LonghandId::Scale, LonghandId::AnimationName].iter()
-            .map(|&l| get(&st, l)).collect::<Vec<_>>().join(" ");
+        t.clear();
+        t.push_str(seen.of(&st).0);
         // What a scroll scene writes: its inline style (a custom property such as --progress).
         if let Some(style) = node.element_data().and_then(|e| e.attr(local_name!("style"))) { t.push_str(" | "); t.push_str(style); }
         for p in [node.before(), node.after()].into_iter().flatten() {
             if let Some(ps) = doc.get_node(p).and_then(|p| p.primary_styles()) {
                 t.push_str(" | ");
-                t.push_str(&get(&ps, LonghandId::AnimationName));
+                t.push_str(seen.of(&ps).1);
             }
         }
-        Some((n, ((st.get_effects().opacity * 100.0).round() as u16, t)))
+        let next = seen.texts.len() as u32;
+        let id = *seen.texts.entry(t.clone()).or_insert(next);
+        Some((n, ((st.get_effects().opacity * 100.0).round() as u16, id)))
     }).collect()
 }
 
@@ -1362,10 +1387,11 @@ pub(crate) fn probe(mut doc: HtmlDocument, ids: &[NodeId], html: &str, base: &st
             let mut frames: Vec<(f64, bool)> = Vec::new();
             // What moves is watched at the phone and the widest screen: a scene may exist at one only.
             let at_phone = [w, h] == phone || Some(&[w, h]) == viewports.last();
-            let mut states: Vec<HashMap<NodeId, (u16, String)>> = Vec::new();
+            let mut states: Vec<HashMap<NodeId, (u16, u32)>> = Vec::new();
+            let mut motion_seen = MotionSeen::default();
             let mut judge = |doc: &mut HtmlDocument, s: f64| {
                 if let Some(faint) = screen_shows(doc, w as f64, h as f64) { frames.push((s, faint)) }
-                if at_phone { states.push(motion_state(doc)); }
+                if at_phone { states.push(motion_state(doc, &mut motion_seen)); }
             };
             let (_, r) = crate::util::prof("p walk run", || run(fresh, &first, Setup { base, net: net.clone(), viewport: [w, h], reduce: false, css_offset: 0.0, until: SETTLE_MS, walk: Some(&mut judge), poke: false }));
             if at_phone {
