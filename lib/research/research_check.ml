@@ -957,3 +957,59 @@ let%test "a made-up source and a stray file in research are named" =
        (strays ~dir:"research"
           [ R.voices_file; R.competitors_file; "design-notes.md"; ".DS_Store" ])
      = 1
+
+let%fixture short_sample ?(total = 10) ~platform_count ~day_count ~dated () =
+  let platform i = if i <= platform_count then "Forum" else Printf.sprintf "Other%d" i in
+  let posted i =
+    if i > dated then "2026-05"
+    else if i <= day_count then "2026-05-01"
+    else Printf.sprintf "2026-05-%02d" i
+  in
+  let voices =
+    replace
+      (voices_of ~platform ~posted total)
+      "unreachable: none" "unreachable: none · shortfall: few public discussions"
+  in
+  let ds, summary, _ = check ~voices () in
+  let dominance =
+    List.filter
+      (fun (d : Diagnostic.t) ->
+        d.rule = Rule.id balance
+        && (Text.contains d.message "come from" || Text.contains d.message "were posted on"))
+      ds
+  in
+  ( summary.shortfalls = [ "few public discussions" ]
+    && List.exists
+         (fun (d : Diagnostic.t) ->
+           d.rule = Rule.id balance && Text.contains d.message "half the minimums")
+         ds,
+    dominance )
+
+let%test "shortfall keeps the 40% platform ceiling from the tenth voice" =
+  let sample total platform_count =
+    short_sample ~total ~platform_count ~day_count:3 ~dated:total ()
+  in
+  sample 9 5 = (true, [])
+  && sample 10 4 = (true, [])
+  && sample 10 5
+     = ( true,
+         [
+           Rule.at balance
+             (Filename.concat "research" R.voices_file)
+             ~line:3 "5 of 10 voices (50%) come from forum."
+             ~fix:
+               "Keep any one platform at or below 40% so one corner of the market cannot dominate.";
+         ] )
+
+let%test "shortfall keeps the 30% day ceiling from the tenth full date, ignoring partial dates" =
+  let sample dated day_count = short_sample ~platform_count:4 ~dated ~day_count () in
+  sample 9 4 = (true, [])
+  && sample 10 3 = (true, [])
+  && sample 10 4
+     = ( true,
+         [
+           Rule.at balance
+             (Filename.concat "research" R.voices_file)
+             ~line:3 "4 of 10 dated voices were posted on 2026-05-01."
+             ~fix:"One thread or campaign dominates; spread across sources and time.";
+         ] )

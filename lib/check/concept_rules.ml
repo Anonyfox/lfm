@@ -303,11 +303,13 @@ let checks = [ fidelity_check ]
 
 (* ── Tests ── *)
 
-let%fixture held ?(families = [ "Recursive, system-ui, sans-serif" ])
+let%fixture held ?(lang = "en") ?(families = [ "Recursive, system-ui, sans-serif" ])
     ?(colors = [ "#1b1f2a"; "#f3f4f6"; "#e8a33d" ]) ?(imagery = 0) ?(use = []) ?(avoid = []) body =
   let html =
-    {|<!doctype html><html lang="en"><head><style>:root{--display:Recursive, system-ui, sans-serif}
+    Printf.sprintf
+      {|<!doctype html><html lang="%s"><head><style>:root{--display:Recursive, system-ui, sans-serif}
       body{background:#1b1f2a;color:#f3f4f6;font-family:var(--display)} a{color:#e8a33d}</style></head><body>|}
+      lang
     ^ body ^ "</body></html>"
   in
   let p = Probe.page ~styled:true html in
@@ -376,3 +378,13 @@ let%test
        "says to use \"zombie day\""
   && held ~use:[ "plan your week" ] "<main><p>Then plan your whole week.</p></main>" = []
   && held ~use:[ "rota plan" ] "<main><p>The rota planned for you.</p></main>" = []
+
+let%test "fidelity allows five intervening words and keeps their order" =
+  in_order "geht er seit Tag drei noch auf" "geht auf"
+  && (not (in_order "geht er seit Tag drei immer noch auf" "geht auf"))
+  && not (in_order "auf geht" "geht auf")
+
+let%test "an English inflection is only a near match on a German page [budget 400ms: styled pages]"
+    =
+  let copy lang = held ~lang ~use:[ "rota plan" ] "<main><p>The rota planned for you.</p></main>" in
+  copy "en" = [] && copy "de" = [ "concept.md says to use \"rota plan\"; the page never does." ]
