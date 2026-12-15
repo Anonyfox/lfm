@@ -73,37 +73,37 @@ never read the real user cache, home or state directory (today `TestImageLinksSu
 fails on a machine whose user cache holds earlier artifacts). Fuzzing and any browser-backed test run on
 demand or nightly, never on every push.
 
-#### C1/C2 status on 2026-12-15 · Apple M5, 10 cores, 32 GiB, macOS 26.5.2
+#### C1/C2 status on 2026-12-15–16 · Apple M5, 10 cores, 32 GiB, macOS 26.5.2
 
-Wall milliseconds, median of five on a **loaded** development machine. Load is the range
-of one-minute averages at sample start. These are diagnostic results. The idle run needs a
-quiet machine. `bench/targets` waits for at least 80% CPU idle before each sample by default.
+Wall milliseconds, median of five. Each sample starts after at least 80% CPU idle over
+350 ms. Min idle is the lowest such reading for the row. Load is the range of one-minute
+averages at sample start. Other jobs can start during a measurement.
 The guard column is the separate per-push regression threshold in `bench/budgets.ml`.
 A star marks a different workload. See [the runner](../bench/targets.md) for the fixtures.
 
-| Work | Target ms | Actual ms | Guard ms | Load |
-| --- | ---: | ---: | ---: | ---: |
-| --help | 10 | 10.84 | 10 | 17.5–17.5 |
-| standalone cold | 50 | 101.84 | 50 | 16.5–17.5 |
-| check file | 50 | 56.66 | — | 16.5–16.5 |
-| 150 cold | 1000 | 1518.41 | 1000 | 16.0–16.5 |
-| 150 unchanged | 500 | 1233.66 | 500 | 16.2–17.3 |
-| printable | ~1 | 44.28 | 1000* | 16.2–16.4 |
-| book | ~200 | 1519.02 | 2000* | 15.9–16.4 |
-| .xlsx | 20 | 281.89 | 180* | 15.4–15.9 |
-| .docx | 20 | 205.67 | 250* | 15.4–15.4 |
-| .pptx | 20 | 648.11 | 1000* | 15.1–15.1 |
-| save to browser load | 50 | 36.42 | — | 14.2–14.2 |
-| hook unchanged | 100 | 16.12 | — | 13.7–14.2 |
-| edit to first error | 100+build | 30.58 | — | 13.7–13.7 |
-| 135 cold | 1000 | 19535.83 | 1000* | 18.5–20.6 |
-| 135 unchanged | 500 | 14313.58 | 500* | 14.6–16.9 |
-| 135 index cold | 50 | 1485.81 | 50* | 17.4–18.1 |
-| clean OCaml build | 30000 | 44208.61 | — | 16.6–25.1 |
-| incremental build | 1000 | 3092.93 | — | 24.6–27.1 |
-| warm parallel suite | 10000 | 17662.40 | — | 17.6–24.6 |
-| Linux push CI | 1 job, 180000 | no hosted timings | — | — |
-| macOS CI | release tags and nightly Office | release workflow, no nightly Office job | — | — |
+| Work | Target ms | Actual ms | Guard ms | Load | Min idle |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| --help | 10 | 18.50 | 10 | 9.7–9.7 | 88% |
+| standalone cold | 50 | 48.56 | 50 | 9.1–9.1 | 82% |
+| check file | 50 | 36.27 | — | 8.3–9.1 | 82% |
+| 150 cold | 1000 | 710.51 | 1000 | 8.3–8.3 | 80% |
+| 150 unchanged | 500 | 641.22 | 500 | 7.5–8.0 | 84% |
+| printable | ~1 | 33.21 | 1000* | 7.8–7.8 | 80% |
+| book | ~200 | 623.81 | 2000* | 6.8–7.8 | 80% |
+| .xlsx | 20 | 112.02 | 180* | 5.8–6.8 | 81% |
+| .docx | 20 | 105.84 | 250* | 5.6–5.8 | 80% |
+| .pptx | 20 | 334.40 | 1000* | 5.6–6.0 | 82% |
+| save to browser load | 50 | 34.23 | — | 5.7–5.8 | 81% |
+| hook unchanged | 100 | 18.86 | — | 5.5–5.9 | 82% |
+| edit to first error | 100+build | 19.29 | — | 5.1–5.5 | 82% |
+| 135 cold | 1000 | 16272.88 | 1000* | 5.4–11.6 | 80% |
+| 135 unchanged | 500 | 12968.95 | 500* | 9.1–13.1 | 81% |
+| 135 index cold | 50 | 987.11 | 50* | 7.4–8.6 | 80% |
+| clean OCaml build | 30000 | 37832.98 | — | 7.6–20.1 | 81% |
+| incremental build | 1000 | 1380.49 | — | 12.8–16.3 | 81% |
+| warm parallel suite | 10000 | 11925.89 | — | 9.9–12.8 | 82% |
+| Linux push CI | 1 job, 180000 | no hosted timings | — | — | — |
+| macOS CI | release tags and nightly Office | release workflow, no nightly Office job | — | — | — |
 
 The 150-page site is generated. The 135-page copy is the real workload against the same
 site goals. It reports 5,840 findings and cannot publish. Unchanged means a new process
