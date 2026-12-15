@@ -268,12 +268,12 @@ val box : doc -> variant:int -> int -> float * float * float * float
     inside an inline SVG, the bounds usvg paints (none for what is never painted, such as [defs] or
     [title]). *)
 
-
 val box_at : doc -> variant:int -> int -> int -> float
 (** One number of {!box}: 0 x, 1 y, 2 width, 3 height; nothing allocated where it is inlined. *)
 
 val covers : doc -> variant:int -> int -> float -> float -> bool
 (** The point lies in the element's {!box} (its edges included); nothing allocated. *)
+
 val paint : doc -> variant:int -> int -> int
 (** Where the element comes in the order Blitz paints (stacking contexts, z-index, tree order): of
     two elements where neither holds the other, the higher paints on top. [-1] when not painted. *)

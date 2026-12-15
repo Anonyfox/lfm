@@ -12,7 +12,11 @@
 
 (rule
  (alias bench)
- (deps bennett.txt)
+ (deps
+  bennett.txt
+  (source_tree ../lib/document/testdata/club)
+  (source_tree ../lib/deck/testdata/briefing)
+  (source_tree ../lib/paper/testdata/example))
  (action
   (run %{exe:budgets.exe} %{exe:../bin/main.exe})))
 
