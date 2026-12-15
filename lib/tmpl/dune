@@ -1,6 +1,10 @@
 (library
  (name lfm_tmpl)
- (private_modules expression_tokens expression_parser)
+ (private_modules
+  render_error
+  render_escape
+  expression_tokens
+  expression_parser)
  (libraries lfm_base lfm_html fennec_hunt_prop lfm_testkit)
  (flags
   (:standard -open Lfm_html))
