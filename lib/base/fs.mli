@@ -25,6 +25,10 @@ val settled : now:float -> stamp -> bool
     within its timestamps' granularity without its stamp showing it (git's "racily clean" files): a
     result computed from it is used, never kept. *)
 
+val read_age : now:float -> stamp -> [ `Settled | `Recent | `Racy ]
+(** [let age = read_age ~now] captures the run's start on this filesystem. A recent read needs a
+    digest. A racy read may have changed during the run. *)
+
 val write_atomic : ?readonly:bool -> ?through_link:bool -> ?durable:bool -> string -> string -> unit
 (** Write beside the target and rename over it: readers see the old file or the new, never half.
     With [readonly], remove write bits before installing an immutable cache entry. The parent folder

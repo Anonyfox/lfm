@@ -162,6 +162,19 @@ let stamp_of_text t =
 
 let settled ~now s = s.mtime < now -. 2. && s.ctime < now -. 2.
 
+let read_age ~now =
+  (* The wall clock can give the last write and the start of the run the
+     same tick. Only the memory backend has a precise replacement order. *)
+  match Thread_local.get backend with
+  | None ->
+      fun s ->
+        if settled ~now s then `Settled
+        else if s.mtime >= now || s.ctime >= now then `Racy
+        else `Recent
+  | Some tree ->
+      let first = Memory_fs.next_inode tree in
+      fun s -> if s.ino >= first then `Racy else if settled ~now s then `Settled else `Recent
+
 let%test "a stamp round-trips as text; a file changed just now is not settled" =
   let s = { size = 3; mtime = 1.5; ctime = 1.75; ino = 7; dev = 1 } in
   stamp_of_text (stamp_text s) = Some s

@@ -66,7 +66,7 @@ let related t d = Option.value ~default:[] (Hashtbl.find_opt t.related d)
 type run = {
   trace : trace option;
   scope : string;
-  start : float;
+  age : Fs.stamp -> [ `Settled | `Recent | `Racy ];
   generated : (string, Fs.stamp) Hashtbl.t;
   guard : Mutex.t;
   mutable snapshot : Snapshot.t option;
@@ -192,7 +192,7 @@ let sources dir =
   Fs.files_under ~follow:true dir
   |> List.iter (fun rel -> ignore (Fs.stamp (Filename.concat dir rel)))
 
-let run ?trace ~scope ~ambient f =
+let run_with_clock clock ?trace ~scope ~ambient f =
   match Thread_local.get current with
   | Some r when r.scope = scope && r.ambient = ambient -> f ()
   | _ ->
@@ -204,7 +204,7 @@ let run ?trace ~scope ~ambient f =
           generated = Hashtbl.create 16;
           guard = Mutex.create ();
           snapshot = None;
-          start = Unix.gettimeofday ();
+          age = Fs.read_age ~now:(clock ());
         }
       in
       (* A cancelled run continues in the same generation. It may never
@@ -212,6 +212,8 @@ let run ?trace ~scope ~ambient f =
       let result = with_run (Some r) f in
       advance scope;
       result
+
+let run ?trace ~scope ~ambient f = run_with_clock Unix.gettimeofday ?trace ~scope ~ambient f
 
 (* A content-addressed file we just installed atomically is complete before its
    first read. Only that exact stamp qualifies. Replacements remain racy. *)
@@ -295,26 +297,30 @@ let compute ?(keep = fun _ -> true) memo page input make =
         in
         let digest =
           match event with
-          | Fs.Lookup (Some s) when not (Fs.settled ~now:run.start s) -> (
-              if Mutex.protect run.guard (fun () -> Hashtbl.find_opt run.generated file = Some s)
-              then None
-              else if s.mtime >= run.start || s.ctime >= run.start then (
-                Atomic.set stable false;
-                None)
-              else
-                match bytes with
-                | Some b -> Some (Digest.string b)
-                | None -> (
-                    if
-                      try (Fs.observing_with None (fun () -> Fs.stat file)).st_kind <> Unix.S_REG
-                      with Unix.Unix_error _ -> true
-                    then None
-                    else
-                      match hash file with
-                      | None ->
-                          Atomic.set stable false;
-                          None
-                      | d -> d))
+          | Fs.Lookup (Some s) -> (
+              match run.age s with
+              | `Settled -> None
+              | _
+                when Mutex.protect run.guard (fun () ->
+                         Hashtbl.find_opt run.generated file = Some s) ->
+                  None
+              | `Racy ->
+                  Atomic.set stable false;
+                  None
+              | `Recent -> (
+                  match bytes with
+                  | Some b -> Some (Digest.string b)
+                  | None -> (
+                      if
+                        try (Fs.observing_with None (fun () -> Fs.stat file)).st_kind <> Unix.S_REG
+                        with Unix.Unix_error _ -> true
+                      then None
+                      else
+                        match hash file with
+                        | None ->
+                            Atomic.set stable false;
+                            None
+                        | d -> d)))
           | _ -> None
         in
         let watched =
@@ -407,6 +413,41 @@ let%test "a missing read, a directory listing, and a change of options each inva
   && found = (Some "a", [ "page.js" ])
   && more = (Some "a", [ "new"; "page.js" ])
   && variant = more && !calls = 4
+
+let%test "a memory write and the next run can share a clock tick without losing the entry" =
+  Fs.with_temp_tree "stage" @@ fun scope ->
+  let file = Filename.concat scope "package.json" and memo = create () in
+  let build f =
+    let tick = (Option.get (Fs.stamp file)).mtime in
+    run_with_clock (fun () -> tick) ~scope ~ambient:"a" f
+  in
+  let calls = ref 0 in
+  let load () =
+    get memo file () (fun () ->
+        incr calls;
+        Fs.read_exn file)
+  in
+  Fs.write_atomic file "one";
+  assert (build load = "one");
+  assert (build load = "one" && !calls = 1);
+  Fs.write_atomic file "two";
+  assert (build load = "two" && !calls = 2);
+  (* A write after the run started must still prevent insertion. *)
+  let during =
+    build (fun () ->
+        Fs.write_atomic file "new";
+        load ())
+  in
+  during = "new" && build (fun () -> find memo file ()) = None
+
+let%test "a disk stamp equal to the run's start is still racy" =
+  Lfm_testkit.with_temp_dir "stage" @@ fun scope ->
+  let file = Filename.concat scope "a" and memo = create () in
+  Fs.write_atomic file "one";
+  let s = Option.get (Fs.stamp file) in
+  let build f = run_with_clock (fun () -> max s.mtime s.ctime) ~scope ~ambient:"a" f in
+  build (fun () -> get memo file () (fun () -> Fs.read_exn file)) = "one"
+  && build (fun () -> find memo file ()) = None
 
 let%test "recent equal stamps require equal bytes and a future stamp never survives a run" =
   Lfm_testkit.with_temp_dir "lfm-race" @@ fun scope ->

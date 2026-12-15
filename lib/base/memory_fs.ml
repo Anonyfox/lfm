@@ -7,6 +7,10 @@ type t = { nodes : (string, node) Hashtbl.t; guard : Mutex.t }
 let serial = Atomic.make 1
 let fresh () = Atomic.fetch_and_add serial 1
 
+(* Every replacement allocates its inode under the tree lock. Taking the
+   boundary under that same lock orders it with publication of the node. *)
+let next_inode t = Mutex.protect t.guard (fun () -> Atomic.get serial)
+
 let node ~readonly data =
   let ino = fresh () and dir = Option.is_none data in
   let now = Unix.gettimeofday () in
