@@ -12,6 +12,7 @@
 
 (library
  (name lfm_spreadsheet)
+ (private_modules xlsx_xml xlsx_notes)
  (libraries
   lfm_base
   lfm_lang

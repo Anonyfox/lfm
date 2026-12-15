@@ -65,15 +65,8 @@ type formula_cell = {
 type t = { parts : (string * string) list; formulas : formula_cell list }
 
 let list_sheet = "Lists"
-let esc = Xml.escape
-let decl = {|<?xml version="1.0" encoding="UTF-8" standalone="yes"?>|} ^ "\n"
-let ns_main = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
-let ns_r = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
-let ns_rel = "http://schemas.openxmlformats.org/package/2006/relationships"
-let ns_a = "http://schemas.openxmlformats.org/drawingml/2006/main"
-let ns_c = "http://schemas.openxmlformats.org/drawingml/2006/chart"
-let ns_xdr = "http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing"
-let rel_type t = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/" ^ t
+
+open Xlsx_xml
 
 (* ── Styles: one cell format per type, style and rule, ids in a stable sorted order ── *)
 
@@ -263,11 +256,6 @@ let string_id s text =
       Strings.replace s.table text i;
       s.order <- text :: s.order;
       i
-
-(* A text as <t>, keeping its outer spaces when it has them. *)
-let t_element t =
-  let space = t <> "" && (Text.is_space t.[0] || Text.is_space t.[String.length t - 1]) in
-  (if space then {|<t xml:space="preserve">|} else "<t>") ^ Xml.excel_text t ^ "</t>"
 
 let sst_xml s =
   let b = Buffer.create 4096 in
@@ -905,35 +893,9 @@ let write ~created pal (fill : Fill.t) =
       incr comments_n;
       let n = !comments_n in
       let cs = List.rev !comments in
-      let x = Buffer.create 1024 in
-      Buffer.add_string x decl;
-      Buffer.add_string x
-        (Printf.sprintf
-           {|<comments xmlns="%s"><authors><author>lfm</author></authors><commentList>|} ns_main);
-      List.iter
-        (fun (c, r, note) ->
-          Buffer.add_string x
-            (Printf.sprintf {|<comment ref="%s" authorId="0"><text>%s</text></comment>|}
-               (Ast.cell_name c r) (t_element note)))
-        cs;
-      Buffer.add_string x "</commentList></comments>";
-      part (Printf.sprintf "xl/comments%d.xml" n) (Buffer.contents x);
+      part (Printf.sprintf "xl/comments%d.xml" n) (Xlsx_notes.comments cs);
       override (Printf.sprintf "/xl/comments%d.xml" n) (ct "spreadsheetml.comments+xml");
-      let v = Buffer.create 1024 in
-      Buffer.add_string v
-        (Printf.sprintf
-           {|<xml xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel"><o:shapelayout v:ext="edit"><o:idmap v:ext="edit" data="%d"/></o:shapelayout><v:shapetype id="_x0000_t202" coordsize="21600,21600" o:spt="202" path="m,l,21600r21600,l21600,xe"><v:stroke joinstyle="miter"/><v:path gradientshapeok="t" o:connecttype="rect"/></v:shapetype>|}
-           n);
-      List.iteri
-        (fun k (c, r, _) ->
-          Buffer.add_string v
-            (Printf.sprintf
-               {|<v:shape id="_x0000_s%d" type="#_x0000_t202" style="position:absolute;margin-left:80pt;margin-top:2pt;width:160pt;height:60pt;z-index:%d;visibility:hidden" fillcolor="#ffffe1" o:insetmode="auto"><v:fill color2="#ffffe1"/><v:shadow on="t" color="black" obscured="t"/><v:path o:connecttype="none"/><v:textbox style="mso-direction-alt:auto"><div style="text-align:left"></div></v:textbox><x:ClientData ObjectType="Note"><x:MoveWithCells/><x:SizeWithCells/><x:Anchor>%d, 15, %d, 2, %d, 15, %d, 16</x:Anchor><x:AutoFill>False</x:AutoFill><x:Row>%d</x:Row><x:Column>%d</x:Column></x:ClientData></v:shape>|}
-               ((n * 1024) + k + 1)
-               (k + 1) c (r - 1) (c + 2) (r + 3) (r - 1) (c - 1)))
-        cs;
-      Buffer.add_string v "</xml>";
-      part (Printf.sprintf "xl/drawings/vmlDrawing%d.vml" n) (Buffer.contents v);
+      part (Printf.sprintf "xl/drawings/vmlDrawing%d.vml" n) (Xlsx_notes.drawing n cs);
       let vml = rel "vmlDrawing" (Printf.sprintf "../drawings/vmlDrawing%d.vml" n) in
       ignore (rel "comments" (Printf.sprintf "../comments%d.xml" n));
       add (Printf.sprintf {|<legacyDrawing r:id="%s"/>|} vml)
