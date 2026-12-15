@@ -884,6 +884,8 @@ fn measure_grounds(doc: &mut BaseDocument, laid: Laid, texts: &mut [RootText], w
     }
     let canvas = if dark_canvas { [18.0f32, 18.0, 18.0] } else { [255.0f32, 255.0, 255.0] };
     let lin = |c: f32| { let c = c / 255.0; if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) } };
+    // An opaque pixel's channels are whole numbers: their linear values, once each.
+    let lin_u8: [f32; 256] = std::array::from_fn(|v| lin(v as f32));
     blitz_paint::set_paint_text(false);
     for (top, bottom, list) in bands {
         let top = top.max(0.0).floor();
@@ -908,10 +910,14 @@ fn measure_grounds(doc: &mut BaseDocument, laid: Laid, texts: &mut [RootText], w
             for y in 0..h {
                 for x in 0..w {
                     let i = 4 * ((y0 as usize + y) * pw as usize + x0 as usize + x);
-                    let a = buf[i + 3] as f32 / 255.0;
-                    // Premultiplied: what is left of the canvas shows through.
-                    let c = |k: usize| buf[i + k] as f32 + (1.0 - a) * canvas[k];
-                    lum[y * w + x] = 0.2126 * lin(c(0)) + 0.7152 * lin(c(1)) + 0.0722 * lin(c(2));
+                    lum[y * w + x] = if buf[i + 3] == 255 {
+                        0.2126 * lin_u8[buf[i] as usize] + 0.7152 * lin_u8[buf[i + 1] as usize] + 0.0722 * lin_u8[buf[i + 2] as usize]
+                    } else {
+                        let a = buf[i + 3] as f32 / 255.0;
+                        // Premultiplied: what is left of the canvas shows through.
+                        let c = |k: usize| buf[i + k] as f32 + (1.0 - a) * canvas[k];
+                        0.2126 * lin(c(0)) + 0.7152 * lin(c(1)) + 0.0722 * lin(c(2))
+                    };
                 }
             }
             // The ground as a reader sees it under strokes of this size: grain finer than a
@@ -920,10 +926,14 @@ fn measure_grounds(doc: &mut BaseDocument, laid: Laid, texts: &mut [RootText], w
             let font = owner_font(doc, ids, size).unwrap_or(16.0);
             let radius = ((font * 0.25 * SCALE as f32).round() as usize).max(1);
             let lum = box_blur(&lum, w, h, radius);
+            // The 10th, 50th and 90th percentiles, each selected where a sort would put it.
             let mut lums = lum;
-            lums.sort_by(|a, b| a.total_cmp(b));
-            let at = |q: f32| lums[(((lums.len() - 1) as f32) * q).round() as usize];
-            texts[ti].grounds[ri] = [at(0.1), at(0.5), at(0.9)];
+            let rank = |q: f32| (((lums.len() - 1) as f32) * q).round() as usize;
+            let (k1, k2, k3) = (rank(0.1), rank(0.5), rank(0.9));
+            lums.select_nth_unstable_by(k1, |a, b| a.total_cmp(b));
+            if k2 > k1 { lums[k1 + 1..].select_nth_unstable_by(k2 - k1 - 1, |a, b| a.total_cmp(b)); }
+            if k3 > k2 { lums[k2 + 1..].select_nth_unstable_by(k3 - k2 - 1, |a, b| a.total_cmp(b)); }
+            texts[ti].grounds[ri] = [lums[k1], lums[k2], lums[k3]];
         }
     }
     blitz_paint::set_paint_text(true);
