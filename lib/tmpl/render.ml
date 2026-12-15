@@ -1277,8 +1277,8 @@ let%test "refuse only ambiguous remainders, membership and sort order with a pos
   && r "{{ ['ä','Ä','b'] | sort(case_sensitive=true) | join }}" = Ok "bÄä"
 
 let%test
-    "the accepted language agrees with MiniJinja [budget 5000ms: thousands of framed differential \
-     renders]" =
+    "the accepted language agrees with MiniJinja [budget 1500ms: about 10,800 streamed \
+     differential renders]" =
   Differential.run ~render:(fun ~file ~globals ~components ns ->
       let site = List.assoc "site" globals in
       let env = make_env ~globals ~components ~site () in

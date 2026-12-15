@@ -60,21 +60,34 @@ let%fixture components () =
            "{% macro " ^ name ^ "(" ^ arg ^ ") %}" ^ body ^ "{% endmacro %}" ))
        definitions)
 
-let%fixture with_oracle macros run =
+(* Every request is streamed by a writer domain while the answers are read in order: one round
+   trip per template would make the test wait on the scheduler, not on either engine. *)
+let%fixture oracle macros requests =
   let open Lfm_base in
   let exe = "../../test/tmpl/minijinja" in
   let ic, oc = Unix.open_process_args exe [| exe |] in
-  Fun.protect ~finally:(fun () ->
-      if Unix.close_process (ic, oc) <> Unix.WEXITED 0 then
-        failwith "MiniJinja oracle exited unsuccessfully")
-  @@ fun () ->
   let prefix = String.concat "" macros in
-  run (fun context src ->
-      Printf.fprintf oc "[%s,%s]\n%!" (Json.to_string (`String (prefix ^ src))) context;
-      match Json.of_string (input_line ic) with
-      | Ok (`Assoc [ ("output", `String text) ]) -> Ok text
-      | Ok (`Assoc [ ("error", `String error) ]) -> Error error
-      | _ -> failwith "Malformed MiniJinja response")
+  let writer =
+    Domain.spawn (fun () ->
+        List.iter
+          (fun (context, src) ->
+            Printf.fprintf oc "[%s,%s]\n" (Json.to_string (`String (prefix ^ src))) context)
+          requests;
+        flush oc)
+  in
+  let answers =
+    Fun.protect ~finally:(fun () -> Domain.join writer) @@ fun () ->
+    List.map
+      (fun _ ->
+        match Json.of_string (input_line ic) with
+        | Ok (`Assoc [ ("output", `String text) ]) -> Ok text
+        | Ok (`Assoc [ ("error", `String error) ]) -> Error error
+        | _ -> failwith "Malformed MiniJinja response")
+      requests
+  in
+  if Unix.close_process (ic, oc) <> Unix.WEXITED 0 then
+    failwith "MiniJinja oracle exited unsuccessfully";
+  answers
 
 (* https://github.com/tategakibunko/jingoo/issues/144 through 152.
    Lock acceptance as well as output, so rejecting valid cases cannot
@@ -147,13 +160,11 @@ let%fixture run ~render =
   in
   let rand = Random.State.make [| 0x5eed; 24 |] in
   let generated = QCheck2.Gen.generate ~rand ~n:4096 Lfm_testkit.template_gen in
-  with_oracle macros @@ fun oracle ->
   let failures = ref 0 and rendered = ref 0 in
   (* An lfm rejection is a subset boundary. Every such boundary, including
      syntactically valid Jinja, requires a location and a fix. For any
      acceptance, even a MiniJinja error is a test failure. *)
-  let check ?expect (context, globals) file src =
-    let reference = oracle context src in
+  let check (expect, (context, globals), file, src) reference =
     let actual =
       Result.bind (Parser.parse ~file src) (fun tree ->
           let ns = plain tree.nodes in
@@ -183,22 +194,30 @@ let%fixture run ~render =
             ()
         | _ -> fail ("unpositioned rejection: " ^ d.message))
   in
-  List.iter (fun (n, expect, s) -> check ~expect first ("jingoo#" ^ string_of_int n) s) regressions;
-  List.iter (check ~expect:true first "edge") accepted;
-  List.iter
-    (fun block ->
-      check ~expect:true first "block" block;
-      check ~expect:true second "block" block)
-    Lfm_testkit.template_blocks;
-  List.iter
-    (fun (file, src) ->
-      check first file src;
-      check second file src)
-    corpus;
-  let before = !rendered in
+  let job ?expect context file src = (expect, context, file, src) in
+  let fixed =
+    List.map (fun (n, expect, s) -> job ~expect first ("jingoo#" ^ string_of_int n) s) regressions
+    @ List.map (job ~expect:true first "edge") accepted
+    @ List.concat_map
+        (fun block ->
+          [ job ~expect:true first "block" block; job ~expect:true second "block" block ])
+        Lfm_testkit.template_blocks
+    @ List.concat_map (fun (file, src) -> [ job first file src; job second file src ]) corpus
+  in
+  let seeded =
+    List.mapi
+      (fun i src -> job (if i mod 2 = 0 then first else second) (Printf.sprintf "seed#%d" i) src)
+      generated
+  in
+  let jobs = fixed @ seeded in
+  let answers = oracle macros (List.map (fun (_, (context, _), _, src) -> (context, src)) jobs) in
+  let before = ref 0 and boundary = List.length fixed in
   List.iteri
-    (fun i src -> check (if i mod 2 = 0 then first else second) (Printf.sprintf "seed#%d" i) src)
-    generated;
+    (fun i (j, answer) ->
+      if i = boundary then before := !rendered;
+      check j answer)
+    (List.combine jobs answers);
+  let before = !before in
   Printf.eprintf
     "MiniJinja: corpus %d x 2 regressions %d edges %d blocks %d x 2 generated %d rendered %d \
      (generated %d) failed %d\n\

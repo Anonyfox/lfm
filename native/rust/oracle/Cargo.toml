@@ -10,3 +10,7 @@ publish = false
 [dependencies]
 minijinja = { version = "=2.24.0", features = ["json", "preserve_order", "fuel"] }
 serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
+
+# The oracle answers thousands of templates per test run.
+[profile.dev]
+opt-level = 3
