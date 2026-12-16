@@ -328,8 +328,14 @@ func TestCheckProjectReleaseOutputStale(t *testing.T) {
 	if err != nil {
 		t.Skip(err)
 	}
-	cacheDir := t.TempDir()
-	t.Setenv("XDG_CACHE_HOME", cacheDir)
+	// os.UserCacheDir ignores XDG_CACHE_HOME on macOS ($HOME/Library/Caches), so
+	// isolate HOME too and read the cache root back the way lfm resolves it.
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	cacheDir, err := os.UserCacheDir()
+	if err != nil {
+		t.Fatal(err)
+	}
 	wrapperDir := t.TempDir()
 	log := filepath.Join(wrapperDir, "chrome.log")
 	wrapper := filepath.Join(wrapperDir, "chrome")
