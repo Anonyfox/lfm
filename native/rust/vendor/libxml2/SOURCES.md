@@ -26,9 +26,16 @@ left out.
   patterns on and everything else off (no iconv or ICU: UTF-8 and UTF-16 only; no zlib or LZMA; no
   HTTP).
 
-## lfm's patch
+## lfm's patches
 
-`xmlschemas.c`, `xmlSchemaParseNewDoc`: the schema parser context made for each imported or included
-document gets the caller's resource loader (`xmlSchemaSetResourceLoader`), as the context for the
-first document does. Without it, a schema imported by an imported schema is looked for on disk.
-Marked `lfm:`; to be offered upstream.
+Both are marked `lfm:` and are to be offered upstream.
+
+- `xmlschemas.c`, `xmlSchemaParseNewDoc`: the schema parser context made for each imported or
+  included document gets the caller's resource loader (`xmlSchemaSetResourceLoader`), as the context
+  for the first document does. Without it, a schema imported by an imported schema is looked for on
+  disk.
+- `xmlschemastypes.c`, `xmlSchemaInitTypes`: validation calls it for every typed value, and it took
+  the types mutex each time just to read that the types were made. Threads validating parts at once
+  queued on it (about a third of a spreadsheet's validation time, 2026-12-18). The flag is now read
+  with acquire order before the mutex is taken and set with release order after the last type is
+  made, so once the types exist the call takes no lock.

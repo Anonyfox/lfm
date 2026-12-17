@@ -537,10 +537,19 @@ xmlCleanupSchemasTypesInternal(void)
 int
 xmlSchemaInitTypes(void)
 {
+    /*
+     * lfm: validation calls this for every typed value. Once the types
+     * are made it answers without the mutex, which validating threads
+     * otherwise queue on. The flag is set with release order after the
+     * last type is made, and read with acquire order.
+     */
+    if (__atomic_load_n(&xmlSchemaTypesInitialized, __ATOMIC_ACQUIRE) != 0)
+        return (0);
+
     xmlInitParser();
 
     xmlMutexLock(&xmlSchemasTypesMutex);
-    if (xmlSchemaTypesInitialized != 0) {
+    if (__atomic_load_n(&xmlSchemaTypesInitialized, __ATOMIC_ACQUIRE) != 0) {
         xmlMutexUnlock(&xmlSchemasTypesMutex);
         return (0);
     }
@@ -872,7 +881,7 @@ xmlSchemaInitTypes(void)
         goto error;
     xmlSchemaTypeNmtokensDef->subtypes = xmlSchemaTypeNmtokenDef;
 
-    xmlSchemaTypesInitialized = 1;
+    __atomic_store_n(&xmlSchemaTypesInitialized, 1, __ATOMIC_RELEASE);
     xmlMutexUnlock(&xmlSchemasTypesMutex);
     return (0);
 
@@ -894,9 +903,9 @@ error:
 void
 xmlSchemaCleanupTypes(void) {
     xmlMutexLock(&xmlSchemasTypesMutex);
-    if (xmlSchemaTypesInitialized != 0) {
+    if (__atomic_load_n(&xmlSchemaTypesInitialized, __ATOMIC_ACQUIRE) != 0) {
         xmlSchemaCleanupTypesInternal();
-        xmlSchemaTypesInitialized = 0;
+        __atomic_store_n(&xmlSchemaTypesInitialized, 0, __ATOMIC_RELEASE);
     }
     xmlMutexUnlock(&xmlSchemasTypesMutex);
 }
