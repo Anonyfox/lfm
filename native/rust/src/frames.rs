@@ -127,13 +127,29 @@ fn tallest(format: &str) -> u32 { if format == "webp" { 16_383 } else { 65_520 }
 pub(crate) fn pixels(doc: &mut HtmlDocument, w: u32, h: u32, scale: f64, scroll: f64) -> (u32, u32, Vec<u8>) {
     let (pw, ph) = ((w as f64 * scale).round() as u32, (h as f64 * scale).round() as u32);
     doc.set_viewport_scroll(blitz_dom::Point { x: 0.0, y: scroll });
-    let mut renderer = anyrender_vello_cpu::VelloCpuImageRenderer::new(pw, ph);
+    // Out of its slot while it paints: a paint that panics drops it, half-drawn, and a paint
+    // inside a paint on this thread (none is known) makes a renderer of its own.
+    let mut renderer = RENDERER.take().unwrap_or_else(|| anyrender_vello_cpu::VelloCpuImageRenderer::new(pw, ph));
+    renderer.resize(pw, ph);
     let mut rgba = vec![0u8; (pw as usize) * (ph as usize) * 4];
     renderer.render(|sc| blitz_paint::paint_scene(sc, doc, scale, pw, ph, 0, 0), &mut rgba);
-    let rgb: Vec<u8> = rgba.chunks_exact(4)
-        .flat_map(|p| { let a = 255 - p[3] as u16; [p[0], p[1], p[2]].map(|c| (c as u16 + a).min(255) as u8) })
-        .collect();
+    // A page's images are its own: their conversions go with it.
+    renderer.clear_image_cache();
+    RENDERER.set(Some(renderer));
+    // Over white, as a browser's canvas.
+    let mut rgb = vec![0u8; (pw as usize) * (ph as usize) * 3];
+    for (to, p) in rgb.chunks_exact_mut(3).zip(rgba.chunks_exact(4)) {
+        let a = 255 - p[3] as u16;
+        for k in 0..3 { to[k] = (p[k] as u16 + a).min(255) as u8; }
+    }
     (pw, ph, rgb)
+}
+
+thread_local! {
+    /// Each engine thread's renderer, kept from page to page for its glyph caches: outlines and
+    /// their hinting, keyed by the font's process-wide id and the size, so a page paints exactly
+    /// as with a fresh renderer, without hinting again each glyph the pages before it drew.
+    static RENDERER: std::cell::Cell<Option<anyrender_vello_cpu::VelloCpuImageRenderer>> = const { std::cell::Cell::new(None) };
 }
 
 /// RGB pixels as an image file: JPEG at `quality`, PNG, or WebP at `quality`.
@@ -443,6 +459,25 @@ mod tests {
         doc.resolve(0.0);
         let (_, _, rgb) = pixels(&mut doc, 400, 300, 1.0, 0.0);
         (doc, rgb)
+    }
+
+    #[test]
+    fn a_renderer_kept_from_page_to_page_paints_as_a_fresh_one() {
+        // Two pages of text in different sizes, painted in turn on this thread's kept renderer:
+        // each is what a renderer of its own paints, to the byte.
+        let page = |px: u32, text: &str| format!(r#"<!doctype html><body style="margin:8px;font:{px}px/1.3 serif"><h1>{text}</h1><p style="font-style:italic">{text} again, smaller</p>"#);
+        let (a, b) = (page(15, "Quick brown fox"), page(23, "Jumps over the lazy dog"));
+        let fresh = |html: &str| {
+            let (mut doc, _) = laid(html);
+            RENDERER.take();
+            pixels(&mut doc, 400, 300, 1.0, 0.0).2
+        };
+        let (fa, fb) = (fresh(&a), fresh(&b));
+        assert_ne!(fa, fb);
+        RENDERER.take();
+        for (html, want) in [(&a, &fa), (&b, &fb), (&a, &fa)] {
+            assert!(laid(html).1 == *want, "a kept renderer paints otherwise");
+        }
     }
 
     fn rect(doc: &HtmlDocument, sel: &str) -> [f64; 4] {

@@ -14,6 +14,21 @@ fn a_frame_round_trips_its_header_and_blobs() {
 }
 
 #[test]
+fn a_large_frame_is_copied_in_place_part_by_part() {
+    // Past the size copied on one thread: 40 parts of 1 MB and a few small ones, each byte in its
+    // place; parts that are not the ones placed are an error, never a short answer.
+    let parts: Vec<Vec<u8>> = (0..43u32).map(|k| vec![k as u8; if k % 10 == 9 { 7 } else { 1 << 20 }]).collect();
+    let mut w = Writer::default();
+    let places: Vec<Blob> = parts.iter().map(|p| w.place(p.len())).collect();
+    let bytes = w.finish(&places, parts.iter().map(Vec::as_slice)).unwrap();
+    let f = Frame::parse(&bytes).unwrap();
+    for (p, b) in parts.iter().zip(&places) { assert!(f.blob(*b).unwrap() == p.as_slice()); }
+    let mut w = Writer::default();
+    for p in &parts { w.place(p.len()); }
+    assert!(w.finish(&places, parts.iter().skip(1).map(Vec::as_slice)).is_err());
+}
+
+#[test]
 fn frame_bounds_never_overflow() {
     assert!(Frame::parse(b"short").is_err());
     let mut huge = u64::MAX.to_le_bytes().to_vec();

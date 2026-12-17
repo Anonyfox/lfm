@@ -149,13 +149,27 @@ impl Writer {
         self.len += n as u64;
         [off, n as u64]
     }
-    /// The frame: the header, then `parts` in the order they were placed.
+    /// The frame: the header, then `parts` in the order they were placed. A large blob area (a
+    /// site's pages with their pixels is hundreds of megabytes) is copied on all the engines'
+    /// threads, each part into its own place.
     pub fn finish<'p>(self, header: &impl serde::Serialize, parts: impl Iterator<Item = &'p [u8]>) -> Result<Vec<u8>, String> {
+        use rayon::prelude::*;
         let h = serde_json::to_vec(header).map_err(|e| e.to_string())?;
         let mut out = Vec::with_capacity(8 + h.len() + self.len as usize);
         out.extend_from_slice(&(h.len() as u64).to_le_bytes());
         out.extend_from_slice(&h);
-        for p in parts { out.extend_from_slice(p); }
+        if self.len < 1 << 23 {
+            for p in parts { out.extend_from_slice(p); }
+            return Ok(out);
+        }
+        let parts: Vec<&[u8]> = parts.collect();
+        if parts.iter().map(|p| p.len() as u64).sum::<u64>() != self.len { return Err("the answer's blobs are not the ones placed".into()); }
+        let mut rest = &mut out.spare_capacity_mut()[..self.len as usize];
+        let places: Vec<_> = parts.iter().map(|p| { let (at, after) = std::mem::take(&mut rest).split_at_mut(p.len()); rest = after; at }).collect();
+        pool().install(|| places.into_par_iter().zip(parts.par_iter()).for_each(|(at, p)| { at.write_copy_of_slice(p); }));
+        // SAFETY: the parts are exactly `self.len` bytes (each was placed by its length), and each
+        // was written to its own place above, so every byte up to the new length is initialised.
+        unsafe { out.set_len(out.len() + self.len as usize) };
         Ok(out)
     }
 }
