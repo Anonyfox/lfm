@@ -75,8 +75,10 @@ let run ?domains f =
         | _ -> cores)
   in
   let workers = max 0 (wanted - 1) in
-  (* Rendering allocates many short-lived nodes, and every minor collection pauses all domains: a
-     1M-word minor heap (8 MB per domain) measured about 10 % faster on 1,000 pages, larger worse. *)
+  (* Rendering allocates many short-lived nodes, and every minor collection pauses all domains: the
+     main domain gets a 1M-word minor heap (8 MB). Pool domains keep the runtime's default: setting
+     it in a new domain costs a collection that pauses all of them, about what a larger heap saves
+     on a 150-page site (measured 2026-12-18). *)
   Gc.set { (Gc.get ()) with minor_heap_size = 1 lsl 20 };
   if workers = 0 then f Sequential
   else

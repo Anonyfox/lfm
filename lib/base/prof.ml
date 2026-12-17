@@ -15,8 +15,17 @@ let stage name f =
     r
 
 let count name n = if on then Printf.eprintf "  %-22s %7d\n%!" name n
-let totals : (string, float ref * int ref) Hashtbl.t = Hashtbl.create 64
 let lock = Mutex.create ()
+
+(* Tallies: one table per domain, so timing a call takes no lock (a shared one made ten domains
+   queue on it, and timed the queue); the report adds them up. *)
+let tables : (string, float ref * int ref) Hashtbl.t list ref = ref []
+
+let table =
+  Domain.DLS.new_key (fun () ->
+      let t = Hashtbl.create 64 in
+      Mutex.protect lock (fun () -> tables := t :: !tables);
+      t)
 
 (* What LFM_MEMPROF found, printed with the report (set below when it is on). *)
 let allocation = ref ignore
@@ -77,7 +86,13 @@ let report () =
        g.minor_collections g.major_collections (g.minor_words /. 1e6) (g.promoted_words /. 1e6)
        (g.major_words /. 1e6)
        ((g.major_words -. g.promoted_words) /. 1e6));
-  let l = Hashtbl.fold (fun k (t, n) acc -> (k, !t, !n) :: acc) totals [] in
+  let totals = Hashtbl.create 64 in
+  List.iter
+    (Hashtbl.iter (fun k (t, n) ->
+         let t', n' = Option.value (Hashtbl.find_opt totals k) ~default:(0., 0) in
+         Hashtbl.replace totals k (t' +. !t, n' + !n)))
+    (Mutex.protect lock (fun () -> !tables));
+  let l = Hashtbl.fold (fun k (t, n) acc -> (k, t, n) :: acc) totals [] in
   if l <> [] then (
     Printf.eprintf "  tallies (summed over domains):\n";
     List.iter
@@ -91,12 +106,12 @@ let tally name f =
     let t = Unix.gettimeofday () in
     let finish () =
       let d = Unix.gettimeofday () -. t in
-      Mutex.protect lock (fun () ->
-          match Hashtbl.find_opt totals name with
-          | Some (s, n) ->
-              s := !s +. d;
-              incr n
-          | None -> Hashtbl.replace totals name (ref d, ref 1))
+      let totals = Domain.DLS.get table in
+      match Hashtbl.find_opt totals name with
+      | Some (s, n) ->
+          s := !s +. d;
+          incr n
+      | None -> Hashtbl.replace totals name (ref d, ref 1)
     in
     Fun.protect ~finally:finish f
 

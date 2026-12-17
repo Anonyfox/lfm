@@ -58,11 +58,14 @@ let resolve ~root name =
       | Some file -> `Data (Some (canonical file))
       | None -> Resource.resolve ~root name)
 
+(* [e] with its path as esbuild reads it: absolute, through the nearest existing ancestor. *)
+let canonical_entry (e : entry) = { e with path = canonical (Fs.absolute e.path) }
+
 let enc w (e : entry) =
   `Assoc
     [
       ("id", `String e.id);
-      ("path", `String (canonical (Fs.absolute e.path)));
+      ("path", `String e.path);
       ("code_blob", Frame.blob w e.code);
       ("loader", `String (loader_name e.loader));
     ]
@@ -73,6 +76,7 @@ let bundle ~minify ~splitting ~outdir ~root ?(modules = []) (entries : entry lis
   if entries = [] then Ok empty
   else
     let root = canonical (Fs.absolute root) in
+    let entries = List.map canonical_entry entries and modules = List.map canonical_entry modules in
     let build w =
       [
         ("cwd", `String (Fs.absolute "."));
@@ -84,13 +88,18 @@ let bundle ~minify ~splitting ~outdir ~root ?(modules = []) (entries : entry lis
         ("modules", `List (List.map (enc w) modules));
       ]
     in
-    (* Supply the synthetic parent chain in the first frame so an absolute
-       site path costs no additional requests as it gets deeper. *)
+    (* Supply in the first frame what esbuild lists before it reads anything: the synthetic parent
+       chain, so an absolute site path costs no additional requests as it gets deeper, and each
+       entry's directory. Asked for, they cost a build of their own. *)
     let rec parents names path =
       let parent = Filename.dirname path in
       if parent = path then names else parents (("dir:" ^ parent) :: names) parent
     in
-    Resource.call ~resolve ~initial:(parents [] root) ~root "esbuild" js_bundle build (fun v blob ->
+    let initial =
+      List.sort_uniq String.compare
+        (parents [] root @ List.map (fun (e : entry) -> "dir:" ^ Filename.dirname e.path) entries)
+    in
+    Resource.call ~resolve ~initial ~root "esbuild" js_bundle build (fun v blob ->
         let obj k =
           match opt k v with Some (`Assoc l) -> l | Some `Null | None -> [] | _ -> malformed k
         in

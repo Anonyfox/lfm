@@ -53,10 +53,14 @@ static inline void hsv(int ri, int gi, int bi, double *h, double *s, double *v) 
 
 /* out: saturated, hue_entropy, violet_blue, mean_saturation, ground, dark, palette. */
 static void colour(const struct px *t, double out[7]) {
+  long rows = (t->h - 1) / 2 + 1, cols = (t->w - 1) / 2 + 1;
   long n = 0;
-  for (long y2 = 0; y2 <= (t->h - 1) / 2; y2++)
-    for (long x2 = 0; x2 <= (t->w - 1) / 2; x2++)
-      if (!skipped(t, 2 * x2, 2 * y2)) n++;
+  if (t->h <= 0 || t->w <= 0) n = 0;
+  else if (t->mask == NULL) n = rows * cols;
+  else
+    for (long y2 = 0; y2 < rows; y2++)
+      for (long x2 = 0; x2 < cols; x2++)
+        if (!skipped(t, 2 * x2, 2 * y2)) n++;
   if (n == 0) {
     double none[7] = {0., 0., 0., 0., 1., 0., 0.};
     memcpy(out, none, sizeof none);
@@ -67,16 +71,33 @@ static void colour(const struct px *t, double out[7]) {
   long counts[4096] = {0};
   double ssum = 0., s = 0.;
   long last = -1;
-  int bin = -1, vbc = 0, dk = 0, li = 0;
-  for (long y2 = 0; y2 <= (t->h - 1) / 2; y2++) {
+  int bin = -1, vbc = 0, dk = 0, li = 0, cell = 0;
+  /* A run of one colour is classified once and counted once, when it ends: the counts are integers,
+     and the saturation sum still adds each pixel's in order (adding a zero changes nothing). */
+  long run = 0;
+#define COUNT_RUN()                \
+  do {                             \
+    if (bin >= 0) {                \
+      sat += run;                  \
+      bins[bin] += run;            \
+      if (vbc) vb += run;          \
+    }                              \
+    if (dk) dark += run;           \
+    lights[li] += run;             \
+    counts[cell] += run;           \
+    run = 0;                       \
+  } while (0)
+  for (long y2 = 0; y2 < rows; y2++) {
     long y = 2 * y2;
-    for (long x2 = 0; x2 <= (t->w - 1) / 2; x2++) {
+    const unsigned char *row = t->rgb + y * t->w * 3;
+    for (long x2 = 0; x2 < cols; x2++) {
       long x = 2 * x2;
       if (skipped(t, x, y)) continue;
-      long o = (y * t->w + x) * 3;
-      int r = t->rgb[o], g = t->rgb[o + 1], b = t->rgb[o + 2];
+      const unsigned char *p = row + x * 3;
+      int r = p[0], g = p[1], b = p[2];
       long rgb = ((long)r << 16) | ((long)g << 8) | b;
       if (rgb != last) {
+        if (run > 0) COUNT_RUN();
         last = rgb;
         double hh, ss, vv;
         hsv(r, g, b, &hh, &ss, &vv);
@@ -89,18 +110,14 @@ static void colour(const struct px *t, double out[7]) {
         long lum = luma(r, g, b);
         dk = lum < 510000;
         li = lum / 10000 < 255 ? (int)(lum / 10000) : 255;
+        cell = ((r >> 4) << 8) | ((g >> 4) << 4) | (b >> 4);
       }
-      ssum = ssum + s;
-      if (bin >= 0) {
-        sat++;
-        bins[bin]++;
-        if (vbc) vb++;
-      }
-      if (dk) dark++;
-      lights[li]++;
-      counts[((r >> 4) << 8) | ((g >> 4) << 4) | (b >> 4)]++;
+      run++;
+      if (s != 0.) ssum = ssum + s;
     }
   }
+  if (run > 0) COUNT_RUN();
+#undef COUNT_RUN
   double fn = (double)n;
   double entropy = 0.;
   if (sat != 0)
@@ -144,38 +161,61 @@ static void surface(const struct px *t, long b, double ground, double out[4]) {
   long flat = 0, ramps = 0, blobs = 0, counted = 0;
   long q = b / 4 > 1 ? b / 4 : 1;
   double c[12];
+  /* Where each sampled pixel sits between a block's corners, the same for every block: x / (b - 1)
+     and its complement, computed once as the loop below would compute them. */
+  long half = (b - 1) / 2 + 1;
+  double *at = malloc(sizeof(double) * 2 * (size_t)half);
+  if (at == NULL) {
+    out[0] = out[1] = out[2] = out[3] = 0.;
+    return;
+  }
+  for (long i = 0; i < half; i++) {
+    at[2 * i] = (double)(2 * i) / (double)(b - 1);
+    at[2 * i + 1] = 1. - at[2 * i];
+  }
   for (long j = 0; j < bh; j++)
     for (long i = 0; i < bw; i++) {
       long x0 = i * b, y0 = j * b;
       int touched = 0;
-      for (long y = y0; y <= y0 + b - 1; y++)
-        for (long x = x0; x <= x0 + b - 1; x++)
-          if (skipped(t, x, y)) touched = 1;
+      if (t->mask != NULL)
+        for (long y = y0; y <= y0 + b - 1 && !touched; y++)
+          for (long x = x0; x <= x0 + b - 1; x++)
+            if (skipped(t, x, y)) touched = 1;
       if (touched) continue;
       counted++;
+      /* Each corner's channel sums in one pass over its pixels: integer sums, in any order. */
       for (int n = 0; n < 4; n++) {
         long cx = x0 + (n & 1) * (b - q), cy = y0 + (n >> 1) * (b - q);
-        for (int k = 0; k < 3; k++) {
-          long s = 0;
-          for (long y = cy; y <= cy + q - 1; y++)
-            for (long x = cx; x <= cx + q - 1; x++) s += get(t, x, y, k);
-          c[3 * n + k] = (double)s / (double)(q * q);
+        long s[3] = {0, 0, 0};
+        for (long y = cy; y <= cy + q - 1; y++) {
+          const unsigned char *p = t->rgb + (y * t->w + cx) * 3;
+          for (long x = 0; x < q; x++, p += 3) {
+            s[0] += p[0];
+            s[1] += p[1];
+            s[2] += p[2];
+          }
         }
+        for (int k = 0; k < 3; k++) c[3 * n + k] = (double)s[k] / (double)(q * q);
       }
-      double stray = 0.;
-      for (long y2 = 0; y2 <= (b - 1) / 2; y2++) {
+      /* The stray sum only grows (its terms are never negative, and rounding keeps a sum of them
+         from falling), so once it reaches the limit below the block is neither flat nor a ramp:
+         the rest is not added. */
+      double stray = 0., samples = (double)(b / 2 * (b / 2) * 3);
+      for (long y2 = 0; y2 < half && stray / samples < 2.5; y2++) {
         long y = 2 * y2;
-        for (long x2 = 0; x2 <= (b - 1) / 2; x2++) {
-          long x = 2 * x2;
-          double fx = (double)x / (double)(b - 1), fy = (double)y / (double)(b - 1);
+        double fy = at[2 * y2], gy = at[2 * y2 + 1];
+        const unsigned char *row = t->rgb + ((y0 + y) * t->w + x0) * 3;
+        for (long x2 = 0; x2 < half; x2++) {
+          double fx = at[2 * x2], gx = at[2 * x2 + 1];
+          const unsigned char *p = row + 2 * x2 * 3;
           for (int k = 0; k < 3; k++) {
-            double blend = (c[k] * (1. - fx) * (1. - fy)) + (c[3 + k] * fx * (1. - fy)) +
-                           (c[6 + k] * (1. - fx) * fy) + (c[9 + k] * fx * fy);
-            stray = stray + fabs((double)get(t, x0 + x, y0 + y, k) - blend);
+            double blend = (c[k] * gx * gy) + (c[3 + k] * fx * gy) + (c[6 + k] * gx * fy) +
+                           (c[9 + k] * fx * fy);
+            stray = stray + fabs((double)p[k] - blend);
           }
         }
       }
-      stray = stray / (double)(b / 2 * (b / 2) * 3);
+      stray = stray / samples;
       double d03 = fabs(c[0] - c[9]) + fabs(c[1] - c[10]) + fabs(c[2] - c[11]);
       double d12 = fabs(c[3] - c[6]) + fabs(c[4] - c[7]) + fabs(c[5] - c[8]);
       double spread = fmax_(d03, d12);
@@ -191,6 +231,7 @@ static void surface(const struct px *t, long b, double ground, double out[4]) {
         }
       }
     }
+  free(at);
   long empty = 0;
   for (long y = 0; y < t->h; y++) {
     int r0 = get(t, 0, y, 0), g0 = get(t, 0, y, 1), b0 = get(t, 0, y, 2);
