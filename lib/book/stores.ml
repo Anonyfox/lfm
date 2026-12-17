@@ -237,9 +237,18 @@ let package ?only ~title ~(listing : Lfm_deliver.Shop_listing.t) files =
         Buffer.add_string b
           "Nothing yet: lfm builds the files this channel takes once the book has them.\n"
     | l -> List.iter (fun (n, _, what) -> Printf.bprintf b "- `%s`: %s\n" n what) l);
+    (* Store forms take the description as typed text: Markdown's marks would show. *)
     Printf.bprintf b
-      "\n## Fields\n\n- Title: %s\n- Price: %s\n- Keywords: %s\n- Description:\n\n%s\n"
-      listing.title (price listing) (String.concat ", " listing.tags) listing.description;
+      "\n\
+       ## Fields\n\n\
+       - Title: %s\n\
+       - Price: %s\n\
+       - Keywords: %s\n\
+       - Description, to paste as plain text:\n\n\
+       ```text\n\
+       %s\n\
+       ```\n"
+      listing.title (price listing) (String.concat ", " listing.tags) listing.description_text;
     if List.mem `Paperback c.takes && listing.back_cover <> "" then
       Printf.bprintf b "\n- Back cover:\n\n%s\n" listing.back_cover;
     (* Every store asks AI use in its own form; the description stays the selling text. *)
@@ -287,7 +296,8 @@ let%test
   let listing =
     {
       Lfm_deliver.Shop_listing.title = "Die Probe";
-      description = "Ein Roman.";
+      description = "Ein **Roman**.";
+      description_text = "Ein Roman.";
       back_cover = "";
       tags = [ "roman" ];
       price = Some (499, "EUR");
@@ -302,6 +312,7 @@ let%test
   (not (List.mem_assoc "stores/ingramspark.md" p))
   && Lfm_base.Text.contains readme "IngramSpark's catalog guidelines"
   && Lfm_base.Text.contains (List.assoc "stores/kdp.md" p) "`die-probe.epub`"
+  && Lfm_base.Text.contains (List.assoc "stores/kdp.md" p) "```text\nEin Roman.\n```"
   && Lfm_base.Text.contains (List.assoc "stores/etsy.md" p) "4.99 EUR"
   && Lfm_base.Text.contains (List.assoc "stores/etsy.md" p) "text generated, images none; Codex"
   && Lfm_base.Text.contains (List.assoc "stores/apple.md" p) "text generated, images none; Codex"

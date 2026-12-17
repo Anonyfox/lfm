@@ -150,7 +150,7 @@ let pack ~file p =
         let facts = String.concat "\n" (List.map (fun f -> "• " ^ f) p.facts) in
         if s.plain then
           line "\n## Description\n\nPaste as plain text:\n\n```text\n%s\n\n%s\n```"
-            (Shop_listing.plain l.description) facts
+            l.description_text facts
         else line "\n## Description\n\n%s\n\n%s" l.description facts);
     line "\n## Before you publish\n";
     if s.key = "etsy" then

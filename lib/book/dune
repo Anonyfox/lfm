@@ -4,7 +4,8 @@
 (rule
  (targets fonts_data.ml)
  (deps
-  (glob_files data/fonts/*.bin))
+  (glob_files data/fonts/*.bin)
+  data/fonts/OFL.txt)
  (action
   (with-stdout-to
    fonts_data.ml

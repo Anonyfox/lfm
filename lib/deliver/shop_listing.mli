@@ -16,6 +16,9 @@
 type t = {
   title : string;
   description : string;  (** Markdown. *)
+  description_text : string;
+      (** The description as plain text in the listing's language, for fields that take no
+          formatting. *)
   back_cover : string;  (** Markdown; [""] when the optional section is left out. *)
   tags : string list;
   price : (int * string) option;  (** Minor units and currency. *)
@@ -87,7 +90,3 @@ val leaks :
 (** [deliver.meta] errors for what a buyer must never read in the listing outside its AI section
     ({!Lfm_lang.Leak}): AI named, unless [about_ai]; how it was made; hedges; invented-people
     notices; drafting leftovers. *)
-
-val plain : string -> string
-(** The Markdown as the plain text Etsy shows: emphasis and heading marks gone, list items as [•].
-*)

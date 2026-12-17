@@ -2,6 +2,8 @@ Notable changes per release. Older releases: https://github.com/Anonyfox/lfm/rel
 
 ## Unreleased (OCaml rewrite)
 
+- Books: the EPUB carries the print's typeface (the faces its text uses, with their licence) or the fonts `book.css` loads from the book's folder, and an NCX table of contents for older readers. Its description, and the one the store guides give to paste, is plain text instead of raw Markdown. Text copied or searched in the PDFs no longer holds soft hyphens between syllables, and the paperback is about a third smaller.
+
 - Agent state now lives in each project's `.lfm/agent/`. Cross-site files are temporary. `lfm agent status` reports state write failures. The old `$XDG_STATE_HOME/lfm` folder can be deleted.
 
 - `lfm compile <page>/deliverables/<id>` now checks and publishes just that product. Cold and live reports follow the requested targets.

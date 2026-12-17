@@ -252,6 +252,33 @@ pub(crate) enum Marked { Text(NodeId, Identifier), Figure(NodeId, Identifier) }
 /// not fit them (both held to zero by the tests).
 pub(crate) struct Replayed { pub(crate) marked: Vec<Marked>, pub(crate) untexted: usize, pub(crate) misplaced: usize }
 
+/// A glyph run without the soft hyphens that `hyphens: auto` put between syllables: they are places
+/// a line may break, not text, and left in they reach every copy, search and screen reader of the
+/// PDF. A glyph drawn for nothing but a soft hyphen (the shaper's invisible one) is left out, which
+/// moves no other glyph, as each is placed by its own position; a soft hyphen folded into a letter's
+/// cluster leaves that letter's text. Returns which glyphs to draw and the text of those. The run of
+/// one soft hyphen is the hyphen drawn where a line did break: it keeps U+00AD, the character PDF
+/// prescribes for it, so viewers rejoin the word.
+pub(crate) fn without_soft_hyphens(t: blitz_paint::RunText) -> (blitz_paint::RunText, Vec<bool>) {
+    const SHY: char = '\u{AD}';
+    if t.text == "\u{AD}" || !t.text.contains(SHY) {
+        let keep = vec![true; t.ranges.len()];
+        return (t, keep);
+    }
+    let mut text = String::with_capacity(t.text.len());
+    let mut at = vec![0; t.text.len() + 1];
+    for (i, c) in t.text.char_indices() {
+        at[i..i + c.len_utf8()].fill(text.len());
+        if c != SHY {
+            text.push(c);
+        }
+    }
+    at[t.text.len()] = text.len();
+    let keep: Vec<bool> = t.ranges.iter().map(|r| r.is_empty() || at[r.start] != at[r.end]).collect();
+    let ranges = t.ranges.iter().zip(&keep).filter(|(_, k)| **k).map(|(r, _)| at[r.start]..at[r.end]).collect();
+    (blitz_paint::RunText { text, ranges, node: t.node }, keep)
+}
+
 /// The recorded page into the surface: every command in order, layers balanced.
 ///
 /// `cut`: the page is the span of heights from top to bottom of a longer column (a book's). Its
@@ -382,13 +409,19 @@ pub(crate) fn replay(s: &mut Surface, rec: Recorder, shared: &mut Shared, alt: &
                 let Some(font) = shared.font(&g.font_data, &g.normalized_coords) else { continue };
                 let Some((p, a)) = paint(&g.brush, None, g.brush_alpha) else { continue };
                 let size = g.font_size;
-                let (x0, y0) = (g.glyphs[0].x, g.glyphs[0].y);
                 let text = text.filter(|t| t.ranges.len() == g.glyphs.len());
                 // Krilla's contract: each range whole characters of the text.
                 let fits = |t: &blitz_paint::RunText| t.ranges.iter().all(|r| r.start <= r.end && r.end <= t.text.len() && t.text.is_char_boundary(r.start) && t.text.is_char_boundary(r.end));
-                let text = match text { Some(t) if !fits(&t) => { misplaced += 1; None } t => t };
-                let glyphs: Vec<KrillaGlyph> = g.glyphs.iter().enumerate().map(|(i, gl)| {
-                    let adv = g.glyphs.get(i + 1).map(|n| (n.x - gl.x) / size).unwrap_or(0.0);
+                let (text, keep) = match text {
+                    Some(t) if !fits(&t) => { misplaced += 1; (None, None) }
+                    Some(t) => { let (t, keep) = without_soft_hyphens(t); (Some(t), Some(keep)) }
+                    None => (None, None),
+                };
+                let drawn: Vec<&_> = g.glyphs.iter().enumerate().filter(|(i, _)| keep.as_ref().is_none_or(|k| k[*i])).map(|(_, gl)| gl).collect();
+                if drawn.is_empty() { continue; }
+                let (x0, y0) = (drawn[0].x, drawn[0].y);
+                let glyphs: Vec<KrillaGlyph> = drawn.iter().enumerate().map(|(i, gl)| {
+                    let adv = drawn.get(i + 1).map(|n| (n.x - gl.x) / size).unwrap_or(0.0);
                     let range = text.as_ref().map(|t| t.ranges[i].clone()).unwrap_or(0..0);
                     KrillaGlyph::new(GlyphId::new(gl.id), adv, 0.0, -(gl.y - y0) / size, 0.0, range, None)
                 }).collect();
@@ -948,6 +981,23 @@ fn percent_decode(s: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// "Stim­me" as Parley clusters it: one glyph per letter, the soft hyphen folded into the "m"
+    /// before it or shaped as its own glyph.
+    #[test]
+    fn a_pdf_carries_the_words_without_their_soft_hyphens() {
+        let run = |text: &str, ranges: Vec<std::ops::Range<usize>>| blitz_paint::RunText { text: text.into(), ranges, node: NodeId::from_u64(1) };
+        let strip = |text: &str, ranges| { let (t, keep) = without_soft_hyphens(run(text, ranges)); (t.text, t.ranges, keep) };
+        // Folded into a letter's cluster: the letter keeps its glyph, the text loses the hyphen.
+        assert_eq!(strip("Stim\u{AD}me", vec![0..1, 1..2, 2..3, 3..6, 6..7, 7..8]), ("Stimme".into(), vec![0..1, 1..2, 2..3, 3..4, 4..5, 5..6], vec![true; 6]));
+        // A glyph of its own: not drawn, so no two glyphs share a letter and the words read whole.
+        assert_eq!(strip("ab\u{AD}cd", vec![0..1, 1..2, 2..4, 4..5, 5..6]), ("abcd".into(), vec![0..1, 1..2, 2..3, 3..4], vec![true, true, false, true, true]));
+        // Multi-byte letters keep their boundaries; a glyph with no text of its own stays.
+        assert_eq!(strip("K\u{FC}hl\u{AD}", vec![0..1, 1..3, 3..3, 3..4, 4..5, 5..7]), ("K\u{FC}hl".into(), vec![0..1, 1..3, 3..3, 3..4, 4..5], vec![true, true, true, true, true, false]));
+        // The hyphen drawn at a break keeps U+00AD.
+        let hyphen: Vec<std::ops::Range<usize>> = std::iter::once(0..2).collect();
+        assert_eq!(strip("\u{AD}", hyphen.clone()), ("\u{AD}".into(), hyphen, vec![true]));
+    }
 
     fn print_one(html: &str) -> DocOut {
         prefs();

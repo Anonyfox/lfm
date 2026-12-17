@@ -2544,6 +2544,48 @@ let read ~lang ~directives src =
   let blocks, p2 = parse ~first_line:(start + 1) ~lang ~directives body in
   (settings, blocks, p1 @ p2)
 
+(* Markdown as plain text, for fields that take no formatting (a shop's description, an EPUB's
+   dc:description): paragraphs apart by a blank line, list items on their own lines, the language's
+   typography kept and every mark of emphasis, code and link dropped. *)
+let plain_text ~lang md =
+  let blocks, _ = parse ~lang ~directives:[] (lines md) in
+  let rec block b =
+    match b.kind with
+    | Para r | Heading (_, r) | Title r | Subtitle r -> [ plain r ]
+    | List { ordered; items } ->
+        [
+          String.concat "\n"
+            (List.mapi
+               (fun i (it : item) ->
+                 String.make (2 * it.level) ' '
+                 ^ (if ordered then Printf.sprintf "%d. " (i + 1) else "\u{2022} ")
+                 ^ plain it.inlines)
+               items);
+        ]
+    | Table t ->
+        [
+          String.concat "\n"
+            (List.map (fun row -> String.concat "  " (List.map plain row)) (t.head :: t.rows));
+        ]
+    | Image f -> if f.alt = "" then [] else [ f.alt ]
+    | Box bl -> List.concat_map block bl
+    | Columns { cols; _ } -> List.concat_map (List.concat_map block) cols
+    | Form fs | Signature fs -> List.map (fun f -> plain f.label ^ ": " ^ plain f.value) fs
+    | Page_break | Ornament -> []
+  in
+  List.concat_map block blocks |> List.filter (fun s -> String.trim s <> "") |> String.concat "\n\n"
+
+let%test "Markdown reads as plain text: no marks, items on lines, the language's quotes" =
+  plain_text ~lang:"de"
+    "**Wie viel von einer Liebe** l\u{00E4}sst sich *schneiden*?\n\n\
+     Ein [Roman](https://x.dev) \"\u{00FC}ber\" snake_case.\n\n\
+     - eins\n\
+     - zwei"
+  = "Wie viel von einer Liebe l\u{00E4}sst sich schneiden?\n\n\
+     Ein Roman \u{201E}\u{00FC}ber\u{201C} snake_case.\n\n\
+     \u{2022} eins\n\
+     \u{2022} zwei"
+
 (* ── The slides dialect ── *)
 
 type slide = { line : int; body : block list; notes : block list }

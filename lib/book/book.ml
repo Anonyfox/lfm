@@ -67,6 +67,72 @@ let images dir =
   |> List.filter_map (fun n ->
       if n.[0] = '.' then None else Option.map (fun b -> (n, b)) (Fs.read (Filename.concat d n)))
 
+(* The EPUB's fonts, as the print sets the book: the faces of Lora its text uses, unless book.css
+   brings fonts of its own (an @font-face), and every file book.css loads from the book's folder.
+   Lora goes in whole, as TrueType, with its licence beside it: the OFL lets a font travel unchanged
+   with a book, while a subset would be a modified font that may not keep the reserved name. *)
+let epub_fonts ~dir ~css (parts : Epub.part list) =
+  let loaded =
+    List.filter_map
+      (fun u ->
+        if List.mem ".." (String.split_on_char '/' u) || String.starts_with ~prefix:"/" u then None
+        else Option.map (fun b -> (u, b)) (Fs.read (Filename.concat dir u)))
+      (Epub.css_urls css)
+  in
+  if Text.contains css "@font-face" then ("", loaded)
+  else
+    let text = String.concat "\n" (List.map (fun (p : Epub.part) -> p.title ^ p.body) parts) in
+    (* Whether [inner] opens inside an element opened by [opening], before its [closing]: one
+       pass, as both only move forward. *)
+    let within opening closing inner =
+      let rec go i =
+        match Text.find ~from:i text opening with
+        | None -> false
+        | Some j -> (
+            match Text.find ~from:j text inner with
+            | None -> false
+            | Some k -> (
+                match Text.find ~from:j text closing with
+                | Some e when e < k -> go (e + 1)
+                | _ -> true))
+      in
+      go 0
+    in
+    let italic = List.exists (Text.contains text) [ "<em"; "<i>"; "<blockquote"; "<cite" ] in
+    let bold_italic =
+      within "<strong" "</strong>" "<em"
+      || within "<em" "</em>" "<strong"
+      || List.exists
+           (fun n -> within (Printf.sprintf "<h%d" n) (Printf.sprintf "</h%d>" n) "<em")
+           [ 1; 2; 3; 4; 5; 6 ]
+    in
+    let faces =
+      List.filter_map
+        (fun (key, weight, style, used) ->
+          match (used, List.assoc_opt key Fonts_data.files) with
+          | true, Some b64 -> Option.map (fun b -> (key, weight, style, b)) (Base64.decode b64)
+          | _ -> None)
+        [
+          ("Lora-Regular", 400, "normal", true);
+          ("Lora-Bold", 700, "normal", true);
+          ("Lora-Italic", 400, "italic", italic);
+          ("Lora-BoldItalic", 700, "italic", bold_italic);
+        ]
+    in
+    ( String.concat ""
+        (List.map
+           (fun (key, weight, style, _) ->
+             Printf.sprintf
+               "@font-face{font-family:\"Lora\";font-weight:%d;font-style:%s;src:url(fonts/%s.ttf)}\n"
+               weight style key)
+           faces)
+      ^ "body{font-family:\"Lora\",serif}\n",
+      List.map (fun (key, _, _, b) -> ("fonts/" ^ key ^ ".ttf", b)) faces
+      @ (match List.assoc_opt "OFL" Fonts_data.files with
+        | Some licence when faces <> [] -> [ ("fonts/OFL.txt", licence) ]
+        | _ -> [])
+      @ loaded )
+
 let build ~lang ~author ~publisher ~description ~imprint ~matter ~dir ~shown (plan : Plan.t)
     (texts : Chapters.text list) complete =
   let side front =
@@ -96,6 +162,8 @@ let build ~lang ~author ~publisher ~description ~imprint ~matter ~dir ~shown (pl
       (fun (n, _) -> if Filename.remove_extension n = "cover" then Some n else None)
       imgs
   in
+  let css = Option.value (Fs.read (Filename.concat dir "book.css")) ~default:"" in
+  let fonts, assets = epub_fonts ~dir ~css parts in
   let input =
     {
       Epub.lang;
@@ -109,7 +177,8 @@ let build ~lang ~author ~publisher ~description ~imprint ~matter ~dir ~shown (pl
       parts;
       images = imgs;
       cover;
-      css = Option.value (Fs.read (Filename.concat dir "book.css")) ~default:"";
+      css = fonts ^ css;
+      assets;
       imprint;
     }
   in
@@ -352,13 +421,14 @@ let check ?par ?known ?copy ?(author = "") ?(publisher = "") ?stores ~lang ~dir 
           (fun (d : Diagnostic.t) -> d.severity = Severity.Error)
           (listing_findings @ cover_findings @ leak_findings)
       in
-      (* The store description, else the promise's first line: never the plan's fields. *)
+      (* The store description, else the promise's first line: never the plan's fields. As
+         plain text: an EPUB's description is shown as written. *)
       let description =
         match listing with
-        | Some l -> l.description
+        | Some l -> l.description_text
         | None -> (
             match List.assoc_opt "Promise" plan.sections with
-            | Some p -> List.hd (String.split_on_char '\n' p)
+            | Some p -> Lfm_lang.Markdown.plain_text ~lang (List.hd (String.split_on_char '\n' p))
             | None -> "")
       in
       let author = if author <> "" then author else plan.author in
@@ -1146,3 +1216,24 @@ let%test "show: a name's cast and canon entries and the ledger rows that mention
         | Ok s -> Text.contains s "## Cast" && not (Text.contains s "## Ledger")
         | Error _ -> false)
       && Result.is_error (show ~dir "Zorro"))
+
+let%test
+    "an EPUB takes the print's faces its text uses, with their licence; fonts of its own replace \
+     them" =
+  let part body = { Epub.title = "Eins"; body; kind = `Chapter 1 } in
+  let names (_, assets) = List.map fst assets in
+  let plain = epub_fonts ~dir:"/nonexistent" ~css:"" [ part "<p>Text.</p>" ] in
+  let emphasis =
+    epub_fonts ~dir:"/nonexistent" ~css:"" [ part "<p><em>a</em> <strong>b</strong></p>" ]
+  in
+  let nested = epub_fonts ~dir:"/nonexistent" ~css:"" [ part "<h2>x <em>y</em></h2>" ] in
+  names plain = [ "fonts/Lora-Regular.ttf"; "fonts/Lora-Bold.ttf"; "fonts/OFL.txt" ]
+  && Text.contains (fst plain) "font-family:\"Lora\""
+  && names emphasis
+     = [ "fonts/Lora-Regular.ttf"; "fonts/Lora-Bold.ttf"; "fonts/Lora-Italic.ttf"; "fonts/OFL.txt" ]
+  && List.length (names nested) = 5
+  && in_book
+       [ ("book.css", ""); ("fonts/own.woff2", "wOF2") ]
+       (fun dir ->
+         let css = "@font-face{font-family:Own;src:url(\"fonts/own.woff2\")}" in
+         epub_fonts ~dir ~css [ part "<p>x</p>" ] = ("", [ ("fonts/own.woff2", "wOF2") ]))

@@ -4,6 +4,7 @@ module C = Lfm_concept.Concept
 type t = {
   title : string;
   description : string;
+  description_text : string;
   back_cover : string;
   tags : string list;
   price : (int * string) option;
@@ -239,7 +240,21 @@ let check ?lang ?copy ?(ai_art = false) ?about_ai ?fiction ~file:path ~offer tex
       [ "Title"; "Description"; "Back cover" ]
   in
   let copied = Prose.check ?copy (List.map (fun (t, at) -> Prose.v ?lang ~at t) prose) in
-  ( { title; description; back_cover; tags; price; ai_used; ai_text; ai_images; ai_tools },
+  let description_text =
+    Lfm_lang.Markdown.plain_text ~lang:(Option.value ~default:"en" lang) description
+  in
+  ( {
+      title;
+      description;
+      description_text;
+      back_cover;
+      tags;
+      price;
+      ai_used;
+      ai_text;
+      ai_images;
+      ai_tools;
+    },
     (* A product whose title names AI is about AI: it may say so, never how it was made. *)
     let about_ai =
       match about_ai with
@@ -247,20 +262,6 @@ let check ?lang ?copy ?(ai_art = false) ?about_ai ?fiction ~file:path ~offer tex
       | None -> Lfm_lang.Leak.names_ai ~lang:(Option.value ~default:"en" lang) title
     in
     List.rev !found @ leaks ?lang ~about_ai ?fiction ~file:path text @ copied )
-
-let plain md =
-  String.split_on_char '\n' md
-  |> List.map (fun line ->
-      let line =
-        List.fold_left
-          (fun l m -> Text.replace_all l ~sub:m ~by:"")
-          line [ "**"; "__"; "### "; "## " ]
-      in
-      let t = String.trim line in
-      if String.starts_with ~prefix:"- " t || String.starts_with ~prefix:"* " t then
-        "• " ^ String.sub t 2 (String.length t - 2)
-      else line)
-  |> String.concat "\n" |> String.trim
 
 let%fixture good () =
   String.concat "\n"
@@ -377,9 +378,13 @@ let%test "the AI fields may be plain lines too" =
   in
   found = []
 
-let%test "Markdown becomes the plain text Etsy shows" =
-  plain "## What you get\n- **72** pages\n- A4 and Letter"
-  = "What you get\n• 72 pages\n• A4 and Letter"
+let%test "the description is also plain text, for shops that take no formatting" =
+  let l, _ =
+    check ~lang:"en" ~file:"listing.md" ~offer:None
+      (Text.replace_all (good ()) ~sub:(String.make 210 'x')
+         ~by:"**72** pages to *print*:\n\n- A4 and Letter\n- \"HACCP\" lists")
+  in
+  l.description_text = "72 pages to print:\n\n• A4 and Letter\n• “HACCP” lists"
 
 let%test "the title and description get the page's copy rules, at their lines in listing.md" =
   let sloppy =
@@ -451,7 +456,7 @@ let%prop
   Fennec_hunt_prop.forall ~count:200 gen (fun text ->
       let n = List.length (String.split_on_char '\n' text) in
       let l, found = check ~file:"listing.md" ~offer:None text in
-      ignore (plain l.description);
+      ignore l.description_text;
       List.for_all
         (fun (d : Diagnostic.t) ->
           match d.location with

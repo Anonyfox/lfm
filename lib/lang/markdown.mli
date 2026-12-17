@@ -88,6 +88,11 @@ val read :
   lang:string -> directives:string list -> string -> setting list * block list * problem list
 (** {!lines}, {!front_matter} and {!parse} of a whole file. *)
 
+val plain_text : lang:string -> string -> string
+(** Markdown as plain text, for fields that take no formatting: paragraphs apart by a blank line,
+    list items on their own lines (["\u{2022} "], or numbered), the language's typography kept, and
+    no mark of emphasis, code or link left. *)
+
 (** {1 The slides dialect} *)
 
 type slide = {

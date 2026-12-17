@@ -15,6 +15,7 @@ type input = {
   images : (string * string) list;
   cover : string option;
   css : string;
+  assets : (string * string) list;
   imprint : string list;
 }
 
@@ -72,6 +73,11 @@ let media name =
   | ".webp" -> "image/webp"
   | ".svg" -> "image/svg+xml"
   | ".gif" -> "image/gif"
+  | ".ttf" -> "font/ttf"
+  | ".otf" -> "font/otf"
+  | ".woff" -> "font/woff"
+  | ".woff2" -> "font/woff2"
+  | ".txt" -> "text/plain"
   | _ -> "application/octet-stream"
 
 (* A stable identifier: the same title and author give the same book. *)
@@ -120,6 +126,29 @@ let elements name text =
         | None -> List.rev acc)
   in
   go 0 []
+
+(* What a stylesheet loads: each url(...) target as written, quotes removed, data: URLs left out. *)
+let css_urls css =
+  let rec go i acc =
+    match Text.find ~from:i css "url(" with
+    | None -> List.rev acc
+    | Some j -> (
+        let s = j + 4 in
+        match String.index_from_opt css s ')' with
+        | None -> List.rev acc
+        | Some e ->
+            let u = String.trim (String.sub css s (e - s)) in
+            let n = String.length u in
+            let u =
+              if n >= 2 && (u.[0] = '"' || u.[0] = '\'') && u.[n - 1] = u.[0] then
+                String.sub u 1 (n - 2)
+              else u
+            in
+            go e (if String.starts_with ~prefix:"data:" u then acc else u :: acc))
+  in
+  go 0 []
+
+let is_font name = String.starts_with ~prefix:"font/" (media name)
 
 (* The package as EPUBCheck reads it, keyed to its message IDs: the mimetype first and exact
    (PKG-006, PKG-007), the container naming the package (RSC-001), every manifest item a file
@@ -204,6 +233,10 @@ let package files =
         | "image/gif" -> starts "GIF87a" || starts "GIF89a"
         | "image/webp" -> String.length b >= 12 && starts "RIFF" && String.sub b 8 4 = "WEBP"
         | "image/svg+xml" -> Text.contains b "<svg"
+        | "font/ttf" -> starts "\x00\x01\x00\x00" || starts "true"
+        | "font/otf" -> starts "OTTO"
+        | "font/woff" -> starts "wOFF"
+        | "font/woff2" -> starts "wOF2"
         | _ -> true
       in
       List.iter
@@ -212,7 +245,8 @@ let package files =
           | Some "application/octet-stream", Some _ ->
               problem
                 (Printf.sprintf
-                   "RSC-032: %s is no type a reading system shows; use JPEG, PNG, WebP, GIF or SVG."
+                   "RSC-032: %s is no type a reading system shows; use JPEG, PNG, WebP, GIF or \
+                    SVG, or for a font TTF, OTF, WOFF or WOFF2."
                    href)
           | Some media, Some bytes when not (looks_like media bytes) ->
               problem
@@ -337,6 +371,22 @@ let write (t : input) =
   | Some c when not (List.mem c image_names) ->
       problem (Printf.sprintf "RSC-007: the cover %s is not in images/." c)
   | _ -> ());
+  (* The stylesheet's fonts and images travel with it, inside the book: a reading system loads
+     nothing from the web for them. *)
+  List.iter
+    (fun (path, _) ->
+      if
+        path = ""
+        || path.[0] = '/'
+        || String.contains path '\\'
+        || List.mem ".." (String.split_on_char '/' path)
+      then problem (Printf.sprintf "RSC-007: book.css loads %s, outside the book's folder." path))
+    t.assets;
+  List.iter
+    (fun u ->
+      if not (List.mem_assoc u t.assets) then
+        problem (Printf.sprintf "RSC-007: book.css loads %s, which is not in the book's folder." u))
+    (css_urls t.css);
   if t.parts = [] then problem "RSC-005: the book has no chapters.";
   match !problems with
   | _ :: _ as ps -> Error (List.rev ps)
@@ -364,6 +414,11 @@ let write (t : input) =
                (if t.publisher = "" then "" else Printf.sprintf "<p>%s</p>\n" (esc t.publisher)))
       in
       let first = match parts with (f, _, _) :: _ -> f | [] -> "title.xhtml" in
+      let entry (p : part) =
+        match p.kind with
+        | `Chapter n -> Printf.sprintf "%s %d: %s" label n p.title
+        | `Front | `Back -> p.title
+      in
       let nav =
         xhtml ~lang:t.lang ~title:contents
           ~body:
@@ -382,20 +437,49 @@ let write (t : input) =
                (esc contents)
                (String.concat ""
                   (List.map
-                     (fun (f, (p : part), _) ->
-                       match p.kind with
-                       | `Chapter n ->
-                           Printf.sprintf "<li><a href=\"%s\">%s %d: %s</a></li>\n" f (esc label) n
-                             (esc p.title)
-                       | _ -> Printf.sprintf "<li><a href=\"%s\">%s</a></li>\n" f (esc p.title))
+                     (fun (f, p, _) ->
+                       Printf.sprintf "<li><a href=\"%s\">%s</a></li>\n" f (esc (entry p)))
                      parts))
                (esc title_page) first (esc start))
       in
+      let identifier =
+        match t.isbn with Some i -> "urn:isbn:" ^ esc i | None -> "urn:uuid:" ^ id
+      in
+      (* EPUB 2's table of contents, for the reading systems and converters that read no nav. *)
+      let ncx =
+        Printf.sprintf
+          "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
+           <ncx xmlns=\"http://www.daisy.org/z3986/2005/ncx/\" version=\"2005-1\" xml:lang=\"%s\">\n\
+           <head>\n\
+           <meta name=\"dtb:uid\" content=\"%s\"/>\n\
+           <meta name=\"dtb:depth\" content=\"1\"/>\n\
+           <meta name=\"dtb:totalPageCount\" content=\"0\"/>\n\
+           <meta name=\"dtb:maxPageNumber\" content=\"0\"/>\n\
+           </head>\n\
+           <docTitle><text>%s</text></docTitle>\n\
+           <navMap>\n\
+           %s</navMap>\n\
+           </ncx>\n"
+          t.lang identifier (esc t.title)
+          (String.concat ""
+             (List.mapi
+                (fun i (f, p, _) ->
+                  Printf.sprintf
+                    "<navPoint id=\"n%d\" \
+                     playOrder=\"%d\"><navLabel><text>%s</text></navLabel><content \
+                     src=\"text/%s\"/></navPoint>\n"
+                    (i + 1) (i + 1)
+                    (esc (entry p))
+                    f)
+                parts))
+      in
+      let fonts = List.exists (fun (n, _) -> is_font n) t.assets in
       let manifest =
         String.concat ""
           ([
              "<item id=\"nav\" href=\"text/nav.xhtml\" media-type=\"application/xhtml+xml\" \
               properties=\"nav\"/>\n";
+             "<item id=\"ncx\" href=\"toc.ncx\" media-type=\"application/x-dtbncx+xml\"/>\n";
              "<item id=\"css\" href=\"css/book.css\" media-type=\"text/css\"/>\n";
              "<item id=\"title\" href=\"text/title.xhtml\" media-type=\"application/xhtml+xml\"/>\n";
              "<item id=\"copyright\" href=\"text/copyright.xhtml\" \
@@ -411,7 +495,12 @@ let write (t : input) =
                 Printf.sprintf "<item id=\"img%d\" href=\"images/%s\" media-type=\"%s\"%s/>\n" i
                   (esc n) (media n)
                   (if Some n = t.cover then " properties=\"cover-image\"" else ""))
-              t.images)
+              t.images
+          @ List.mapi
+              (fun i (n, _) ->
+                Printf.sprintf "<item id=\"a%d\" href=\"css/%s\" media-type=\"%s\"/>\n" i (esc n)
+                  (media n))
+              t.assets)
       in
       let spine =
         "<itemref idref=\"title\"/>\n<itemref idref=\"nav\"/>\n"
@@ -424,7 +513,7 @@ let write (t : input) =
         Printf.sprintf
           "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
            <package xmlns=\"http://www.idpf.org/2007/opf\" version=\"3.0\" \
-           unique-identifier=\"id\" xml:lang=\"%s\">\n\
+           unique-identifier=\"id\" xml:lang=\"%s\"%s>\n\
            <metadata xmlns:dc=\"http://purl.org/dc/elements/1.1/\">\n\
            <dc:identifier id=\"id\">%s</dc:identifier>\n\
            <dc:title>%s</dc:title>\n\
@@ -440,15 +529,19 @@ let write (t : input) =
            <meta property=\"schema:accessibilitySummary\">%s</meta>\n\
            <link rel=\"dcterms:conformsTo\" \
            href=\"http://www.idpf.org/epub/a11y/accessibility-epub33.html#wcag-aa\"/>\n\
-           %s</metadata>\n\
+           %s%s</metadata>\n\
            <manifest>\n\
            %s</manifest>\n\
-           <spine>\n\
+           <spine toc=\"ncx\">\n\
            %s</spine>\n\
            </package>\n"
           t.lang
-          (match t.isbn with Some i -> "urn:isbn:" ^ esc i | None -> "urn:uuid:" ^ id)
-          (esc t.title) t.lang (esc t.author)
+          (* Apple Books sets a book in its own fonts only when the book asks for it. *)
+          (if fonts then
+             " prefix=\"ibooks: \
+              http://vocabulary.itunes.apple.com/rdf/ibooks/vocabulary-extensions-1.0/\""
+           else "")
+          identifier (esc t.title) t.lang (esc t.author)
           (if t.publisher = "" then ""
            else Printf.sprintf "<dc:publisher>%s</dc:publisher>\n" (esc t.publisher))
           (if t.description = "" then ""
@@ -465,6 +558,7 @@ let write (t : input) =
                  in
                  idx 0 t.images)
           | None -> "")
+          (if fonts then "<meta property=\"ibooks:specified-fonts\">true</meta>\n" else "")
           manifest spine
       in
       let container =
@@ -480,6 +574,7 @@ let write (t : input) =
           ("mimetype", "application/epub+zip");
           ("META-INF/container.xml", container);
           ("OEBPS/content.opf", opf);
+          ("OEBPS/toc.ncx", ncx);
           ("OEBPS/css/book.css", base_css ^ t.css);
           ("OEBPS/text/nav.xhtml", nav);
           ("OEBPS/text/title.xhtml", title_xhtml);
@@ -490,6 +585,7 @@ let write (t : input) =
               ("OEBPS/text/" ^ f, xhtml ~lang:t.lang ~title:p.title ~body))
             parts
         @ List.map (fun (n, data) -> ("OEBPS/images/" ^ n, data)) t.images
+        @ List.map (fun (n, data) -> ("OEBPS/css/" ^ n, data)) t.assets
       in
       match package files with [] -> Ok (Lfm_native.Deflate.ordered files) | ps -> Error ps)
 
@@ -498,6 +594,7 @@ let write (t : input) =
 let%fixture book ?(images = []) parts =
   {
     imprint = [ "\xc2\xa9 2026 A. Autorin" ];
+    assets = [];
     lang = "de";
     title = "Die Probe & mehr";
     subtitle = "Ein Test";
@@ -638,16 +735,22 @@ let%test
     (with_
        (item ~media:"image/png" "i" "images/a.png"
        ^ item ~media:"image/jpeg" "j" "images/b.jpg"
-       ^ item ~media:"application/octet-stream" "k" "images/c.tif")
+       ^ item ~media:"application/octet-stream" "k" "images/c.tif"
+       ^ item ~media:"font/woff2" "f" "css/f.woff2"
+       ^ item ~media:"font/ttf" "g" "css/g.ttf")
        [
          ("OEBPS/images/a.png", "\xff\xd8\xffjpeg");
          ("OEBPS/images/b.jpg", "\xff\xd8\xff");
          ("OEBPS/images/c.tif", "II*");
+         ("OEBPS/css/f.woff2", "wOFF");
+         ("OEBPS/css/g.ttf", "\x00\x01\x00\x00");
        ]
        a11y)
   = [
       "OPF-029: images/a.png is not the image/png its name says; save it again as one.";
-      "RSC-032: images/c.tif is no type a reading system shows; use JPEG, PNG, WebP, GIF or SVG.";
+      "RSC-032: images/c.tif is no type a reading system shows; use JPEG, PNG, WebP, GIF or SVG, \
+       or for a font TTF, OTF, WOFF or WOFF2.";
+      "OPF-029: css/f.woff2 is not the font/woff2 its name says; save it again as one.";
     ]
   && package (with_ "" [] "<meta property=\"schema:accessMode\">textual</meta>")
      = [
@@ -719,3 +822,73 @@ let%prop
       match write { b with title; cover = Some "a.png" } with
       | Ok z -> String.length z > 58 && String.sub z 30 28 = "mimetypeapplication/epub+zip"
       | Error ps -> ps <> [] && List.for_all id ps)
+
+let%fixture unzip z =
+  match Zip.read z with
+  | Ok hs ->
+      List.filter_map
+        (fun (h : Zip.header) ->
+          Result.to_option (Zip.contents h) |> Option.map (fun c -> (h.name, c)))
+        hs
+  | Error _ -> []
+
+let%test "an NCX names every chapter in reading order, for reading systems that read no nav" =
+  match write (book [ "# Eins\n\nA."; "# Zwei & drei\n\nB." ]) with
+  | Error _ -> false
+  | Ok z ->
+      let files = unzip z in
+      let ncx = Option.value (List.assoc_opt "OEBPS/toc.ncx" files) ~default:"" in
+      let opf = Option.value (List.assoc_opt "OEBPS/content.opf" files) ~default:"" in
+      let at sub = Option.value ~default:(-1) (Text.find ncx sub) in
+      Text.contains opf "<spine toc=\"ncx\">"
+      && Text.contains opf "media-type=\"application/x-dtbncx+xml\""
+      && at "Kapitel 1: Eins" >= 0
+      && at "Kapitel 2: Zwei &amp; drei" > at "Kapitel 1: Eins"
+      && Text.contains ncx "playOrder=\"2\""
+      && Text.contains ncx "src=\"text/"
+      && Text.contains ncx "<meta name=\"dtb:uid\" content=\"urn:uuid:"
+      && package files = []
+
+let%test "fonts the CSS loads travel in the book, declared as fonts and marked for Apple Books" =
+  let b =
+    {
+      (book [ "# Eins\n\nA." ]) with
+      css = "@font-face{font-family:\"X\";src:url(fonts/x.ttf)}";
+      assets = [ ("fonts/x.ttf", "\x00\x01\x00\x00rest") ];
+    }
+  in
+  match write b with
+  | Error _ -> false
+  | Ok z ->
+      let files = unzip z in
+      let opf = Option.value (List.assoc_opt "OEBPS/content.opf" files) ~default:"" in
+      List.mem_assoc "OEBPS/css/fonts/x.ttf" files
+      && Text.contains opf "href=\"css/fonts/x.ttf\" media-type=\"font/ttf\""
+      && Text.contains opf "<meta property=\"ibooks:specified-fonts\">true</meta>"
+      && Text.contains opf "prefix=\"ibooks: "
+      && package files = []
+
+let%test
+    "a book without fonts of its own declares none; CSS that loads from outside the book is a \
+     problem" =
+  (match write (book [ "# Eins\n\nA." ]) with
+    | Ok z -> not (Text.contains (List.assoc "OEBPS/content.opf" (unzip z)) "ibooks")
+    | Error _ -> false)
+  && (match write { (book [ "# Eins\n\nA." ]) with css = "body{background:url('paper.png')}" } with
+    | Error ps ->
+        List.exists (fun p -> String.starts_with ~prefix:"RSC-007: book.css loads paper.png" p) ps
+    | Ok _ -> false)
+  && (match
+        write
+          {
+            (book [ "# Eins\n\nA." ]) with
+            css = "a{}";
+            assets = [ ("../x.ttf", "\x00\x01\x00\x00") ];
+          }
+      with
+    | Error ps -> List.exists (fun p -> Text.contains p "outside the book's folder") ps
+    | Ok _ -> false)
+  && css_urls
+       "a{src:url( \"a b.ttf\" )} b{background:url(data:image/png;base64,xx)} c{x:url(y.woff2)}"
+     = [ "a b.ttf"; "y.woff2" ]
+  && package [ ("mimetype", "application/epub+zip") ] <> []

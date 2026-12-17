@@ -193,9 +193,10 @@ under `Left open:`. Redraft what the read names, once.
 `lfm compile` builds the EPUB into the distribution folder with every chapter: a preview while
 chapters are still planned, the book once all are written. Once all are written it also prints the
 PDF (contents with page numbers, outline, links) and the paperback interior (the Look's trim, mirrored
-margins and a gutter for the page count, chapters on right-hand pages), set in lfm's bundled book face
-unless `book.css` beside the concept names other fonts. Look at the pages: `lfm tools shot
-<the pdf> -o sheets/` writes contact sheets.
+margins and a gutter for the page count, chapters on right-hand pages). The EPUB and the PDFs are set
+in lfm's bundled book face, which the EPUB carries with its licence, unless `book.css` beside the
+concept brings fonts of its own with `@font-face`, their files in the book's folder. Look at the
+pages: `lfm tools shot <the pdf> -o sheets/` writes contact sheets.
 
 ## Phase 6: the stores
 
