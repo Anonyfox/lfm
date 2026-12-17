@@ -19,6 +19,11 @@ type outcome =
       (** The format's schemas declare nothing for the root, in this namespace: a VML drawing,
           custom XML. *)
 
+val prepare : format -> unit
+(** [prepare format] starts compiling the format's schemas on the engines' threads and returns at
+    once: a deliverable asks before it writes the files it validates, so [validate] waits only for
+    what is left of the compile (nothing once it is done, or when another call already did it). *)
+
 val validate : format -> (string * string) list -> ((string * outcome) list, string) result
 (** [validate format parts]: each (part name, bytes), in order, with its outcome. Not well-formed
     XML is a problem of its part. One call for all. *)

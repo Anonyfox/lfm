@@ -413,7 +413,7 @@ let budgets =
     ("lfm version", [ "version" ], 10., ignore);
     ("compile one page, cold", [ "compile"; page1 ], 50., cold page1 "output");
     ("compile a 150-page site, cold", [ "compile"; site150 ], 1000., cold site150 "_output");
-    (* Warm: about 0.3 s here, nearly all of it laying out and checking every page, which no
+    (* Warm: about 0.4 s here, nearly all of it laying out and checking every page, which no
        compile skips (nothing is kept on disk, C1). Its own budget, half the cold one, catches a
        warm path that does cold work (images probed and encoded again); the media test checks the
        index itself. *)
@@ -435,14 +435,15 @@ let budgets =
       cold book_whole "output" );
     (* spreadsheet.md 9: 3,000 formulas evaluated, written and checked within 30 ms, 60 ms with
        Formualizer and libxml2 (in process, warm: 23 and 49 ms for these two editions). A fresh
-       process also compiles the xlsx schema set once (about 70 ms, spreadsheet.md 6.5) and
-       compiles the page (50 ms budget): 60 + 70 + 50. *)
+       process also compiles the xlsx schema set once (44 ms on one core, beside the writing,
+       spreadsheet.md 6.5) and compiles the page (50 ms budget). *)
     ( "compile a spreadsheet: 3,000 formulas, two editions",
       [ "compile"; sheet ],
       180.,
       cold sheet "output" );
     (* rewrite/document.md 10: the whole set, prints included, under 150 ms on one core's share; a
-       fresh process also compiles the docx schema set once (about 40 ms) and the page (50 ms). *)
+       fresh process also compiles the docx schema set once (about 40 ms, beside the writing) and the
+       page (50 ms). *)
     ( "compile three documents in two editions, printed",
       [ "compile"; docs ],
       250.,

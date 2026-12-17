@@ -83,6 +83,9 @@ let native ?(par = Lfm_par.sequential) ~file ~today files =
     (List.concat found)
 
 let make_fresh ?(par = Lfm_par.sequential) ?verify (i : input) =
+  (* The files are validated against the xlsx schemas: their compile runs beside the work until
+     then. *)
+  if verify = None then Lfm_native.Xsd.prepare Xlsx;
   let findings = ref [] in
   let add d = findings := d :: !findings in
   let workbook_file = Filename.concat i.dir file in

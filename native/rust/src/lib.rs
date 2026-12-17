@@ -124,6 +124,10 @@ pub extern "C" fn lfm_bib_format(req: *const u8, len: usize, out_len: *mut usize
 #[unsafe(no_mangle)]
 pub extern "C" fn lfm_xsd_check(req: *const u8, len: usize, out_len: *mut usize) -> *mut u8 { call(req, len, out_len, xsd::validate) }
 
+/// Start compiling a format's schemas in the background, for a validation to come (see `xsd.rs`).
+#[unsafe(no_mangle)]
+pub extern "C" fn lfm_xsd_prepare(req: *const u8, len: usize, out_len: *mut usize) -> *mut u8 { call(req, len, out_len, xsd::prepare) }
+
 /// Raw DEFLATE of every entry of the ZIP archives lfm writes, with their CRC-32 (see `deflate.rs`).
 #[unsafe(no_mangle)]
 pub extern "C" fn lfm_deflate_compress(req: *const u8, len: usize, out_len: *mut usize) -> *mut u8 { call(req, len, out_len, deflate::compress) }

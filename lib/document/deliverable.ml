@@ -37,6 +37,9 @@ type t = {
 let folder = "deliverables/document"
 
 let make_fresh ?(par = Lfm_par.sequential) (i : input) =
+  (* Every file written is validated against the docx schemas: their compile runs beside
+     the work until then. *)
+  Lfm_native.Xsd.prepare Docx;
   let findings = ref [] in
   let add d = findings := d :: !findings in
   let str = Lfm_deliver.Settings.string i in

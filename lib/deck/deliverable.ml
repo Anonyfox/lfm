@@ -86,6 +86,9 @@ let images ~lang ~name ~theme ~fonts ~papers (mine : file list) =
   Pictures.paint (Pictures.plan ~lang ~name ~theme ~fonts ~langs:[ lang ] ~notes ~quiz shots)
 
 let make_fresh ?(par = Lfm_par.sequential) (i : input) =
+  (* Every file written is validated against the pptx schemas: their compile runs beside
+     the work until then. *)
+  Lfm_native.Xsd.prepare Pptx;
   let findings = ref [] in
   let add d = findings := d :: !findings in
   let str = Lfm_deliver.Settings.string i in

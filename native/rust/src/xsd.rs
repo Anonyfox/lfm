@@ -222,6 +222,23 @@ struct Response {
     parts: Vec<Answer>,
 }
 
+#[derive(Deserialize)]
+struct Prepare {
+    format: Format,
+}
+
+/// Starts compiling a format's schema set on the engines' pool and answers at once, so a
+/// [`validate`] later waits only for what is left of it (nothing once it is done): a deliverable
+/// asks before it writes the files it validates. A set that does not compile says so to the
+/// validate that needs it.
+pub fn prepare(frame: &Frame) -> Result<Vec<u8>, String> {
+    let req: Prepare = serde_json::from_slice(frame.header).map_err(|e| format!("bad request: {e}"))?;
+    crate::util::pool().spawn(move || {
+        let _ = compile(req.format);
+    });
+    crate::util::answer(&serde_json::json!({}))
+}
+
 pub fn validate(frame: &Frame) -> Result<Vec<u8>, String> {
     let req: Request = serde_json::from_slice(frame.header).map_err(|e| format!("bad request: {e}"))?;
     let parts = req.parts.iter().map(|&b| frame.blob(b)).collect::<Result<Vec<_>, _>>()?;
@@ -242,6 +259,19 @@ mod tests {
     use super::*;
 
     const SML: &str = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+
+    #[test]
+    fn a_prepared_set_is_the_one_validate_uses() {
+        let header = br#"{"format":"pptx"}"#;
+        let mut frame = Vec::new();
+        frame.extend_from_slice(&(header.len() as u64).to_le_bytes());
+        frame.extend_from_slice(header);
+        prepare(&Frame::parse(&frame).expect("a frame")).expect("an answer");
+        // Whether or not the pool has finished it, validating waits for the one compile.
+        let a = compile(Format::Pptx).expect("compiles") as *const Schema;
+        let b = compile(Format::Pptx).expect("compiles") as *const Schema;
+        assert_eq!(a, b);
+    }
 
     fn run(format: Format, part: &str) -> Outcome {
         check(compile(format).expect("compiles"), part.as_bytes()).expect("validates")

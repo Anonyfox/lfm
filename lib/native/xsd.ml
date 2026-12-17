@@ -11,6 +11,15 @@ let attribution =
    (https://dublincore.org/), CC BY 4.0 https://creativecommons.org/licenses/by/4.0/; with lfm's \
    fixes for Excel"
 
+let format_name = function Xlsx -> "xlsx" | Docx -> "docx" | Pptx -> "pptx"
+
+(* The answer is empty: a set that does not compile is reported by the validation that needs it. *)
+let prepare format =
+  ignore
+    (call "the schema validator (libxml2)" xsd_prepare
+       (Frame.encode (Frame.writer ()) (`Assoc [ ("format", `String (format_name format)) ]))
+       (fun _ _ -> ()))
+
 let validate format parts =
   if parts = [] then Ok []
   else
@@ -19,8 +28,7 @@ let validate format parts =
       Frame.encode w
         (`Assoc
            [
-             ( "format",
-               `String (match format with Xlsx -> "xlsx" | Docx -> "docx" | Pptx -> "pptx") );
+             ("format", `String (format_name format));
              ("parts", `List (List.map (fun (_, b) -> Frame.blob w b) parts));
            ])
     in
