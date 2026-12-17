@@ -1,6 +1,6 @@
 let family = "\"lfm sans\""
 let faces = [ ("Go-Regular", "400", "go-regular.ttf"); ("Go-Bold", "700", "go-bold.ttf") ]
-let b64 key = match List.assoc_opt key Fonts_data.files with Some b -> b | None -> ""
+let ttf key = match List.assoc_opt key Fonts_data.files with Some b -> b | None -> ""
 
 let rule weight src =
   Printf.sprintf "@font-face{font-family:%s;font-weight:%s;font-style:normal;src:url(%s)}\n" family
@@ -9,18 +9,15 @@ let rule weight src =
 (* Guides print side by side, so both are built with {!Lfm_base.Shared.once}. *)
 let inline_css =
   Lfm_base.Shared.once (fun () ->
-      String.concat "" (List.map (fun (k, w, _) -> rule w ("data:font/ttf;base64," ^ b64 k)) faces))
+      String.concat ""
+        (List.map
+           (fun (k, w, _) -> rule w ("data:font/ttf;base64," ^ Lfm_base.Base64.encode (ttf k)))
+           faces))
 
 let linked_css = String.concat "" (List.map (fun (_, w, f) -> rule w ("fonts/" ^ f)) faces)
 
-let decoded =
-  Lfm_base.Shared.once (fun () ->
-      List.map
-        (fun (k, _, f) -> (f, Option.value (Lfm_base.Base64.decode (b64 k)) ~default:""))
-        faces)
-
 let files ~base =
-  List.map (fun (f, data) -> { Lfm_native.Style.url = base ^ "fonts/" ^ f; data }) (decoded ())
+  List.map (fun (k, _, f) -> { Lfm_native.Style.url = base ^ "fonts/" ^ f; data = ttf k }) faces
 
 let%test "both faces are built once whichever domains ask first" =
   let d = Domain.spawn (fun () -> String.length (inline_css ())) in

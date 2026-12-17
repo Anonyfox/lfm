@@ -5,20 +5,21 @@ let attribution =
    CC BY-SA 3.0 https://creativecommons.org/licenses/by-sa/3.0/, reduced to 64 dimensions and \
    quantized by lfm"
 
-type table = { index : (string, int) Hashtbl.t; codes : string; offset : int; scale : float }
+module H = Hashtbl.Make (String)
 
-let parse encoded =
-  let data = Option.get (Lfm_base.Base64.decode encoded) in
+type table = { index : int H.t; codes : string; offset : int; scale : float }
+
+let parse data =
   let nl = String.index data '\n' in
   match String.split_on_char ' ' (String.sub data 0 nl) with
   | [ "LFMV1"; d; n; scale ] ->
       assert (int_of_string d = dim);
       let n = int_of_string n and scale = float_of_string scale in
-      let index = Hashtbl.create n in
+      let index = H.create n in
       let pos = ref (nl + 1) in
       for i = 0 to n - 1 do
         let e = String.index_from data !pos '\n' in
-        Hashtbl.replace index (String.sub data !pos (e - !pos)) i;
+        H.replace index (String.sub data !pos (e - !pos)) i;
         pos := e + 1
       done;
       (* The word list ends with an empty line. *)
@@ -35,9 +36,9 @@ let%fixture row t i =
 let%fixture word ~lang w =
   match table lang with
   | None -> None
-  | Some t -> Option.map (row t) (Hashtbl.find_opt t.index (Freq.normalise w))
+  | Some t -> Option.map (row t) (H.find_opt t.index (Freq.normalise w))
 
-let index ~lang w = Option.bind (table lang) (fun t -> Hashtbl.find_opt t.index w)
+let index ~lang w = Option.bind (table lang) (fun t -> H.find_opt t.index w)
 
 let weight ~lang w =
   let p = match Freq.zipf_normal ~lang w with Some z -> 10. ** (z -. 9.) | None -> 1e-7 in
@@ -89,7 +90,7 @@ let%fixture mean ~lang words =
       List.iter
         (fun w ->
           if not (Classes.mem ~lang Function w || Classes.mem ~lang Pronoun w) then
-            match Hashtbl.find_opt t.index (Freq.normalise w) with
+            match H.find_opt t.index (Freq.normalise w) with
             | None -> ()
             | Some i ->
                 let p = match Freq.zipf ~lang w with Some z -> 10. ** (z -. 9.) | None -> 1e-7 in

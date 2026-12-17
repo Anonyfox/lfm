@@ -16,3 +16,17 @@ val find_normal : lang:string -> kind -> string array -> (int * int) list
 (** The entries found in a sequence of words (as {!Split.words} gives them, lowercased, curly
     apostrophes straight): each as [(first, past)] word indexes, longest entry first, none
     overlapping, in order. *)
+
+(** {2 A sentence's words, each looked up once for every class} *)
+
+type words
+
+val read : lang:string -> string array -> words
+(** Words as {!find_normal} takes them, each resolved once: {!find} and {!is} then ask about any
+    class without looking a word up again. *)
+
+val find : words -> kind -> (int * int) list
+(** {!find_normal} for read words. *)
+
+val is : words -> kind -> int -> bool
+(** Whether word [i] is a one-word entry of the class: {!mem_normal} for read words. *)

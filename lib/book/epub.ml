@@ -291,16 +291,44 @@ let ours p =
 let write (t : input) =
   let label, contents, title_page, start = words t.lang in
   let files = List.mapi (fun i p -> (file_of i p, p)) t.parts in
-  (* Links to chapter Markdown become links to their XHTML. *)
+  (* Links to chapter Markdown become links to their XHTML: [href="07.md] (and its #fragment) to
+     chapter 7's file. One pass over each body: the number after [href="] names at most one
+     chapter, the first part with that number. *)
+  let chapters = Hashtbl.create 64 in
+  List.iter
+    (fun (f, (p : part)) ->
+      match p.kind with
+      | `Chapter n ->
+          let key = Printf.sprintf "%02d" n in
+          if not (Hashtbl.mem chapters key) then Hashtbl.add chapters key f
+      | `Front | `Back -> ())
+    files;
   let rewrite body =
-    List.fold_left
-      (fun body (f, (p : part)) ->
-        match p.kind with
-        | `Chapter n ->
-            let md = Printf.sprintf "href=\"%02d.md" n in
-            Text.replace_all body ~sub:md ~by:("href=\"" ^ f)
-        | _ -> body)
-      body files
+    let n = String.length body in
+    let b = Buffer.create (n + 256) in
+    let rec go from last =
+      match Text.find ~from body "href=\"" with
+      | None -> last
+      | Some j ->
+          let s = j + 6 in
+          let e = ref s in
+          while !e < n && match body.[!e] with '0' .. '9' | '-' -> true | _ -> false do
+            incr e
+          done;
+          if !e > s && Text.at body !e ".md" then
+            match Hashtbl.find_opt chapters (String.sub body s (!e - s)) with
+            | Some f ->
+                Buffer.add_substring b body last (s - last);
+                Buffer.add_string b f;
+                go (!e + 3) (!e + 3)
+            | None -> go s last
+          else go s last
+    in
+    let last = go 0 0 in
+    if last = 0 then body
+    else (
+      Buffer.add_substring b body last (n - last);
+      Buffer.contents b)
   in
   let parts =
     List.map
@@ -831,6 +859,33 @@ let%fixture unzip z =
           Result.to_option (Zip.contents h) |> Option.map (fun c -> (h.name, c)))
         hs
   | Error _ -> []
+
+let%test "a link to a chapter's Markdown opens its file, fragment kept, at any chapter number" =
+  let part n body = { title = "T"; body; kind = `Chapter n } in
+  let with_links links =
+    {
+      (book []) with
+      parts =
+        [
+          part 1
+            (String.concat " " (List.map (Printf.sprintf "<p><a href=\"%s\">x</a></p>\n") links));
+          part 2 "<p>B.</p>\n";
+          part 100 "<p>C.</p>\n";
+        ];
+    }
+  in
+  (match write (with_links [ "02.md#top"; "100.md"; "https://example.org/02.md#x" ]) with
+    | Error _ -> false
+    | Ok z ->
+        let ch1 = Option.value (List.assoc_opt "OEBPS/text/ch01.xhtml" (unzip z)) ~default:"" in
+        Text.contains ch1 "href=\"ch02.xhtml#top\""
+        && Text.contains ch1 "href=\"ch100.xhtml\""
+        && Text.contains ch1 "href=\"https://example.org/02.md#x\"")
+  &&
+  match write (with_links [ "002.md" ]) with
+  | Ok _ -> false
+  | Error ps ->
+      List.exists (fun p -> String.starts_with ~prefix:"RSC-007" p && Text.contains p "002.md") ps
 
 let%test "an NCX names every chapter in reading order, for reading systems that read no nav" =
   match write (book [ "# Eins\n\nA."; "# Zwei & drei\n\nB." ]) with

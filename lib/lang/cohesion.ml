@@ -73,19 +73,19 @@ let measure ~lang paragraphs =
       List.iter
         (fun s ->
           let ws = Array.of_list (List.map Freq.normalise (Split.words s)) in
+          let read = Classes.read ~lang ws in
           incr sentences;
           words := !words + Array.length ws;
           List.iteri
-            (fun i k -> conn.(i) <- conn.(i) + List.length (Classes.find_normal ~lang k ws))
+            (fun i k -> conn.(i) <- conn.(i) + List.length (Classes.find read k))
             connective_kinds;
-          restating := !restating + List.length (Classes.find_normal ~lang Restate ws);
+          restating := !restating + List.length (Classes.find read Restate);
           if !p_n = 0 then p_first := !paragraph;
           Array.fill s_acc 0 Vectors.dim 0.;
           let keys = ref S.empty and has_pronoun = ref false in
-          Array.iter
-            (fun w ->
-              let fn = Classes.mem_normal ~lang Function w
-              and pr = Classes.mem_normal ~lang Pronoun w in
+          Array.iteri
+            (fun at w ->
+              let fn = Classes.is read Function at and pr = Classes.is read Pronoun at in
               if pr then has_pronoun := true;
               (* A content word: no function word or pronoun, three letters or more, not a number. *)
               let k =

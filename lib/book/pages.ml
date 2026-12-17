@@ -18,10 +18,10 @@ let esc = Lfm_lang.Markdown.Book.escape
 let font_face =
   let face (key, weight, style) =
     match List.assoc_opt key Fonts_data.files with
-    | Some b64 ->
+    | Some ttf ->
         Printf.sprintf
           "@font-face{font-family:\"Lora\";font-weight:%s;font-style:%s;src:url(data:font/ttf;base64,%s)}\n"
-          weight style b64
+          weight style (Lfm_base.Base64.encode ttf)
     | None -> ""
   in
   Lfm_base.Shared.once (fun () ->

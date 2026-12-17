@@ -2,6 +2,8 @@ Notable changes per release. Older releases: https://github.com/Anonyfox/lfm/rel
 
 ## Unreleased (OCaml rewrite)
 
+- Faster compiles. A book being written compiles about a fifth faster: copy.machine and the cohesion checks look each word up once, and the preview EPUB links chapters, picks its typefaces and renders each chapter once for EPUB and PDF in one pass. A warm site compile is faster too, because renderers keep their glyph caches from page to page. The binary is 9 MB smaller, since embedded fonts and word vectors are stored as bytes rather than base64 and need no decoding. Output is byte for byte the same.
+
 - Every rule ID of Go lfm is accounted for. `lfm rules <old-id>` says which rules took it over, or why it was retired, and config that names one is told the same. `lfm migrate` moves a former rule's level to each of its successors. `Open:` questions in a book's concept.md and in any listing.md are now reported as `concept.open`, as they are in the page's concept.md.
 
 - Books: the EPUB carries the print's typeface (the faces its text uses, with their licence) or the fonts `book.css` loads from the book's folder, and an NCX table of contents for older readers. Its description, and the one the store guides give to paste, is plain text instead of raw Markdown. Text copied or searched in the PDFs no longer holds soft hyphens between syllables, and the paperback is about a third smaller.

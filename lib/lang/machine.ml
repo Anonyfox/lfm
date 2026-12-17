@@ -171,66 +171,56 @@ let lower = Utf8.lowercase
 
 (* A language's word lists as sets, built once. Entries ending in an apostrophe are elisions (j', m',
    n') and match as prefixes: "j'ai" is one word. *)
+module H = Hashtbl.Make (String)
+
 type lists = {
   code : string;
   pack : Machine_lang.t;
-  fillers : (string, unit) Hashtbl.t;
-  person : (string, unit) Hashtbl.t;
-  negation : (string, unit) Hashtbl.t;
+  fillers : unit H.t;
+  person : unit H.t;
+  negation : unit H.t;
   elisions : (string * [ `Person | `Negation | `Filler ]) list;
 }
 
 let lists =
-  let cache = Hashtbl.create 8 and lock = Mutex.create () in
-  fun lang ->
-    Mutex.protect lock @@ fun () ->
-    match Hashtbl.find_opt cache lang with
-    | Some l -> l
-    | None ->
-        let l =
-          Option.map
-            (fun (pack : Machine_lang.t) ->
-              let set l =
-                let t = Hashtbl.create 64 in
-                List.iter (fun w -> Hashtbl.replace t w ()) l;
-                t
-              in
-              let elided l =
-                String.ends_with ~suffix:"'" l || String.ends_with ~suffix:"\xe2\x80\x99" l
-              in
-              let el kind l =
-                List.filter_map (fun w -> if elided w then Some (w, kind) else None) l
-              in
-              {
-                code = lang;
-                pack;
-                fillers = set pack.fillers;
-                person = set pack.person;
-                negation = set pack.negation;
-                elisions =
-                  el `Person pack.person @ el `Negation pack.negation @ el `Filler pack.fillers;
-              })
-            (Machine_lang.find lang)
-        in
-        Hashtbl.replace cache lang l;
-        l
+  Once.table (fun lang ->
+      Option.map
+        (fun (pack : Machine_lang.t) ->
+          let set l =
+            let t = H.create 64 in
+            List.iter (fun w -> H.replace t w ()) l;
+            t
+          in
+          let elided l =
+            String.ends_with ~suffix:"'" l || String.ends_with ~suffix:"\xe2\x80\x99" l
+          in
+          let el kind l = List.filter_map (fun w -> if elided w then Some (w, kind) else None) l in
+          {
+            code = lang;
+            pack;
+            fillers = set pack.fillers;
+            person = set pack.person;
+            negation = set pack.negation;
+            elisions = el `Person pack.person @ el `Negation pack.negation @ el `Filler pack.fillers;
+          })
+        (Machine_lang.find lang))
 
 let member (l : lists) kind table w =
-  Hashtbl.mem table w
+  H.mem table w
   || List.exists
        (fun (p, k) ->
          k = kind && String.length w > String.length p && String.starts_with ~prefix:p w)
        l.elisions
 
 (* Words as integers, shared by every text of one call: windows count with integer keys. *)
-type vocabulary = (string, int) Hashtbl.t
+type vocabulary = int H.t
 
 let id (v : vocabulary) w =
-  match Hashtbl.find_opt v w with
+  match H.find_opt v w with
   | Some i -> i
   | None ->
-      let i = Hashtbl.length v in
-      Hashtbl.replace v w i;
+      let i = H.length v in
+      H.replace v w i;
       i
 
 type para = {
@@ -568,7 +558,7 @@ let prepare texts =
             ps
       | _ -> failwith ("copy.machine: the " ^ lang ^ " patterns do not compile"))
     by_lang;
-  let vocabulary = Hashtbl.create 4096 in
+  let vocabulary = H.create 4096 in
   let read lang p =
     read_para (lists lang) vocabulary
       ~matches:(Option.value ~default:(0, 0) (Hashtbl.find_opt counts (lang, p)))
@@ -969,11 +959,11 @@ let%test "silent without a fitted model" =
   match analyze ~model:None [ ("en", text 8) ] with Ok [ a ] -> not a.estimate.scored | _ -> false
 
 let%test "questions behind closing quotes; German quotes end sentences; French elisions count" =
-  let p = read_para (lists "fr") (Hashtbl.create 16) ~matches:(0, 0) in
+  let p = read_para (lists "fr") (H.create 16) ~matches:(0, 0) in
   (p "Il a demandé : « Vraiment ? » Puis il est parti, et j'ai attendu sans rien dire du tout.")
     .questions = 1
   && (p "Il a demandé : « Vraiment ? » Puis il est parti, et j'ai attendu sans rien dire du tout.")
        .persons = 1
-  && (read_para (lists "en") (Hashtbl.create 16) ~matches:(0, 0)
+  && (read_para (lists "en") (H.create 16) ~matches:(0, 0)
         "She asked, \"Is it ready?\u{201D} Nobody knew.")
        .questions = 1

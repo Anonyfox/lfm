@@ -8,12 +8,14 @@ let attribution =
    available), CC BY-SA 4.0 https://creativecommons.org/licenses/by-sa/4.0/, converted to text by \
    lfm"
 
+module H = Hashtbl.Make (String)
+
 (* A language's list, parsed on first use: word to centibels. *)
 let table =
   Once.table (fun lang ->
       Option.map
         (fun data ->
-          let words = Hashtbl.create 50_000 in
+          let words = H.create 50_000 in
           List.iter
             (fun line ->
               if line <> "" && line.[0] <> '#' then
@@ -22,23 +24,25 @@ let table =
                 | Some tab ->
                     let cb = int_of_string (String.sub line 0 tab) in
                     List.iter
-                      (fun w -> if w <> "" && not (Hashtbl.mem words w) then Hashtbl.add words w cb)
+                      (fun w -> if w <> "" && not (H.mem words w) then H.add words w cb)
                       (String.split_on_char ' '
                          (String.sub line (tab + 1) (String.length line - tab - 1))))
             (String.split_on_char '\n' data);
           words)
         (List.assoc_opt lang Freq_data.files))
 
+let digit c = c >= '0' && c <= '9'
+
 let normalise w =
   let w = Split.normalise w in
   (* wordfreq case-folds: "straße" is listed as "strasse". *)
-  let w = Text.replace_all w ~sub:"\xc3\x9f" ~by:"ss" in
-  String.map (fun c -> if c >= '0' && c <= '9' then '0' else c) w
+  let w = if Text.contains w "\xc3\x9f" then Text.replace_all w ~sub:"\xc3\x9f" ~by:"ss" else w in
+  if String.exists digit w then String.map (fun c -> if digit c then '0' else c) w else w
 
 let zipf_normal ~lang w =
   match table lang with
   | None -> None
-  | Some t -> Option.map (fun cb -> 9. -. (float_of_int cb /. 100.)) (Hashtbl.find_opt t w)
+  | Some t -> Option.map (fun cb -> 9. -. (float_of_int cb /. 100.)) (H.find_opt t w)
 
 let zipf ~lang w = zipf_normal ~lang (normalise w)
 

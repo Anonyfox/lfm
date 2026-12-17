@@ -56,58 +56,50 @@ fn references(lang: &str) -> Option<&'static Set> {
     Some(sets[i].get_or_init(|| Set::decode(REFERENCES[i].1)))
 }
 
-/// The cost in bits of every byte of `text`: `[model][byte]`, model 0 alone, then each of the `refs`
-/// texts of the set.
-fn costs(text: &[u8], set: &Set, refs: usize) -> Vec<Vec<f64>> {
+/// Reads `text` (`len` bytes) once and hands `estimate` each byte's probability, as the model gave it
+/// before the byte was read: `[model]`, model 0 alone, then each of the `refs` texts of the set.
+fn read(text: impl Iterator<Item = u8>, len: usize, set: &Set, refs: usize, mut estimate: impl FnMut(&[f64; REFS + 1])) {
     let models = refs + 1;
     // The window's own counts: per context, bytes seen and, per model, the distinct bytes it adds to
     // what that model already knows.
-    let room = text.len() * (ORDER + 1);
+    let room = len * (ORDER + 1);
     let mut seen: Map<(u32, [u32; REFS + 1])> = Map::with_capacity_and_hasher(room / 2, Default::default());
     let mut each: Map<u32> = Map::with_capacity_and_hasher(room, Default::default());
-    let mut out = vec![Vec::with_capacity(text.len()); models];
     let mut last = 0u64;
-    for (i, &b) in text.iter().enumerate() {
+    for (i, b) in text.enumerate() {
         let mut p = [1.0 / 256.0; REFS + 1];
-        let top = ORDER.min(i);
-        // Per order, what the references know of this byte: needed again when the window learns it.
-        let mut known = [[0u32; REFS]; ORDER + 1];
-        // From order 0 up, each order refines the shorter one's estimate, while any model has seen
-        // the context: a longer one is then unseen too.
-        for (order, known) in known.iter_mut().enumerate().take(top + 1) {
+        // From order 0 up, each order refines the shorter one's estimate while any model has seen the
+        // context (a longer one is then unseen too), and the window learns the byte in that context
+        // right after: no shorter or longer context reads what one order learns.
+        let mut estimating = true;
+        for order in 0..=ORDER.min(i) {
             let ctx = context(last, order);
             let sym = symbol(ctx, b);
-            let own = seen.get(&ctx);
-            let r = set.seen.get(&ctx);
-            if own.is_none() && r.is_none() {
-                break;
+            let r = if estimating { set.seen.get(&ctx) } else { None };
+            let s = seen.entry(ctx).or_insert((0, [0; REFS + 1]));
+            let n = each.entry(sym).or_insert(0);
+            if estimating && s.0 == 0 && r.is_none() {
+                estimating = false;
             }
-            let own_n = each.get(&sym).copied().unwrap_or(0);
-            let rn = set.each.get(&sym).copied().unwrap_or_default();
-            *known = rn;
-            let (own_t, own_u) = own.map_or((0, [0; REFS + 1]), |&(t, u)| (t, u));
-            let rs = r.copied().unwrap_or_default();
-            for m in 0..models {
-                let (rt, ru, rn) = if m == 0 { (0, 0, 0) } else { (rs[m - 1].0, rs[m - 1].1, rn[m - 1]) };
-                let t = (own_t + rt) as f64;
-                if t > 0.0 {
-                    let u = (ru + own_u[m]) as f64;
-                    p[m] = ((own_n + rn) as f64 + u * p[m]) / (t + u);
+            // What the references know of this byte here; a pair is only where its context is.
+            let known = match r {
+                Some(_) if estimating => set.each.get(&sym).copied().unwrap_or_default(),
+                _ => [0; REFS],
+            };
+            if estimating {
+                let rs = r.copied().unwrap_or_default();
+                for m in 0..models {
+                    let (rt, ru, rn) = if m == 0 { (0, 0, 0) } else { (rs[m - 1].0, rs[m - 1].1, known[m - 1]) };
+                    let t = (s.0 + rt) as f64;
+                    if t > 0.0 {
+                        let u = (ru + s.1[m]) as f64;
+                        p[m] = ((*n + rn) as f64 + u * p[m]) / (t + u);
+                    }
                 }
             }
-        }
-        for m in 0..models {
-            out[m].push(-p[m].log2());
-        }
-        // Then the window learns the byte, in every context.
-        for (order, known) in known.iter().enumerate().take(top + 1) {
-            let ctx = context(last, order);
-            let n = each.entry(symbol(ctx, b)).or_insert(0);
             *n += 1;
-            let first = *n == 1;
-            let s = seen.entry(ctx).or_insert((0, [0; REFS + 1]));
             s.0 += 1;
-            if first {
+            if *n == 1 {
                 s.1[0] += 1;
                 for m in 1..models {
                     if known[m - 1] == 0 {
@@ -116,34 +108,30 @@ fn costs(text: &[u8], set: &Set, refs: usize) -> Vec<Vec<f64>> {
                 }
             }
         }
+        estimate(&p);
         last = (last << 8) | b as u64;
     }
-    out
 }
 
 /// Bits of every paragraph, read as one text with a blank line after each: `[model][paragraph]`. A
 /// paragraph's bits include its blank line.
 fn bits(paragraphs: &[&[u8]], set: &Set, refs: usize) -> Vec<Vec<f64>> {
-    let mut text = Vec::with_capacity(paragraphs.iter().map(|p| p.len() + 2).sum());
-    let mut ends = Vec::with_capacity(paragraphs.len());
-    for p in paragraphs {
-        text.extend_from_slice(p);
-        text.extend_from_slice(b"\n\n");
-        ends.push(text.len());
-    }
-    costs(&text, set, refs)
-        .iter()
-        .map(|per| {
-            let mut start = 0;
-            ends.iter()
-                .map(|&end| {
-                    let sum = per[start..end].iter().sum();
-                    start = end;
-                    sum
-                })
-                .collect()
-        })
-        .collect()
+    let models = refs + 1;
+    let ends: Vec<usize> = paragraphs.iter().scan(0, |at, p| { *at += p.len() + 2; Some(*at) }).collect();
+    let text = paragraphs.iter().flat_map(|p| p.iter().chain(b"\n\n")).copied();
+    // Each paragraph's sum, added byte by byte from -0.0, as `Iterator::sum` adds.
+    let mut out = vec![vec![-0.0; paragraphs.len()]; models];
+    let (mut at, mut k) = (0, 0);
+    read(text, ends.last().copied().unwrap_or(0), set, refs, |p| {
+        if at == ends[k] {
+            k += 1;
+        }
+        for m in 0..models {
+            out[m][k] += -p[m].log2();
+        }
+        at += 1;
+    });
+    out
 }
 
 #[derive(Deserialize)]
@@ -213,7 +201,9 @@ mod tests {
                     .map(|b| {
                         let mut t = text[..split].to_vec();
                         t.push(b);
-                        2f64.powf(-costs(&t, &r, 2)[m][split])
+                        let mut last = 0.0;
+                        read(t.iter().copied(), t.len(), &r, 2, |p| last = p[m]);
+                        last
                     })
                     .sum();
                 assert!((sum - 1.0).abs() < 1e-9, "{split} {m}: {sum}");

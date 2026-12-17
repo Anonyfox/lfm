@@ -82,35 +82,40 @@ let epub_fonts ~dir ~css (parts : Epub.part list) =
   if Text.contains css "@font-face" then ("", loaded)
   else
     let text = String.concat "\n" (List.map (fun (p : Epub.part) -> p.title ^ p.body) parts) in
-    (* Whether [inner] opens inside an element opened by [opening], before its [closing]: one
-       pass, as both only move forward. *)
-    let within opening closing inner =
-      let rec go i =
-        match Text.find ~from:i text opening with
-        | None -> false
-        | Some j -> (
-            match Text.find ~from:j text inner with
-            | None -> false
-            | Some k -> (
-                match Text.find ~from:j text closing with
-                | Some e when e < k -> go (e + 1)
-                | _ -> true))
-      in
-      go 0
+    (* The faces the text sets, read in one pass over its tags. Italic: em, i, blockquote or cite.
+       Bold italic: em inside strong or a heading, or strong inside em, where inside means the
+       element's latest opening comes after its latest closing. *)
+    let italic = ref false and bold_italic = ref false in
+    let strong = ref false and em = ref false and heading = Array.make 7 false in
+    let level i = match text.[i] with '1' .. '6' as c -> Char.code c - 48 | _ -> 0 in
+    let n = String.length text in
+    let rec go i =
+      match String.index_from_opt text i '<' with
+      | None -> ()
+      | Some i ->
+          let at = Text.at text i in
+          if at "</strong>" then strong := false
+          else if at "</em>" then em := false
+          else if at "</h" && i + 4 < n && level (i + 3) > 0 && text.[i + 4] = '>' then
+            heading.(level (i + 3)) <- false
+          else if at "<strong" then (
+            if !em then bold_italic := true;
+            strong := true)
+          else if at "<em" then (
+            italic := true;
+            if !strong || Array.exists Fun.id heading then bold_italic := true;
+            em := true)
+          else if at "<h" && i + 2 < n && level (i + 2) > 0 then heading.(level (i + 2)) <- true
+          else if at "<i>" || at "<blockquote" || at "<cite" then italic := true;
+          if not !bold_italic then go (i + 1)
     in
-    let italic = List.exists (Text.contains text) [ "<em"; "<i>"; "<blockquote"; "<cite" ] in
-    let bold_italic =
-      within "<strong" "</strong>" "<em"
-      || within "<em" "</em>" "<strong"
-      || List.exists
-           (fun n -> within (Printf.sprintf "<h%d" n) (Printf.sprintf "</h%d>" n) "<em")
-           [ 1; 2; 3; 4; 5; 6 ]
-    in
+    go 0;
+    let italic = !italic and bold_italic = !bold_italic in
     let faces =
       List.filter_map
         (fun (key, weight, style, used) ->
           match (used, List.assoc_opt key Fonts_data.files) with
-          | true, Some b64 -> Option.map (fun b -> (key, weight, style, b)) (Base64.decode b64)
+          | true, Some b -> Some (key, weight, style, b)
           | _ -> None)
         [
           ("Lora-Regular", 400, "normal", true);
@@ -134,7 +139,7 @@ let epub_fonts ~dir ~css (parts : Epub.part list) =
       @ loaded )
 
 let build ~lang ~author ~publisher ~description ~imprint ~matter ~dir ~shown (plan : Plan.t)
-    (texts : Chapters.text list) complete =
+    (texts : Chapters.text list) (chapters : Pages.part list) complete =
   let side front =
     List.filter_map
       (fun ((m : Plan.matter), (r : Lfm_lang.Markdown.Book.t)) ->
@@ -146,14 +151,8 @@ let build ~lang ~author ~publisher ~description ~imprint ~matter ~dir ~shown (pl
   let parts =
     side true
     @ List.map
-        (fun (t : Chapters.text) ->
-          let m = Lfm_lang.Markdown.Book.render ~lang t.source in
-          {
-            Epub.title = (if m.title = "" then t.row.title else m.title);
-            body = m.body;
-            kind = `Chapter t.row.n;
-          })
-        texts
+        (fun (c : Pages.part) -> { Epub.title = c.title; body = c.body; kind = `Chapter c.n })
+        chapters
     @ side false
   in
   let imgs = images dir in
@@ -445,28 +444,32 @@ let check ?par ?known ?copy ?(author = "") ?(publisher = "") ?stores ~lang ~dir 
             plan.notice;
           ]
       in
+      (* Each chapter as XHTML, rendered once for the EPUB and the print, on every core. *)
+      let chapters =
+        if errors || texts = [] then []
+        else
+          Lfm_par.map
+            (Option.value par ~default:Lfm_par.sequential)
+            (fun (t : Chapters.text) ->
+              let m = Lfm_lang.Markdown.Book.render ~lang t.source in
+              {
+                Pages.n = t.row.n;
+                title = (if m.title = "" then t.row.title else m.title);
+                body = m.body;
+              })
+            texts
+      in
       let epub, epub_findings =
         if errors || texts = [] then (None, [])
         else
           build ~lang ~author ~publisher ~description ~imprint ~matter ~dir ~shown plan texts
-            complete
+            chapters complete
       in
       (* Print once the book is whole: writing a chapter stays a fast compile. *)
       let paper_pages = ref 0 in
       let printed, print_findings =
         if errors || (not complete) || epub = None then ([], [])
         else
-          let parts =
-            List.map
-              (fun (t : Chapters.text) ->
-                let m = Lfm_lang.Markdown.Book.render ~lang t.source in
-                {
-                  Pages.n = t.row.n;
-                  title = (if m.title = "" then t.row.title else m.title);
-                  body = m.body;
-                })
-              texts
-          in
           match
             let side front =
               List.filter_map
@@ -477,7 +480,7 @@ let check ?par ?known ?copy ?(author = "") ?(publisher = "") ?stores ~lang ~dir 
             Pages.print ~lang ~title:plan.title ~subtitle:plan.subtitle ~author ~imprint
               ~front:(side true) ~back:(side false) ~base:dir ~trim:plan.trim
               ~css:(Option.value (read dir "book.css") ~default:"")
-              parts
+              chapters
           with
           | Ok p ->
               paper_pages := p.pages;
@@ -1226,8 +1229,13 @@ let%test
   let emphasis =
     epub_fonts ~dir:"/nonexistent" ~css:"" [ part "<p><em>a</em> <strong>b</strong></p>" ]
   in
+  let count body = List.length (names (epub_fonts ~dir:"/nonexistent" ~css:"" [ part body ])) in
   let nested = epub_fonts ~dir:"/nonexistent" ~css:"" [ part "<h2>x <em>y</em></h2>" ] in
-  names plain = [ "fonts/Lora-Regular.ttf"; "fonts/Lora-Bold.ttf"; "fonts/OFL.txt" ]
+  count "<p><strong>a <em>b</em></strong></p>" = 5
+  && count "<p><em>a <strong>b</strong></em></p>" = 5
+  && count "<h2>x</h2><p><em>y</em></p>" = 4
+  && count "<p><strong>a</strong></p><blockquote>b</blockquote>" = 4
+  && names plain = [ "fonts/Lora-Regular.ttf"; "fonts/Lora-Bold.ttf"; "fonts/OFL.txt" ]
   && Text.contains (fst plain) "font-family:\"Lora\""
   && names emphasis
      = [ "fonts/Lora-Regular.ttf"; "fonts/Lora-Bold.ttf"; "fonts/Lora-Italic.ttf"; "fonts/OFL.txt" ]

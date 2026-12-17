@@ -1,8 +1,8 @@
 (* Writes data into the binary as OCaml constants, so what lfm prints or reads always matches
    the binary that does it.
    - [embed.exe FILE...]: [let files = [(name, data); ...]], each file keyed by its base name
-     without extension ("data/freq/de.txt" is "de"); binary files (.bin) as base64, which OCaml's
-     lexer accepts and the reader decodes.
+     without extension ("data/freq/de.txt" is "de"), its bytes as they are: a string constant sits
+     in the binary's static data, so reading it costs no decoding and no copy.
    - [embed.exe --pack FILE...] and [--tells] emit the parsed vocabularies, keyed the same way.
    - [embed.exe --skills DIR ROOT]: [let skills = [(topic, text); ...]] from every DIR/<topic>/SKILL.md,
      and [let root] from ROOT, the root SKILL.md. *)
@@ -10,14 +10,22 @@ module Fs = Lfm_base.Fs
 
 let read = Fs.read_exn
 
-let literal ~what text =
-  let delim = "lfm_data" in
-  if Option.is_some (String.index_opt text '\000') then failwith (what ^ " holds a NUL byte");
-  let close = "|" ^ delim ^ "}" in
-  let n = String.length text and m = String.length close in
-  let rec clash i = i + m <= n && (String.sub text i m = close || clash (i + 1)) in
-  if clash 0 then failwith (what ^ " holds " ^ close);
-  "{" ^ delim ^ "|" ^ text ^ close
+(* Any bytes as an ordinary string literal: only the quote, the backslash and line ends escaped, so
+   the source is about as long as the data. (A quoted literal cannot hold every byte: OCaml 5's
+   lexer reads "|...}" inside one as a possible delimiter and wants it UTF-8.) *)
+let literal text =
+  let b = Buffer.create (String.length text + 1024) in
+  Buffer.add_char b '"';
+  String.iter
+    (function
+      | '"' -> Buffer.add_string b "\\\""
+      | '\\' -> Buffer.add_string b "\\\\"
+      | '\n' -> Buffer.add_string b "\\n"
+      | '\r' -> Buffer.add_string b "\\r"
+      | c -> Buffer.add_char b c)
+    text;
+  Buffer.add_char b '"';
+  Buffer.contents b
 
 let list show xs = "[" ^ String.concat "; " (List.map show xs) ^ "]"
 let strings = list (Printf.sprintf "%S")
@@ -46,15 +54,7 @@ let files ?vocabulary paths =
     (fun f ->
       let data = read f in
       let key = Filename.remove_extension (Filename.basename f) in
-      let value =
-        match vocabulary with
-        | Some emit -> emit key data
-        | None ->
-            let data =
-              if Filename.check_suffix f ".bin" then Lfm_base.Base64.encode data else data
-            in
-            literal ~what:f data
-      in
+      let value = match vocabulary with Some emit -> emit key data | None -> literal data in
       Printf.printf "  (%S, %s);\n" key value)
     (List.sort compare paths);
   print_string "]\n"
@@ -70,9 +70,9 @@ let skills dir root =
   List.iter
     (fun t ->
       let f = Filename.concat (Filename.concat dir t) "SKILL.md" in
-      if Fs.exists f then Printf.printf "  (%S, %s);\n" t (literal ~what:f (read f)))
+      if Fs.exists f then Printf.printf "  (%S, %s);\n" t (literal (read f)))
     topics;
-  Printf.printf "]\n\nlet root = %s\n" (literal ~what:root (read root))
+  Printf.printf "]\n\nlet root = %s\n" (literal (read root))
 
 let () =
   match List.tl (Array.to_list Sys.argv) with
