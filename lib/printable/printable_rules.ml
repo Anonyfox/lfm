@@ -172,3 +172,10 @@ let proof =
        effect on the page named, or report it to lfm with the printable. Also errors when the PDF \
        would not be accessible as PDF/UA-1 requires: a character no font of the printable draws, a \
        heading or a link without text, an image without alternative text."
+
+(* Go lfm's printable IDs: the shared deliverable rules; the plan now lives in lfm.json. *)
+let () =
+  Rule.rename "printable.listing" Lfm_deliver.Deliver_rules.listing;
+  Rule.rename "printable.channels" Lfm_deliver.Deliver_rules.shops;
+  Rule.rename "printable.concept" config;
+  Rule.split "printable.layout" [ overflow; safe_margin ]

@@ -500,7 +500,7 @@ let parse ?known ~file:path text =
       sections;
       words;
     },
-    List.rev !found )
+    List.rev !found @ Lfm_concept.Concept_sections.open_findings doc )
 
 let names t =
   List.map fst t.cast @ List.filter_map (fun (f, _, _) -> if f = "" then None else Some f) t.canon
@@ -680,3 +680,15 @@ let%prop
       let n = List.length (String.split_on_char '\n' text) in
       let p, ds = parse ~known:(fun _ -> false) ~file:"concept.md" text in
       lines_within text ds && List.for_all (fun (r : row) -> r.line >= 1 && r.line <= n) p.chapters)
+
+let%test "an Open: line in the plan stays in every report as concept.open, at its line" =
+  let src = Text.replace_all (concept ()) ~sub:"## Reader\n" ~by:"## Reader\nOpen: which age?\n" in
+  let _, ds = parse ~file:"concept.md" src in
+  match List.filter (fun (d : Diagnostic.t) -> Rule_id.to_string d.rule = "concept.open") ds with
+  | [ d ] ->
+      d.message = "Open question in Reader: which age?"
+      &&
+      let at = Option.get (Text.find src "Open:") in
+      let line = List.length (String.split_on_char '\n' (String.sub src 0 at)) in
+      d.location = Some (Diagnostic.file ~line "concept.md")
+  | _ -> false

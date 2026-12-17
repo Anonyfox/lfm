@@ -53,3 +53,10 @@ let unused =
       "Warns, when a whole site compiles, for a component in _shared/ that no page or component \
        calls, in any branch. Dead components cost nothing on the page but mislead whoever reads \
        the site next. Call it, or delete its folder."
+
+let () =
+  Rule.retire "template.browser-data" ~why:"Data for page.js is a JSON literal in page.js now.";
+  Rule.retire "template.inactive"
+    ~why:
+      "Every branch is checked against the values the pages give, so a branch no page takes is no \
+       defect."

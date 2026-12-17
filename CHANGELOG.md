@@ -2,6 +2,8 @@ Notable changes per release. Older releases: https://github.com/Anonyfox/lfm/rel
 
 ## Unreleased (OCaml rewrite)
 
+- Every rule ID of Go lfm is accounted for. `lfm rules <old-id>` says which rules took it over, or why it was retired, and config that names one is told the same. `lfm migrate` moves a former rule's level to each of its successors. `Open:` questions in a book's concept.md and in any listing.md are now reported as `concept.open`, as they are in the page's concept.md.
+
 - Books: the EPUB carries the print's typeface (the faces its text uses, with their licence) or the fonts `book.css` loads from the book's folder, and an NCX table of contents for older readers. Its description, and the one the store guides give to paste, is plain text instead of raw Markdown. Text copied or searched in the PDFs no longer holds soft hyphens between syllables, and the paperback is about a third smaller.
 
 - Agent state now lives in each project's `.lfm/agent/`. Cross-site files are temporary. `lfm agent status` reports state write failures. The old `$XDG_STATE_HOME/lfm` folder can be deleted.

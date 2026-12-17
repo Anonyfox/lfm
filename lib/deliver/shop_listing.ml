@@ -261,7 +261,10 @@ let check ?lang ?copy ?(ai_art = false) ?about_ai ?fiction ~file:path ~offer tex
       | Some a -> a
       | None -> Lfm_lang.Leak.names_ai ~lang:(Option.value ~default:"en" lang) title
     in
-    List.rev !found @ leaks ?lang ~about_ai ?fiction ~file:path text @ copied )
+    List.rev !found
+    @ Lfm_concept.Concept_sections.open_findings doc
+    @ leaks ?lang ~about_ai ?fiction ~file:path text
+    @ copied )
 
 let%fixture good () =
   String.concat "\n"
@@ -516,3 +519,13 @@ let%test "every language reads its own listing, else listing.md's, said; a stray
        (List.filter (fun (d : Lfm_base.Diagnostic.t) -> d.rule = Rule.id Deliver_rules.listing) fs)
      = 2
   && List.for_all (fun (d : Lfm_base.Diagnostic.t) -> d.rule <> Rule.id Deliver_rules.listing) none
+
+let%test "an Open: line in a listing is the owner's question, as concept.open" =
+  let _, found =
+    check ~file:"listing.md" ~offer:None
+      (Text.replace_all (good ()) ~sub:"## Tags\n" ~by:"## Tags\nOpen: which shops?\n")
+  in
+  List.exists
+    (fun (d : Diagnostic.t) ->
+      Rule_id.to_string d.rule = "concept.open" && d.message = "Open question in Tags: which shops?")
+    found

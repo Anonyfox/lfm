@@ -48,6 +48,9 @@ let unverified =
 
 let rules = [ error; console; request; unverified ]
 
+(* Go lfm's release run reported all three under one ID. *)
+let () = Rule.split "release.runtime" [ error; console; request ]
+
 (* At most this many findings of one rule on a page; the rest are counted in the last. *)
 let shown = 8
 

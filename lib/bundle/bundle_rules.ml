@@ -9,3 +9,7 @@ let config =
        offer that is not in offers; and when a deliverable's sell is bundle but no bundle holds \
        it. A unit is a kind of this page (\"deck\") or of another page \
        (\"/guides/sourdough/book\"). A misconfigured bundle sells nothing."
+
+let () =
+  Rule.rename "bundle.listing" Lfm_deliver.Deliver_rules.listing;
+  Rule.rename "bundle.channels" Lfm_deliver.Deliver_rules.shops

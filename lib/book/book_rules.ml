@@ -134,4 +134,21 @@ let cover_quality =
        below 300 dpi on the paperback's front. Stores show it soft, crop or pad it, and print \
        shows the pixels. Shoot it again at the size the finding names."
 
-let () = Rule.rename "book.meta" Lfm_deliver.Deliver_rules.meta
+(* Go lfm's book IDs: the shared deliverable rules, and what lfm now does itself. *)
+let () =
+  let module D = Lfm_deliver.Deliver_rules in
+  Rule.rename "book.meta" D.meta;
+  Rule.rename "book.listing" D.listing;
+  Rule.rename "book.channels" D.shops;
+  Rule.rename "book.copy" reader;
+  Rule.rename "book.machine" Lfm_check.Site.machine;
+  Rule.rename "book.value" sources;
+  Rule.rename "book.images" cover_quality;
+  Rule.rename "book.open" Lfm_concept.Concept_rule.open_;
+  Rule.retire "book.pdf" ~why:"lfm builds PDFs without Chrome.";
+  Rule.retire "book.fonts"
+    ~why:
+      "A book is set in lfm's bundled face, or in the fonts book.css loads from the book's folder; \
+       the EPUB carries them, and book.epub names a file book.css loads that is missing.";
+  Rule.retire "book.layout"
+    ~why:"The EPUB reflows on every screen, and lfm lays out the PDFs itself."

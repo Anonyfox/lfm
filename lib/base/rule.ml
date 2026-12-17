@@ -31,32 +31,43 @@ let fixed r = r.fixed
 (* Constant time: findings and config checks ask while pages compile in parallel, and the table is
    only read by then. *)
 let find id = Hashtbl.find_opt defined (Rule_id.to_string id)
-let renames : (string, t) Hashtbl.t = Hashtbl.create 16
 
-let rename old r =
-  if not (Domain.is_main_domain ()) then invalid_arg ("Rule.rename: " ^ old ^ " outside start-up");
+(* What became of a former rule ID: the rules that took it over (each takes a level config gives it),
+   or why it went. *)
+type former = Now of t list | Gone of string
+
+let former_ids : (string, former) Hashtbl.t = Hashtbl.create 64
+
+let succeed old f =
+  if not (Domain.is_main_domain ()) then invalid_arg ("Rule: " ^ old ^ " recorded outside start-up");
   ignore (Rule_id.v old);
-  if Hashtbl.mem defined old then invalid_arg ("Rule.rename: " ^ old ^ " is still a rule");
-  Hashtbl.replace renames old r
+  if Hashtbl.mem defined old then invalid_arg ("Rule: " ^ old ^ " is still a rule");
+  Hashtbl.replace former_ids old f
+
+let rename old r = succeed old (Now [ r ])
+
+let split old rs =
+  if List.length rs < 2 then invalid_arg ("Rule.split: " ^ old ^ " needs two rules or more");
+  succeed old (Now rs)
+
+let retire old ~why = succeed old (Gone why)
 
 (* Rule IDs carried over (section 6). A retired ID has no rule to transfer its
    severity to. Even a close spelling can govern something quite different. *)
-type resolution = Active of t | Renamed of t | Retired | Unknown
+type resolution = Active of t | Renamed of t list | Retired of string | Unknown
 
 let resolve id =
   match find id with
   | Some r -> Active r
   | None -> (
-      let name = Rule_id.to_string id in
-      match Hashtbl.find_opt renames name with
-      | Some r -> Renamed r
-      | None -> (
-          match name with
-          | "links.literal" | "template.browser-data" | "release.browser" | "release.lighthouse"
-          | "release.pending" | "release.validate" | "lighthouse.run" | "book.pdf"
-          | "template.inactive" ->
-              Retired
-          | _ -> Unknown))
+      match Hashtbl.find_opt former_ids (Rule_id.to_string id) with
+      | Some (Now rs) -> Renamed rs
+      | Some (Gone why) -> Retired why
+      | None -> Unknown)
+
+let formers () =
+  Hashtbl.fold (fun k f acc -> (k, f) :: acc) former_ids []
+  |> List.sort (fun (a, _) (b, _) -> compare a b)
 
 let catalogue () =
   Hashtbl.fold (fun _ r acc -> r :: acc) defined []

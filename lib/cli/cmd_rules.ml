@@ -42,6 +42,12 @@ let rules_report target =
   in
   let id r = Rule_id.to_string (Rule.id r) in
   let families = List.sort_uniq compare (List.map family all) in
+  let former t =
+    match Rule_id.of_string t with
+    | Ok i -> (
+        match Rule.resolve i with (Rule.Renamed _ | Rule.Retired _) as f -> Some f | _ -> None)
+    | Error _ -> None
+  in
   let listing rules caps =
     let w = 2 + List.fold_left (fun m r -> max m (String.length (id r))) 0 rules in
     String.concat "\n"
@@ -114,6 +120,53 @@ let rules_report target =
               ~headline:(Printf.sprintf "%d %s rules" (List.length mine) target)
               ~data:[ ("rules", `List (List.map rule_json mine)) ]
               ~next:"run lfm rules <id> to explain one" )
+      | None when Option.is_some (former target) -> (
+          match former target with
+          | Some (Rule.Renamed rs) ->
+              let names = Text.list_and (List.map id rs) in
+              let settable = List.filter (fun r -> not (Rule.fixed r)) rs in
+              let para s = String.concat "\n" (wrap 96 s) ^ "\n" in
+              let body caps =
+                para
+                  (Printf.sprintf "%s is a former rule ID: lfm %s %s now." target
+                     (if List.length rs = 1 then "calls it" else "reports it as")
+                     names)
+                ^ "\n" ^ listing rs caps ^ "\n"
+                ^ para
+                    (match settable with
+                    | [] -> "Config cannot set it: it holds every page to lfm's process."
+                    | [ r ] ->
+                        Printf.sprintf
+                          "In lfm.json, set the level of %s instead; lfm migrate moves a Go lfm \
+                           project's level to it."
+                          (id r)
+                    | rs ->
+                        Printf.sprintf
+                          "In lfm.json, set the levels of %s instead; lfm migrate gives each the \
+                           level a Go lfm project set."
+                          (Text.list_and (List.map id rs)))
+              in
+              ( Some body,
+                Report.make "rules" ~headline:target
+                  ~data:
+                    [
+                      ( "former",
+                        `Assoc [ ("id", `String target); ("now", `List (List.map rule_json rs)) ] );
+                    ]
+                  ~next:
+                    (match rs with
+                    | [ r ] -> Printf.sprintf "run lfm rules %s to explain it" (id r)
+                    | _ -> "run lfm rules <id> to explain one of them") )
+          | Some (Rule.Retired why) ->
+              ( Some
+                  (fun _ ->
+                    String.concat "\n"
+                      (wrap 96 (Printf.sprintf "%s is a retired rule ID. %s" target why))
+                    ^ "\n"),
+                Report.make "rules" ~headline:target
+                  ~data:[ ("former", `Assoc [ ("id", `String target); ("retired", `String why) ]) ]
+                  ~next:"remove it from lfm.json if it is still there" )
+          | _ -> assert false)
       | None ->
           let near = Fuzzy.closest target (List.map id all @ families) in
           ( None,
@@ -173,3 +226,202 @@ let%test "a check that leaves paper to another rule names a rule that exists" =
           exists id
       | _ -> true)
     Lfm_check.Catalogue.checks
+
+let%test "every rule ID of Go lfm is a rule, or a former ID that says what became of it" =
+  let go_ids =
+    [
+      "a11y.aria";
+      "a11y.controls";
+      "a11y.focus";
+      "a11y.images";
+      "a11y.link-purpose";
+      "a11y.relationships";
+      "assets.hint";
+      "book.channels";
+      "book.chapter";
+      "book.concept";
+      "book.copy";
+      "book.evidence";
+      "book.fonts";
+      "book.images";
+      "book.layout";
+      "book.listing";
+      "book.machine";
+      "book.open";
+      "book.pdf";
+      "book.value";
+      "build.stale";
+      "bundle.channels";
+      "bundle.listing";
+      "bundle.warning";
+      "commerce.checkout";
+      "commerce.config";
+      "commerce.discovery";
+      "commerce.fields";
+      "commerce.legal";
+      "commerce.price";
+      "commerce.secrets";
+      "commerce.structured-data";
+      "concept.defaults";
+      "concept.evidence";
+      "concept.fidelity";
+      "concept.format";
+      "concept.ground";
+      "concept.open";
+      "copy.actions";
+      "copy.banned";
+      "copy.comma-chain";
+      "copy.cross-page";
+      "copy.duplicate-sentence";
+      "copy.emoji";
+      "copy.filler";
+      "copy.food-filler";
+      "copy.german-dash";
+      "copy.hype";
+      "copy.internal-leak";
+      "copy.machine";
+      "copy.negative-list";
+      "copy.placeholder";
+      "copy.required";
+      "copy.reveal";
+      "copy.rhythm";
+      "copy.superlative";
+      "copy.tells";
+      "copy.trailing-clause";
+      "copy.triad";
+      "copy.triplets";
+      "copy.unsourced-number";
+      "copy.vague-source";
+      "deck.channels";
+      "deck.concept";
+      "deck.content";
+      "deck.design";
+      "deck.layout";
+      "deck.listing";
+      "design.arrows";
+      "design.cards";
+      "design.chrome";
+      "design.defaults";
+      "design.emoji";
+      "design.eyebrows";
+      "design.glass";
+      "design.glow";
+      "design.gradient-text";
+      "design.ground";
+      "design.hero";
+      "design.kit";
+      "design.media";
+      "design.mono";
+      "design.motion";
+      "design.palette";
+      "design.proof";
+      "design.sections";
+      "design.stats";
+      "design.stripes";
+      "design.surfaces";
+      "design.type";
+      "document.channels";
+      "document.concept";
+      "document.content";
+      "document.design";
+      "document.layout";
+      "document.listing";
+      "footer.duplicate";
+      "html.client-shell";
+      "html.compaction";
+      "html.content-model";
+      "html.document";
+      "html.ids";
+      "html.json";
+      "html.references";
+      "html.syntax";
+      "jsonld.block";
+      "jsonld.context";
+      "jsonld.dropped";
+      "jsonld.empty";
+      "jsonld.faq";
+      "jsonld.graph";
+      "jsonld.identity";
+      "jsonld.structure";
+      "lighthouse.run";
+      "links.behavior";
+      "links.declared";
+      "links.fragments";
+      "links.literal";
+      "links.registry";
+      "links.syntax";
+      "perf.budgets";
+      "perf.font-assets";
+      "perf.fonts";
+      "perf.html-size";
+      "perf.image-assets";
+      "perf.images";
+      "perf.inline-assets";
+      "perf.video";
+      "perf.viewport";
+      "printable.channels";
+      "printable.concept";
+      "printable.layout";
+      "printable.listing";
+      "printable.pages";
+      "release.browser";
+      "release.critical";
+      "release.layout";
+      "release.lighthouse";
+      "release.runtime";
+      "release.validate";
+      "research.balance";
+      "research.format";
+      "research.substance";
+      "seo.content";
+      "seo.headings";
+      "seo.indexability";
+      "seo.lastmod";
+      "seo.metadata";
+      "seo.sitemap";
+      "seo.snippets";
+      "seo.social";
+      "sharing.card";
+      "sharing.discord";
+      "sharing.discovery";
+      "sharing.farcaster";
+      "sharing.media";
+      "sharing.snapchat";
+      "sharing.x-player";
+      "spreadsheet.channels";
+      "spreadsheet.compat";
+      "spreadsheet.concept";
+      "spreadsheet.listing";
+      "spreadsheet.sheets";
+      "template.empty";
+      "template.inactive";
+      "template.unused";
+      "template.value";
+      "ux.disclosures";
+      "ux.forms";
+      "ux.hidden-start";
+      "ux.media";
+      "ux.reduced-motion";
+    ]
+  in
+  List.for_all
+    (fun i ->
+      match Rule.resolve (Rule_id.v i) with
+      | Rule.Unknown ->
+          print_endline ("not accounted for: " ^ i);
+          false
+      | _ -> true)
+    go_ids
+
+let%test "lfm rules explains a former ID: its successors, or why it retired" =
+  let body (b, _) =
+    match b with Some f -> Text.replace_all (f T.plain) ~sub:"\n" ~by:" " | None -> ""
+  in
+  let renamed = rules_report (Some "book.listing")
+  and split = rules_report (Some "release.runtime")
+  and retired = rules_report (Some "book.pdf") in
+  Text.contains (body renamed) "book.listing is a former rule ID: lfm calls it deliver.listing now."
+  && (snd renamed).next = "run lfm rules deliver.listing to explain it"
+  && Text.contains (body split) "lfm reports it as script.error, script.console and script.request"
+  && body retired = "book.pdf is a retired rule ID. lfm builds PDFs without Chrome. "
+  && (snd retired).findings = []

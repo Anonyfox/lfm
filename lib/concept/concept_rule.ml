@@ -54,11 +54,11 @@ let evidence =
 let open_ =
   Rule.define "concept.open" ~severity:Severity.Warning ~fixed:true
     ~help:
-      "Warns for every \"Open: <question>\" in concept.md: facts only the owner can supply, such \
-       as the price or the deliverable, and content that must be sourced before building. \
-       Implementation must not invent these. Answer each with the owner or the sources, replace \
-       the line with the decision, and compile again."
-    "concept.md has no questions left open for the owner."
+      "Warns for every \"Open: <question>\" in concept.md, a product's plan (a book's concept.md) \
+       or a listing.md: facts only the owner can supply, such as the price or the deliverable, and \
+       content that must be sourced before building. Implementation must not invent these. Answer \
+       each with the owner or the sources, replace the line with the decision, and compile again."
+    "The concept, plans and listings have no questions left open for the owner."
 
 let defaults =
   Rule.define "concept.defaults" ~severity:Severity.Warning ~fixed:true

@@ -24,11 +24,25 @@ val rename : string -> t -> unit
 (** [rename old rule]: lfm's rule [old] is now [rule], so config that still names it is told the new
     name. Called while modules initialise, next to the rule; [old] must no longer be a rule. *)
 
-type resolution = Active of t | Renamed of t | Retired | Unknown
+val split : string -> t list -> unit
+(** [split old rules]: what [old] reported is now reported by several rules, each taking the level
+    config gives [old]. As {!rename}. *)
+
+val retire : string -> why:string -> unit
+(** [retire old ~why]: [old] has no successor, for the reason [why] gives the author (a sentence, as
+    a fix). As {!rename}. *)
+
+type resolution = Active of t | Renamed of t list | Retired of string | Unknown
 
 val resolve : Rule_id.t -> resolution
-(** How to read an ID in config. Only a rename transfers a level. Retired IDs have no direct
-    successor and must never be treated as spelling mistakes. *)
+(** How to read an ID in config or [lfm rules]: a rule, a former ID and the rules that took it over
+    (one level transfers to each), a retired ID and why. Retired IDs must never be treated as
+    spelling mistakes. *)
+
+type former = Now of t list | Gone of string
+
+val formers : unit -> (string * former) list
+(** Every former rule ID, by ID. *)
 
 val catalogue : unit -> t list
 (** Every defined rule, by ID. *)

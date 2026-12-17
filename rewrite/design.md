@@ -1243,6 +1243,18 @@ everything.
   `design.motion` reads the intensity (restrained and balanced moment counts; immersive pages are judged by
   the contract).
 - `build.stale` stays: `lfm check` on a site's output compares its digest with the sources.
+- Implemented (2026-12-17): each family records its own former IDs beside its rules: `Rule.rename`
+  (one successor), `Rule.split` (several, each taking the level config gave the old ID) and
+  `Rule.retire ~why` (no successor, the reason as a sentence). Config naming one is `config.unused`
+  with the successors or the reason; `lfm migrate` writes the level under each settable successor;
+  `lfm rules <old-id>` explains it. Beyond the above: the product families' `.listing` and
+  `.channels` are `deliver.listing` and `deliver.shops`; `book.copy` is `book.reader`,
+  `book.machine` `copy.machine`, `book.value` `book.sources`, `book.images` `book.cover-quality`,
+  `book.open` `concept.open` (which now reports `Open:` lines in a product's plan and every
+  listing.md too); `printable.concept` is `printable.config`, `printable.layout` splits into
+  `printable.overflow` and `printable.safe-margin`; `book.fonts`, `book.layout` and
+  `footer.duplicate` are retired. A test holds every one of Go lfm's 172 IDs to a rule or a former
+  ID.
 - Every new check in sections 1–14 gets an ID in the catalogue when it is implemented.
 
 #### What assemble also does — Decided (2026-12-06)

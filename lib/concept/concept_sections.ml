@@ -388,18 +388,19 @@ let changelog_section cx (s : C.section) =
           "Write: - YYYY-MM-DD: <what changed, which batch, what was kept>.")
     (C.items s)
 
-(* Open questions, by section and table row: how many. *)
-let open_questions cx (doc : C.t) =
-  let n = ref 0 in
-  List.iter
+(* Open questions, by section and table row, in any file of sections (concept.md, a product's
+   plan, listing.md): file, line, message. *)
+let questions (doc : C.t) =
+  List.concat_map
     (fun (s : C.section) ->
-      List.iter
+      List.filter_map
         (fun (l : C.line) ->
           match Text.find l.text "Open: " with
-          | None -> ()
+          | None -> None
           | Some at ->
               let q = String.sub l.text (at + 6) (String.length l.text - at - 6) in
-              if String.trim q <> "" then (
+              if String.trim q = "" then None
+              else
                 let where, q =
                   if String.starts_with ~prefix:"|" l.text then
                     let first = match Md.cells l.text with c :: _ -> c | [] -> "" in
@@ -407,14 +408,21 @@ let open_questions cx (doc : C.t) =
                       match String.index_opt q '|' with Some k -> String.sub q 0 k | None -> q )
                   else (s.name, q)
                 in
-                cx.add open_ s.file l.n
-                  ("Open question in " ^ where ^ ": " ^ Md.preview q)
-                  "Get the answer from the owner or a source, then replace the line with the \
-                   decision.";
-                incr n))
+                Some (s.file, l.n, "Open question in " ^ where ^ ": " ^ Md.preview q))
         s.lines)
-    doc.order;
-  !n
+    doc.order
+
+let answer = "Get the answer from the owner or a source, then replace the line with the decision."
+
+let open_questions cx doc =
+  let qs = questions doc in
+  List.iter (fun (file, line, message) -> cx.add open_ file line message answer) qs;
+  List.length qs
+
+let open_findings doc =
+  List.map
+    (fun (file, line, message) -> Rule.at open_ file ~line message ~fix:answer)
+    (questions doc)
 
 (* Evidence: citations exist in the research this page stands on, and spread across it. The voices,
    peers and platforms cited. *)

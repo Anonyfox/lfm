@@ -287,3 +287,39 @@ let links_unknown =
     ~help:
       "Errors for a link to a path under the site that is no page of it. Visitors would get a 404. \
        Link to an existing page (the message suggests the nearest), or create it with lfm init."
+
+(* Go lfm's IDs of the release run and of what the compile now does itself (design section 6). *)
+let () =
+  let module L = Lfm_check.Layout_base in
+  Rule.rename "bundle.warning" js_warning;
+  Rule.rename "links.registry" links_declared;
+  Rule.rename "release.critical" critical;
+  Rule.split "release.layout"
+    [
+      L.first_screen;
+      L.empty;
+      L.overflow;
+      L.covered;
+      L.small_text;
+      L.contrast;
+      L.split;
+      L.broken_words;
+      Lfm_check.Glyph_gaps.rule;
+      L.no_script;
+    ];
+  Rule.retire "links.literal"
+    ~why:"Links to the site's pages are plain hrefs now, which links.unknown checks.";
+  Rule.retire "footer.duplicate"
+    ~why:"lfm adds no footer of its own: a footer is a component in _shared/ the page calls.";
+  List.iter
+    (fun id ->
+      Rule.retire id
+        ~why:
+          "lfm runs no browser and no Lighthouse: every compile renders and checks the page itself.")
+    [
+      "release.browser";
+      "release.lighthouse";
+      "release.pending";
+      "release.validate";
+      "lighthouse.run";
+    ]

@@ -442,17 +442,28 @@ let rec check path kind (c : Config.t) =
                          k);
                 ]
             | Ok (Active _) -> []
-            | Ok (Renamed r) ->
-                let now = Rule_id.to_string (Rule.id r) in
+            | Ok (Renamed rs) ->
+                let now = List.map (fun r -> Rule_id.to_string (Rule.id r)) rs in
+                let names = Text.list_and now in
+                let settable = List.filter (fun r -> not (Rule.fixed r)) rs in
                 [
                   Rule.report Site_rules.config_unused ~at:(Config.location m.key_origin)
-                    (Printf.sprintf "%s.%s is a former rule ID: lfm calls it %s now." path k now)
-                    ~fix:(Printf.sprintf "Write %s instead." now);
+                    (Printf.sprintf "%s.%s is a former rule ID: lfm %s %s now." path k
+                       (if List.length rs = 1 then "calls it" else "reports it as")
+                       names)
+                    ~fix:
+                      (match settable with
+                      | [] ->
+                          Printf.sprintf
+                            "Remove the key: %s holds every page to lfm's process, so config \
+                             cannot set it."
+                            names
+                      | [ r ] -> Printf.sprintf "Write %s instead." (Rule_id.to_string (Rule.id r))
+                      | rs ->
+                          Printf.sprintf "Write %s instead, each at the level you want."
+                            (Text.list_and (List.map (fun r -> Rule_id.to_string (Rule.id r)) rs)));
                 ]
-            | Ok Retired ->
-                unused
-                  (if k = "book.pdf" then "Remove rules.book.pdf. lfm builds PDFs without Chrome."
-                   else catalogue)
+            | Ok (Retired why) -> unused ("Remove the key. " ^ why)
             | Ok Unknown ->
                 let ids = List.map (fun r -> Rule_id.to_string (Rule.id r)) (Rule.catalogue ()) in
                 unused
@@ -1025,33 +1036,38 @@ let%test "a key lfm knows for other products says where this one's value lives" 
   | f :: _ -> Text.contains f "concept.md"
   | [] -> false
 
-let%test "retired rules keep their key positions and never suggest unrelated settings" =
-  let check_id name fix =
+let%test
+    "former rule IDs keep their key positions: a retired one says why, a renamed one names its \
+     successors, and none suggests an unrelated setting" =
+  Rule.retire "test.schema-gone" ~why:"It went.";
+  let kept = Rule.define "test.schema-kept" ~severity:Severity.Warning "Kept." in
+  let also = Rule.define "test.schema-also" ~severity:Severity.Warning "Also." in
+  Rule.rename "test.schema-moved" kept;
+  Rule.split "test.schema-split" [ kept; also ];
+  let finding name =
     let src =
       Printf.sprintf {|{"title":"t","description":"d","language":"en","rules":{
   "%s":"off"}}|}
         name
     in
     match validate ~site:true (cfg "lfm.json" src) with
-    | [ d ] ->
-        d.rule = Rule.id Site_rules.config_unused
-        && d.location = Some (Diagnostic.file ~line:2 ~column:3 "lfm.json")
-        && d.message = "rules." ^ name ^ " names no rule lfm has."
-        && d.fix = fix
-    | _ -> false
+    | [ d ] when d.location = Some (Diagnostic.file ~line:2 ~column:3 "lfm.json") ->
+        Some (Rule_id.to_string d.rule, d.message, d.fix)
+    | _ -> None
   in
-  check_id "book.pdf" "Remove rules.book.pdf. lfm builds PDFs without Chrome."
-  && List.for_all
-       (fun name ->
-         Rule.resolve (Rule_id.v name) = Retired && check_id name "lfm rules lists every rule ID.")
-       [
-         "links.literal";
-         "template.browser-data";
-         "release.browser";
-         "release.lighthouse";
-         "release.pending";
-         "release.validate";
-         "lighthouse.run";
-         "template.inactive";
-       ]
+  let check_id name fix =
+    finding name = Some ("config.unused", "rules." ^ name ^ " names no rule lfm has.", fix)
+  in
+  check_id "test.schema-gone" "Remove the key. It went."
+  && finding "test.schema-moved"
+     = Some
+         ( "config.unused",
+           "rules.test.schema-moved is a former rule ID: lfm calls it test.schema-kept now.",
+           "Write test.schema-kept instead." )
+  && finding "test.schema-split"
+     = Some
+         ( "config.unused",
+           "rules.test.schema-split is a former rule ID: lfm reports it as test.schema-kept and \
+            test.schema-also now.",
+           "Write test.schema-kept and test.schema-also instead, each at the level you want." )
   && check_id "config.unsed" "Did you mean config.unused?"

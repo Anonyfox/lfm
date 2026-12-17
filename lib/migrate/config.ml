@@ -47,30 +47,34 @@ let fields path =
   | Some (_, fs) -> Some (List.filter_map (fun (f, _) -> if f = "" then None else Some f) fs)
   | None -> None
 
-(* Rule levels: a renamed rule under its new ID; a fixed rule's level dropped, since lfm refuses one
-   (Schema: research and concept rules hold every page). The first level for an ID wins. *)
+(* Rule levels: a former rule's level under each rule that took it over; a fixed rule's level
+   dropped, since lfm refuses one (Schema: research and concept rules hold every page). The first
+   level for an ID wins. *)
 let levels (v : J.t) : Json.t =
   match v.value with
   | J.Object l ->
       let seen = Hashtbl.create 64 in
+      let settable r = if Rule.fixed r then None else Some (Rule_id.to_string (Rule.id r)) in
       `Assoc
-        (List.filter_map
+        (List.concat_map
            (fun ((k : J.key), x) ->
-             let id =
+             let ids =
                match Rule_id.of_string k.name with
                | Ok id -> (
                    match Rule.resolve id with
-                   | Active r when Rule.fixed r -> None
-                   | Renamed r -> Some (Rule_id.to_string (Rule.id r))
+                   | Active r -> Option.to_list (settable r)
+                   | Renamed rs -> List.filter_map settable rs
                    (* Preserve unsupported keys for a positioned config finding. *)
-                   | Active _ | Retired | Unknown -> Some k.name)
-               | Error _ -> Some k.name
+                   | Retired _ | Unknown -> [ k.name ])
+               | Error _ -> [ k.name ]
              in
-             match id with
-             | Some id when not (Hashtbl.mem seen id) ->
-                 Hashtbl.replace seen id ();
-                 Some (id, plain x)
-             | _ -> None)
+             List.filter_map
+               (fun id ->
+                 if Hashtbl.mem seen id then None
+                 else (
+                   Hashtbl.replace seen id ();
+                   Some (id, plain x)))
+               ids)
            l)
   | _ -> plain v
 
@@ -544,16 +548,20 @@ let%test "a data file that repeats an inline data key is migrate.config" =
   said (go ~data:[ ("shop/bar/data/price.json", "1") ] {|{"data": {"price": 2}}|})
   = [ "shop/bar/data/price.json and data.price in lfm.json both set price." ]
 
-let%test "rule levels: a renamed rule under its new ID, a fixed rule's level dropped" =
+let%test
+    "rule levels: a renamed rule under its new ID, a split one under each, a fixed rule's level \
+     dropped" =
   let fixed = Rule.define "test.migrate-fixed" ~fixed:true "Only for this test." in
   let now = Rule.define "test.migrate-now" "Only for this test." in
+  let other = Rule.define "test.migrate-other" "Only for this test." in
   Rule.rename "test.migrate-then" now;
-  ignore fixed;
+  Rule.split "test.migrate-both" [ other; fixed ];
+  Rule.split "test.migrate-wide" [ now; other ];
   show
     (go
-       {|{"build": {"validation": {"rules": {"test.migrate-fixed": "error", "test.migrate-then": "error", "test.nothing": "off"}}}}|})
+       {|{"build": {"validation": {"rules": {"test.migrate-fixed": "error", "test.migrate-then": "error", "test.migrate-both": "warn", "test.migrate-wide": "off", "test.nothing": "off"}}}}|})
       .config
-  = {|{"rules":{"test.migrate-now":"error","test.nothing":"off"}}|}
+  = {|{"rules":{"test.migrate-now":"error","test.migrate-other":"warn","test.nothing":"off"}}|}
 
 let%test "deliverable fields lfm has no place for, and Go keys it never had, are migrate.config" =
   let p =
