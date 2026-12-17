@@ -5125,3 +5125,30 @@ each host several libraries; C libraries build alongside them (section 10).
 6. ~~Platforms~~: Linux and macOS, x64 and arm64, static (section 10, Decided 2026-12-06).
 7. ~~Sizes and throughput~~: measured in the spike (6.5 and 6.6 results); new engines are measured as they
    are added.
+8. **TLS without gmp** (2026-12-18). ocaml-tls verifies RSA through mirage-crypto-pk, zarith and the C
+   library gmp, which came in with the fetcher (2026-12-07) and is in no dependency table. The macOS
+   binary links Homebrew's `libgmp.10.dylib`, so `release/build.sh` refuses it ("links more than the
+   system"); Homebrew's static `libgmp.a` targets the build machine's macOS (26.0 here), not 13.0. The
+   Linux release links gmp statically into an MIT binary under the LGPL. The TLS stack is also 106 of
+   the 724 OCaml units every start initialises (31% of start-up allocation, the X509 grammars most).
+   Options: HTTPS in the Rust engine with rustls (new crates, one download); gmp built from source for
+   macOS 13 with the LGPL's relinking terms; Go's crypto/tls, which links Security and CoreFoundation
+   into every start.
+9. **Open items of the box audit** (2026-12-08, re-read against the code 2026-12-18), each a decision:
+   - *The `--json` file manifest* (6.1 "What assemble also does") is not built. `lfm check <output>
+     --source` already compares every shipped file with a fresh compile (`build.stale`), which proves
+     more; amend the design, or build it.
+   - *Sitemap dates*: section 4 says they come from the pages' own config, but no config key holds a
+     date and the sitemap has no `lastmod`. Five consumers keep content-date ledgers so a shared-footer
+     edit does not move every page's date.
+   - *Locales*: no alternates, `hreflang` or `x-default` model; `<link rel=alternate>` is not checked.
+   - *Build profiles*: preview (noindex, test checkout) and production from one source, each verified.
+   - *Verbatim regions and link tagging*: compaction changes a byte-exact third-party embed; buy-click
+     and source tags are added after verification.
+   - *Folder checks*: the 512-file fetch limit also refuses a local folder (Lab has 579 pages); no
+     sitemap or URL list input; no per-URL verdict.
+   - *Rule groups for `lfm check`* (copy, seo, design), for consumers who check foreign HTML.
+   - *Mixed sites*: foreign routes or mounted folders in the sitemap and link graph; `_shared/`
+     components rendered for HTML lfm did not build.
+   - *`lfm migrate`*: variants of a partial that differ only in `aria-current` or URLs stay per page
+     with `migrate.variant`; they could become one component with inputs.
