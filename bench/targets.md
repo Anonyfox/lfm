@@ -18,9 +18,12 @@ Run in a dedicated checkout with prebuilt native archives and the offline
 Cargo cache, with home and state isolated from normal harnesses.
 
 Each row reports five independent wall times as a median in ms, the range
-of one-minute load averages and the lowest idle CPU fraction sampled immediately
-before a run. By default the runner waits for at least 80% idle before each
-sample and fails if the machine stays busy for two minutes. Use `--loaded`
+of one-minute load averages and the lowest idle CPU fraction sampled before its
+runs. By default the runner waits for at least 80% idle before a row, and again
+before any sample that starts more than a second after the last check, and fails
+if the machine stays busy for two minutes. A check pauses 0.35 s, long enough
+for the CPU to slow down, so the samples of a command of a few milliseconds run
+back to back after one check rather than each after its own. Use `--loaded`
 for explicitly labelled diagnostics. No sample is dropped. Use `--only` to
 repeat a group. If five actual Linux push durations are available, pass
 `--ci MS MS MS MS MS`. CI job count and macOS trigger policy are workflow

@@ -22,6 +22,10 @@ ROOT = Path(__file__).resolve().parents[1]
 RELEASE = ROOT / "_build-release/default"
 EXE = RELEASE / "bin/main.exe"
 RUNS = 5
+# A sample starting this long after the last idle check is checked again. A check pauses 0.35 s,
+# long enough for the CPU to slow down: a command of a few milliseconds timed right after one runs
+# about half again as long as back to back, so a short row's samples run together after one check.
+RECHECK_S = 1.0
 
 
 def cpu():
@@ -51,11 +55,14 @@ def idle():
 
 def row(label, target, run, prepare=lambda: None, check=lambda result: None, guard="—", cold=None):
     samples, loads, free = [], [], []
+    checked = None
     for _ in range(RUNS):
         if cold:
             reset(cold)
         prepare()
-        free.append(idle())
+        if checked is None or time.monotonic() - checked > RECHECK_S:
+            free.append(idle())
+            checked = time.monotonic()
         loads.append(os.getloadavg()[0])
         start = time.monotonic_ns()
         result = run()
