@@ -1,6 +1,6 @@
 # Generator defaults and intensity (step 8): spec
 
-Status: designed 2026-12-14, on the owner's go: step 8 end to end, refactoring what stands in the
+Status: designed and built 2026-12-14, on the owner's go: step 8 end to end, refactoring what stands in the
 way. It finishes design sections 13 and 14. What is already built is not repeated: the copy engine's
 17 rules, copy.machine (refit, `rewrite/train/report.md`), the 22 design rules on computed styles,
 `data-reason`, the tells vocabulary in 8 languages, the intensity key with its tighten-only merge,

@@ -1,6 +1,6 @@
 # The spreadsheet: spec
 
-Status: designed 2026-12-13, building. Step 7 of design.md's order of work, after the printable and the book.
+Status: designed and built 2026-12-13. Step 7 of design.md's order of work, after the printable and the book.
 Inputs: Go lfm's `internal/spreadsheet` and `internal/formula` (about 5,000 lines, surveyed whole), the
 spike's Formualizer run settled cell by cell, and buyer research (section 2). design.md 6.6 decided the
 shape: `workbook.json` stays the input, Office files get our own writer and four verification layers.

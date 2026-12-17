@@ -1,6 +1,6 @@
 # lfm migrate: spec
 
-Status: designed 2026-12-14, step 9. The owner's brief: a one-time migration of Go lfm projects, single
+Status: designed and built 2026-12-14, step 9. The owner's brief: a one-time migration of Go lfm projects, single
 pages and whole sites, optimized, idiot proof and safe, that leaves no heap of junk behind once it
 succeeds; first decide how much a tool can do and how much an agent must, with the leanest surface.
 

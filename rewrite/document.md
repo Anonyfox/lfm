@@ -1,6 +1,6 @@
 # The document: spec
 
-Status: designed 2026-12-13, building. Step 7 of design.md's order of work, after the printable, the
+Status: designed and built 2026-12-13. Step 7 of design.md's order of work, after the printable, the
 book and the spreadsheet. Inputs: Go lfm's `internal/document`, `markup`, `theme`, `office`, `ooxml`,
 `typeface`, `paper` and `zipx` (about 6,000 lines, surveyed whole on 2026-12-13), and buyer and shop
 research (section 2). design.md 6.6 decided the shape: Markdown in, `.docx` per document, language and

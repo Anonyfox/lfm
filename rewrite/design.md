@@ -4851,13 +4851,18 @@ These are what make immersive affordable: rich, and still fast, cool and accessi
    - python.org's Lighthouse performance score went from 91 to 84 (Lighthouse: 83); Stripe stays
      69 (69).
 
-7. **Deliverables, one at a time**: printable, book, spreadsheet, document, deck, bundle (6.6). The paginator comes with the book.
-   **Progress (2026-12-12):**
-   - **Printable**: done 2026-12-11 (`lib/printable`); the spec and its record are
-     [printable.md](printable.md).
-   - **Book**: done 2026-12-12 (`lib/book`, `lfm book next`, the paginator in `native/rust/src/book.rs`);
-     the spec and its record are [book.md](book.md).
-   - **Next: the spreadsheet.**
+7. **Deliverables, one at a time**: printable, book, spreadsheet, document, deck, paper, bundle (6.6). The
+   paginator comes with the book. **Done 2026-12-14**; each spec is also its record:
+   - **Printable**: done 2026-12-11 (`lib/printable`), [printable.md](printable.md).
+   - **Book**: done 2026-12-12 (`lib/book`, `lfm book next`, the paginator in `native/rust/src/book.rs`),
+     [book.md](book.md).
+   - **Spreadsheet**: done 2026-12-13 (`lib/spreadsheet`, Formualizer and libxml2 as second opinions),
+     [spreadsheet.md](spreadsheet.md).
+   - **Document**: done 2026-12-13 (`lib/document`, `lib/office`), [document.md](document.md).
+   - **Deck**: done 2026-12-13 (`lib/deck`), [deck.md](deck.md).
+   - **Paper**: done 2026-12-13 (`lib/paper`, added by the owner before the bundle), [paper.md](paper.md).
+   - **Bundle**: done 2026-12-14 (`lib/bundle`, where goods go decided once in `Lfm_deliver`),
+     [bundle.md](bundle.md).
 8. **Generator defaults and intensity** (sections 13 and 14): the language packs, the human and generated
    corpora, then calibration of `copy.machine`, `design.machine` and the intensity contract on them.
    **Done 2026-12-14**: the spec and its record are [defaults.md](defaults.md) (language packs in eight

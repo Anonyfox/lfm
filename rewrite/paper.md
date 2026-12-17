@@ -1,6 +1,6 @@
 # The paper: spec
 
-Status: designed 2026-12-13, building. A deliverable the owner added to step 7 before the bundle: a
+Status: designed and built 2026-12-13. A deliverable the owner added to step 7 before the bundle: a
 scientific paper or research whitepaper, steerable toward a thesis but written, cited and typeset by the
 conventions of a journal article or a preprint. Not a product designed around a buyer: the concept
 plans the argument and the evidence, not an audience. Inputs: research on paper conventions and on
