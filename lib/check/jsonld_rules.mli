@@ -21,7 +21,7 @@ val merge : fields -> fields -> fields
 (** The first description, its gaps filled from the second. *)
 
 val identities : Ctx.t -> ([ `Organization of fields | `Website ] * string * int) list
-(** Each Organization (with its name, url and logo) and WebSite the page describes with an @id, and
+(** Each Organization (with its name, url and logo) and WebSite the page describes with an [@id], and
     the block it is in: what site rules compare across pages. *)
 
 val modified : Ctx.t -> (string * int) list
