@@ -64,6 +64,10 @@ let stop = flag "stop" "the end of the agent's turn, not a tool"
 let source = flag ~value:"DIR" "source" "pair a URL with the site or page that built it"
 let lang = flag ~value:"TAG" "lang" "the language of a text file (BCP 47)"
 
+let rules =
+  flag ~value:"LIST" "rules"
+    "report only these rule families or IDs (seo,a11y); -design leaves one out"
+
 let profile =
   flag ~value:"NAME" "profile"
     "use each config's NAME overlay (lfm.NAME.json beside lfm.json); output goes to _output-NAME/"
@@ -197,7 +201,7 @@ let commands =
       (Some Compile);
     cmd "check" ~summary:"Check any built page or site, however it was made"
       ~positionals:[ pos ~optional:false "target" "a URL, a folder or a file (.html, .txt, .md)" ]
-      ~flags:[ origin; source; lang; intensity; strict ]
+      ~flags:[ origin; source; lang; intensity; rules; strict ]
       ~doc:
         "A path inside a site's output is paired with its source automatically; a profile's output \
          (_output-NAME/) with that profile's config."

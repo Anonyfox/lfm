@@ -15,9 +15,15 @@ let rec run ~json (p : Args.parsed) =
                  ~fix:"Write --intensity immersive to judge the pages as immersive pages.";
              ]
            ~next:"fix the command line and run it again")
-  | level -> checked ~json ?intensity:(Option.join level) p
+  | level -> (
+      match Option.map Rule_select.parse (Args.value p Spec.rules) with
+      | Some (Error findings) ->
+          print_report ~json ~strict:false
+            (Report.make "check" ~findings ~next:"fix the command line and run it again")
+      | Some (Ok select) -> checked ~json ?intensity:(Option.join level) ~select p
+      | None -> checked ~json ?intensity:(Option.join level) p)
 
-and checked ~json ?intensity (p : Args.parsed) =
+and checked ~json ?intensity ?select (p : Args.parsed) =
   Lfm_par.run @@ fun par ->
   let t0 = Unix.gettimeofday () in
   let target = match p.positionals with [ t ] -> t | _ -> "." in
@@ -25,6 +31,14 @@ and checked ~json ?intensity (p : Args.parsed) =
   let s =
     Lfm_compile.Inspect.run ~par ?origin:(value Spec.origin) ?source:(value Spec.source)
       ?lang:(value Spec.lang) ?intensity target
+  in
+  (* A narrowed check says what it left out, so it never reads as the whole verdict. *)
+  let s =
+    match select with
+    | None -> s
+    | Some t ->
+        let findings, left = Rule_select.apply t s.findings in
+        { s with findings; skipped = s.skipped @ left }
   in
   let verdicts = Lfm_compile.Inspect.verdicts s in
   let r =

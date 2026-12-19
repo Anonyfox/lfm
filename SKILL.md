@@ -84,7 +84,8 @@ page's research waits until there is a page to make. The steps, in order:
   through research, design and implementation: the release gate.
 - `lfm check <url>` checks any page, built with lfm or not, with the same rules; `--source <folder>`
   pairs a URL with its project. A sitemap URL checks every page it lists as one site, and `--json`
-  gives each page's verdict.
+  gives each page's verdict. `--rules seo,a11y` reports only those families, `--rules -design` all
+  but one; the report names what it left out.
 
 ## Rules
 

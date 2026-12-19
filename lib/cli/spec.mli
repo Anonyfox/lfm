@@ -84,8 +84,9 @@ val source : flag
 (** The source folder for a served page. *)
 
 val lang : flag
-
 val profile : flag
+
+val rules : flag
 (** The input text's BCP 47 language tag. *)
 
 val intensity : flag

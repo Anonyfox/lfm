@@ -59,6 +59,12 @@ let action_of (c : Spec.command) args =
 let parse_command (c : Spec.command) args =
   let json = wants_json args in
   let err msg fix = usage_error ~command:c ~json msg fix in
+  let is_flag x =
+    (String.length x > 2 && String.starts_with ~prefix:"--" x)
+    || String.length x = 2
+       && x.[0] = '-'
+       && List.exists (fun (f : Spec.flag) -> f.short = Some x.[1]) (known c)
+  in
   let rec go flags pos = function
     | [] -> Ok (List.rev flags, List.rev pos)
     | "--" :: rest -> Ok (List.rev flags, List.rev_append pos rest)
@@ -93,8 +99,9 @@ let parse_command (c : Spec.command) args =
         | Some { value = Some v; _ } -> (
             match (inline, rest) with
             | Some x, _ -> go ((name, Some x) :: flags) pos rest
-            | None, x :: rest' when not (String.length x > 1 && x.[0] = '-') ->
-                go ((name, Some x) :: flags) pos rest'
+            (* A value may start with a dash (--rules -design); only a flag of this command is not
+               one. *)
+            | None, x :: rest' when not (is_flag x) -> go ((name, Some x) :: flags) pos rest'
             | None, _ ->
                 Error
                   (err
@@ -385,3 +392,10 @@ let%test "tools: each tool its own flags, -o for --out, repeatable flags, help p
   match parse [ "tools"; "score"; "-"; "--base"; "https://x.dev/" ] with
   | Run { positionals = [ "-" ]; _ } -> true
   | _ -> false
+
+let%test "a flag's value may start with a dash; the next flag is still a flag" =
+  (match parse [ "check"; "out"; "--rules"; "-design,-copy"; "--json" ] with
+    | Run { flags; positionals = [ "out" ]; _ } ->
+        List.assoc_opt "rules" flags = Some (Some "-design,-copy") && List.mem_assoc "json" flags
+    | _ -> false)
+  && match parse [ "check"; "out"; "--rules"; "--json" ] with Run _ -> false | _ -> true

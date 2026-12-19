@@ -2129,6 +2129,13 @@ they load are fetched together, a shared stylesheet once. A listed page that doe
 `check.read` error at its URL, and the others are checked. `--json` gives `verdicts`, each page's
 errors and warnings, and the headline counts the pages with errors.
 
+`lfm check --rules` (decided 2026-12-19) narrows what a check reports: rule families (`seo`) or IDs
+(`seo.headings`), comma-separated, a leading `-` leaving one out (`--rules -design`). A name that
+is neither is a usage error with the closest name. `check.*` findings always report, so a target
+that could not be read never passes as having nothing selected, and each family with findings
+left out is listed under skipped. `lfm compile` has no such flag: its levels come from config and
+only tighten.
+
 ### Next steps and deploy notes — Decided (2026-12-06)
 
 Carry over: the deliverable sequence in the next-step logic, the Google master step, `listing.md` steps,
@@ -5198,7 +5205,8 @@ each host several libraries; C libraries build alongside them (section 10).
    - ~~*Folder checks*~~: Decided with the owner and built 2026-12-19: no page-count limit (the
      32 MiB total bounds a read), a sitemap URL is its pages, `--json` has a verdict per page
      (section 7).
-   - *Rule groups for `lfm check`* (copy, seo, design), for consumers who check foreign HTML.
+   - ~~*Rule groups for `lfm check`*~~: Decided with the owner and built 2026-12-19: `--rules`
+     selects rule families or IDs, `-family` leaves one out, on `lfm check` only (section 7).
    - *Mixed sites*: foreign routes or mounted folders in the sitemap and link graph; `_shared/`
      components rendered for HTML lfm did not build.
    - *`lfm migrate`*: variants of a partial that differ only in `aria-current` or URLs stay per page
