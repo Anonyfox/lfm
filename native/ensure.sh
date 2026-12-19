@@ -116,8 +116,19 @@ if [ ! -f "$dir/.complete" ]; then
   trap - EXIT
   rm -rf "$tmp"
   # Keep the three most recently used keys of this platform (cargo's folder is not a key).
-  ls -1dt "$here"/_prebuilt/*-"$os-$arch" 2>/dev/null | grep -v '/cargo-target-' | tail -n +4 \
-    | while read -r old; do rm -rf "$old"; done
+  keys=()
+  for k in "$here"/_prebuilt/*-"$os-$arch"; do
+    case "$k" in */cargo-target-*) ;; *) [ -d "$k" ] && keys+=("$k") ;; esac
+  done
+  # A key with three or more newer ones goes; decided for all before any is removed.
+  stale=()
+  # ${a[@]+…}: macOS bash 3.2 calls an empty array unbound under set -u.
+  for k in ${keys[@]+"${keys[@]}"}; do
+    newer=0
+    for o in "${keys[@]}"; do if [ "$o" -nt "$k" ]; then newer=$((newer + 1)); fi; done
+    if [ "$newer" -ge 3 ]; then stale+=("$k"); fi
+  done
+  for k in ${stale[@]+"${stale[@]}"}; do rm -rf "$k"; done
 fi
 # Marked as used, so pruning keeps the keys in use rather than the newest built.
 touch "$dir"

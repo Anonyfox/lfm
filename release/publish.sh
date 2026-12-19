@@ -27,11 +27,13 @@ case "${1:-}" in
       [ -f "$f.sha256" ] || die "$(basename "$f") has no .sha256"
       (cd "$root/dist" && "${sha[@]}" -c "$(basename "$f").sha256" >/dev/null) || die "$(basename "$f") does not match its .sha256"
     done
-    # Platforms publish in parallel: a create that lost the race finds the release made by another.
-    # The tag goes on the commit the binaries were built from, not the default branch.
+    # The notes are the version's CHANGELOG section, without its heading.
+    notes="$(awk -v v="${tag#v}" '/^## / { if (on) exit; on = index($0, "## " v " (") == 1; next } on' \
+               "$root/CHANGELOG.md")"
+    # The tag goes on the commit the binaries were built from (the checkout), not the default branch.
     gh release view "$tag" >/dev/null 2>&1 \
-      || gh release create "$tag" --draft --title "$tag" --notes "" \
-           --target "${GITHUB_SHA:-$(git -C "$root" rev-parse HEAD)}" \
+      || gh release create "$tag" --draft --title "$tag" --notes "$notes" \
+           --target "$(git -C "$root" rev-parse HEAD)" \
       || gh release view "$tag" >/dev/null
     # Assets of a release people can already download are never replaced: only a draft takes them.
     draft="$(gh release view "$tag" --json isDraft --jq .isDraft)"

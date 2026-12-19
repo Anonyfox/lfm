@@ -3,7 +3,7 @@
 # agents attached after (none in this empty home), an older lfm first on PATH named; a mismatch
 # installs nothing.
 set -eu
-os=$(uname -s | tr 'A-Z' 'a-z'); arch=$(uname -m); [ "$arch" = x86_64 ] && arch=amd64; [ "$arch" = aarch64 ] && arch=arm64
+os=$(uname -s | tr '[:upper:]' '[:lower:]'); arch=$(uname -m); [ "$arch" = x86_64 ] && arch=amd64; [ "$arch" = aarch64 ] && arch=arm64
 name="lfm-1.2.3-$os-$arch.tar.gz"
 rel="$WORK/releases/download/v1.2.3"
 mkdir -p "$rel" "$WORK/stage"

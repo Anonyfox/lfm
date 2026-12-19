@@ -1,129 +1,208 @@
+# lfm's CI: one Linux job per push within C2 (at most 3 min, aiming at about 1 min), the engines' own
+# tests beside it, and the shell scripts linted. Native archives build once per version key: fetched
+# from their release asset or restored from cache (the archives only, never cargo's build folder);
+# setup-ocaml caches the opam switch. release.yml publishes only commits this workflow passed.
 name: CI
 
-# macOS runners bill at 10x: they run for v* tags and manual runs only.
 on:
   push:
     branches: [main]
-    tags: ["v*"]
   pull_request:
   workflow_dispatch:
 
 permissions:
   contents: read
 
-# A newer push supersedes a running check of the same branch; tag runs always finish.
+# A newer push supersedes a running check of the same branch.
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+  cancel-in-progress: true
 
 jobs:
-  lint:
-    runs-on: ubuntu-latest
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      # The toolchains the archive key names: pinned in native/rust/rust-toolchain.toml and
+      # native/go/go.mod.
+      - uses: actions-rust-lang/setup-rust-toolchain@166cdcfd11aee3cb47222f9ddb555ce30ddb9659 # v1.17.0
+        with:
+          rust-src-dir: native/rust
+          cache: false
       - uses: actions/setup-go@v5
         with:
-          go-version-file: go.mod
-      - name: gofmt
-        run: test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
-      - name: go mod tidy
-        run: go mod tidy -diff
-      - name: go vet
-        run: go vet ./...
-      - name: staticcheck
-        run: go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 -checks all ./...
-      - name: shellcheck the installer
-        run: shellcheck -s sh install.sh scripts/*.sh
-
-  # The race tests run in four parallel groups (scripts/test-group.sh), with the
-  # compile package split by test name; Codecov merges their coverage profiles.
-  test:
-    strategy:
-      fail-fast: false
-      matrix:
-        group: [compile-a, compile-b, book, rest]
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+          go-version-file: native/go/go.mod
+          cache: false
+      # The cache is keyed exactly as the archives are: sources, lock files and toolchain versions.
+      - id: key
+        run: echo "key=$(bash native/ensure.sh --key)" >> "$GITHUB_OUTPUT"
+      - name: Native archives (once per version key)
+        uses: actions/cache@v4
         with:
-          go-version-file: go.mod
-      # Runners ship Chrome, so browser-backed tests run too; they skip where it is missing.
-      # Ubuntu 24.04 restricts the user namespaces Chrome's sandbox needs; the runner's
-      # Chrome has no AppArmor profile that would allow them.
-      - name: allow Chrome's sandbox
-        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-      - name: install epubcheck
+          path: |
+            native/_prebuilt/*-linux-*
+            !native/_prebuilt/cargo-target-*
+          key: native-${{ runner.os }}-${{ steps.key.outputs.key }}
+      # A published key's archives are fetched with the (read-only) token; a missing one is built in
+      # the next step, with no token around for third-party build scripts.
+      - name: Fetch native archives
+        run: bash native/ensure.sh --fetch
+        env:
+          GH_TOKEN: ${{ github.token }}
+      # A new key builds lfm's engine crate on top of the dependencies cargo compiled before: cargo's
+      # build folder is restored only then, keyed by the lock file and toolchain, and saved only
+      # when those changed.
+      - id: archives
         run: |
-          curl -fsSL https://github.com/w3c/epubcheck/releases/download/v5.4.0/epubcheck-5.4.0.zip -o "$RUNNER_TEMP/epubcheck.zip"
-          unzip -q "$RUNNER_TEMP/epubcheck.zip" -d "$RUNNER_TEMP"
-          printf '#!/bin/sh\nexec java -jar "%s/epubcheck-5.4.0/epubcheck.jar" "$@"\n' "$RUNNER_TEMP" > "$RUNNER_TEMP/epubcheck"
-          chmod +x "$RUNNER_TEMP/epubcheck"
-          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
-      - name: test
-        run: sh scripts/test-group.sh ${{ matrix.group }} | xargs go test -race -timeout 15m -coverprofile=coverage.out -covermode=atomic
-      - name: upload coverage
-        uses: codecov/codecov-action@v5
+          if [ -f "native/_prebuilt/$(bash native/ensure.sh --asset | sed 's/^native-//')/.complete" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.archives.outputs.ready != 'true'
+        id: cargo
+        uses: actions/cache/restore@v4
         with:
-          token: ${{ secrets.CODECOV_TOKEN }}
-          files: coverage.out
-          flags: ${{ matrix.group }}
-          fail_ci_if_error: false
+          path: |
+            ~/.cargo/registry
+            native/_prebuilt/cargo-target-*
+          key: cargo-${{ runner.os }}-${{ hashFiles('native/rust/Cargo.lock', 'native/rust/rust-toolchain.toml') }}
+          restore-keys: cargo-${{ runner.os }}-
+      - name: Build native archives
+        run: bash native/ensure.sh
+        env:
+          CARGO_INCREMENTAL: "0"
+      - if: steps.archives.outputs.ready != 'true' && steps.cargo.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            native/_prebuilt/cargo-target-*
+          key: cargo-${{ runner.os }}-${{ hashFiles('native/rust/Cargo.lock', 'native/rust/rust-toolchain.toml') }}
+      - uses: ocaml/setup-ocaml@ff66428f72b64472e749b22e0ad4dded4b2ddca6 # v3.9.1
+        with:
+          ocaml-compiler: 5.4.1
+          dune-cache: true
+          opam-pin: false
+      - run: opam install . --deps-only --with-test --yes
+      - run: opam install ocamlformat.0.29.0 --yes
+      - name: Format
+        run: opam exec -- dune build @fmt
+      - name: Build
+        run: opam exec -- dune build
+      - name: Test
+        run: opam exec -- dune test
+      # The release profile (tests stripped, -O3), in a build folder of its own; the budgets measure
+      # that binary, not the development one. It links the same quick native archives (shipped
+      # binaries link LTO ones, release/build.sh), so the budgets hold with a margin. Every warning
+      # is an error there too, so a value only tests use (a fixture outside let%fixture) fails it.
+      - name: Release build
+        run: opam exec -- dune build --profile release --build-dir "$PWD/_build-release" bin/main.exe
+      - name: Budgets
+        run: opam exec -- dune build --profile release --build-dir "$PWD/_build-release" @bench
+      # test/e2e (in dune test) covers install.sh as a user; this is what needs root.
+      - name: install.sh as root
+        run: sh scripts/install-test.sh "$PWD/_build-release/default/bin/main.exe"
 
-  # macOS runners bill at 10x: one job with every package, for v* tags and manual runs.
-  test-macos:
-    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')
-    runs-on: macos-latest
+  # The engines' own unit tests (frames, paths, the JPEG header, the memory budget), beside the check
+  # so they add nothing to its time.
+  native-tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      CARGO_TARGET_DIR: ${{ github.workspace }}/native/rust/target
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions-rust-lang/setup-rust-toolchain@166cdcfd11aee3cb47222f9ddb555ce30ddb9659 # v1.17.0
+        with:
+          rust-src-dir: native/rust
+          cache-workspaces: native/rust -> target
+          components: clippy
       - uses: actions/setup-go@v5
         with:
-          go-version-file: go.mod
-      - name: test
-        run: go test -race -timeout 15m ./...
+          go-version-file: native/go/go.mod
+          cache-dependency-path: native/go/go.sum
+      - name: Rust
+        working-directory: native/rust
+        run: cargo test --locked
+      # lfm's own engine code, not the vendored crates: any lint fails the run.
+      - name: Rust lint
+        working-directory: native/rust
+        run: cargo clippy --locked -p lfm-native --all-targets -- -D warnings
+      - name: Go
+        working-directory: native/go
+        run: go vet ./... && go test ./...
 
-  # Every fuzz target runs for 5s on every push, spread over eight parallel shards.
-  fuzz:
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [0, 1, 2, 3, 4, 5, 6, 7]
-    runs-on: ubuntu-latest
+  shell:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
         with:
-          go-version-file: go.mod
-      - name: fuzz every target briefly
-        run: sh scripts/fuzz.sh 5s ${{ matrix.shard }} 8
-
-  build:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: go.mod
-      - name: cross-compile
+          persist-credentials: false
+      - name: shellcheck
         run: |
-          for target in darwin/amd64 darwin/arm64 linux/amd64 linux/arm64; do
-            GOOS=${target%/*} GOARCH=${target#*/} CGO_ENABLED=0 go build -trimpath -o /dev/null ./cmd/lfm
-          done
-      - name: smoke test the binary
+          shellcheck -s sh install.sh scripts/*.sh
+          shellcheck release/*.sh native/*.sh test/e2e/run.sh
+          shellcheck -s bash test/e2e/case_*.sh
+
+  # A new key's archives become a release asset, so fresh clones and runners fetch instead of
+  # building them (spec/design.md, section 10). Published once per key, by a job of its own: the
+  # tests never run with write access.
+  publish-native:
+    needs: [check, native-tests]
+    # Pull requests never write: a key they introduce is published when it reaches main.
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write # the release asset
+      id-token: write # the build attestation
+      attestations: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions-rust-lang/setup-rust-toolchain@166cdcfd11aee3cb47222f9ddb555ce30ddb9659 # v1.17.0
+        with:
+          rust-src-dir: native/rust
+          cache: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: native/go/go.mod
+          cache: false
+      # A key already published is done: nothing is rebuilt, packed or attested again. The asset's
+      # name comes from ensure.sh, as native-pack's does.
+      - id: key
         run: |
-          go build -o lfm ./cmd/lfm
-          ./lfm init "$RUNNER_TEMP/smoke"
-          ./lfm compile "$RUNNER_TEMP/smoke"
-          test -f "$RUNNER_TEMP/smoke/output/index.html"
-      - name: install.sh as root and as a user
-        run: sh scripts/install-test.sh ./lfm
-      - uses: goreleaser/goreleaser-action@v6
+          key="$(bash native/ensure.sh --key)"
+          asset="$(bash native/ensure.sh --asset).tar.gz"
+          echo "key=$key" >> "$GITHUB_OUTPUT"
+          names="$(gh release view "native-$key" --json assets --jq '.assets[].name' 2>/dev/null || true)"
+          if printf '%s\n' "$names" | grep -x "$asset" >/dev/null; then
+            echo "published=true" >> "$GITHUB_OUTPUT"
+          fi
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - if: steps.key.outputs.published != 'true'
+        uses: actions/cache/restore@v4
         with:
-          version: "~> v2"
-          args: check
-      - uses: goreleaser/goreleaser-action@v6
+          path: |
+            native/_prebuilt/*-linux-*
+            !native/_prebuilt/cargo-target-*
+          key: native-${{ runner.os }}-${{ steps.key.outputs.key }}
+      # Built (or restored) and packed with no token in the environment: third-party build scripts
+      # never see a credential.
+      - if: steps.key.outputs.published != 'true'
+        run: release/publish.sh native-pack "$RUNNER_TEMP/native"
+      - if: steps.key.outputs.published != 'true'
+        uses: actions/attest-build-provenance@v2
         with:
-          version: "~> v2"
-          args: release --snapshot --clean --skip=homebrew
-      - name: archives are owned by root
-        run: sh scripts/archive-owner.sh dist/*.tar.gz
+          subject-path: ${{ runner.temp }}/native/*.tar.gz
+      - if: steps.key.outputs.published != 'true'
+        run: release/publish.sh native-upload "$RUNNER_TEMP/native"
+        env:
+          GH_TOKEN: ${{ github.token }}

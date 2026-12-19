@@ -33,6 +33,14 @@ capture() { # <why> <command…>
   printf '%s' "$out"
 }
 
+minos_of() { # <binary>: the macOS version it needs at least
+  otool -l "$1" | awk '/LC_BUILD_VERSION/ {b=1} b && $1 == "minos" {print $2; exit}'
+}
+
+version_of() { # <binary>: the version it reports
+  "$1" version --json | sed -n 's/.*"version":"\([^"]*\)".*/\1/p'
+}
+
 # dist/<name>.tar.gz holding lfm, its LICENSE and THIRD_PARTY_NOTICES.txt (which the binary also
 # prints with lfm version --licenses), and dist/<name>.tar.gz.sha256 in sha256sum's format.
 # Reproducible: owner, group and time are fixed, and gzip records no name or time.
@@ -75,12 +83,10 @@ darwin() {
   [ -z "$extra" ] || die "the macOS binary links more than the system: $extra"
   # It must start on macOS 13, whatever this machine runs.
   local minos
-  minos="$(capture "otool could not read the macOS binary's minimum version" \
-           sh -c 'otool -l "$1" | awk '"'"'/LC_BUILD_VERSION/ {b=1} b && $1 == "minos" {print $2; exit}'"'"'' _ "$bin")"
+  minos="$(capture "otool could not read the macOS binary's minimum version" minos_of "$bin")"
   [ "$minos" = 13.0 ] || die "the macOS binary needs macOS $minos, not 13.0"
   local version
-  version="$(capture "the macOS binary did not report its version" \
-             sh -c '"$1" version --json | sed -n '"'"'s/.*"version":"\([^"]*\)".*/\1/p'"'"'' _ "$bin")"
+  version="$(capture "the macOS binary did not report its version" version_of "$bin")"
   pack "$bin" "lfm-$version-darwin-$host_arch"
 }
 
@@ -97,9 +103,10 @@ linux() { # <arm64|amd64>
     -v "lfm-native-glibc-linux-$arch:/work/native/_prebuilt" \
     -v "$root:/src:ro" "$image" bash -euo pipefail -c '
       # Sources only, named one by one: no build folder a local cargo or editor left in the tree.
-      tar -C /src -cf - dune-project dune lfm.opam THIRD_PARTY_NOTICES.txt bin lib vendor \
+      tar -C /src -cf - dune-project dune lfm.opam SKILL.md THIRD_PARTY_NOTICES.txt bin lib vendor \
           native/dune native/ensure.sh native/emit_flags.sh \
           native/rust/Cargo.toml native/rust/Cargo.lock native/rust/rust-toolchain.toml native/rust/build.rs \
+          native/rust/clippy.toml \
           native/rust/src native/rust/vendor native/rust/assets native/go | tar -xf -
       opam exec -- dune build --profile release bin/main.exe >&2
       bin=_build/default/bin/main.exe

@@ -1,46 +1,160 @@
+# Release binaries for a v* tag. The gate holds the tag to the source (lib/cli/version.ml, a CHANGELOG
+# section, CITATION.cff) and to a fully green CI run on exactly this commit. Each platform's archive
+# is built and verified by release/build.sh (Linux: fully static, run on a plain Debian and Alpine;
+# macOS: linking only the system, for macOS 13 and later) in a job that can only read. One job with
+# write access then attests the archives and uploads them with their .sha256 to a draft release,
+# its notes taken from the CHANGELOG: no build step ever runs beside a write token. Publishing the
+# draft is a person's step; homebrew.yml follows it.
 name: Release
 
 on:
   push:
     tags: ["v*"]
+  # A rerun for a tag whose run failed: the same gate, the same draft.
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag, e.g. v0.3.0"
+        required: true
 
 permissions:
-  contents: write
-  actions: read
+  contents: read
 
 jobs:
-  release:
-    runs-on: ubuntu-latest
+  gate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read # CI runs of this commit
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+    steps:
+      - id: tag
+        run: |
+          case "$TAG" in v[0-9]*.[0-9]*.[0-9]*) ;; *) echo "::error::$TAG is no vX.Y.Z tag"; exit 1 ;; esac
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.tag.outputs.tag }}
+          persist-credentials: false
+      - name: The source says this version
+        run: |
+          v="${TAG#v}"
+          grep -qx "let current = \"$v\"" lib/cli/version.ml \
+            || { echo "::error::lib/cli/version.ml does not say $v"; exit 1; }
+          grep -q "^## $v (" CHANGELOG.md \
+            || { echo "::error::CHANGELOG.md has no '## $v (date)' section"; exit 1; }
+          grep -qx "version: \"$v\"" CITATION.cff \
+            || { echo "::error::CITATION.cff does not say $v"; exit 1; }
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+      - name: CI passed on this commit
+        run: |
+          sha="$(git rev-parse HEAD)"
+          green="$(sh scripts/ci-green.sh "$sha" | sed -n 's/^green=//p')"
+          [ "$green" = true ] || { echo "::error::no fully green CI run on $sha: push it to a branch and let CI pass first"; exit 1; }
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  linux:
+    needs: gate
+    strategy:
+      matrix:
+        include:
+          - { arch: amd64, runner: ubuntu-24.04 }
+          - { arch: arm64, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0
+          ref: ${{ needs.gate.outputs.tag }}
+          persist-credentials: false
+      - run: release/build.sh "linux-$ARCH"
+        env:
+          ARCH: ${{ matrix.arch }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-linux-${{ matrix.arch }}
+          path: dist/lfm-*.tar.gz*
+          if-no-files-found: error
+
+  macos:
+    needs: gate
+    strategy:
+      matrix:
+        runner: [macos-15, macos-15-intel] # arm64, and x64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    # The OCaml switch, the archives and the binary all target macOS 13 (release/build.sh checks).
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "13.0"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.gate.outputs.tag }}
+          persist-credentials: false
+      - uses: actions-rust-lang/setup-rust-toolchain@166cdcfd11aee3cb47222f9ddb555ce30ddb9659 # v1.17.0
+        with:
+          rust-src-dir: native/rust
+          cache: false
       - uses: actions/setup-go@v5
         with:
-          go-version-file: go.mod
-      # Tests are skipped only when a CI run on exactly this commit passed with every job.
-      - name: CI passed on this commit
-        id: ci
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: sh scripts/ci-green.sh "$GITHUB_SHA" >> "$GITHUB_OUTPUT"
-      - name: allow Chrome's sandbox
-        if: steps.ci.outputs.green != 'true'
-        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-      - name: test
-        if: steps.ci.outputs.green != 'true'
-        run: go test -race -timeout 15m ./...
-      - uses: goreleaser/goreleaser-action@v6
+          go-version-file: native/go/go.mod
+          cache: false
+      # A switch of its own, built for macOS 13: a cached one built without the target would not do.
+      - uses: ocaml/setup-ocaml@ff66428f72b64472e749b22e0ad4dded4b2ddca6 # v3.9.1
         with:
-          version: "~> v2"
-          args: release --clean
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          HOMEBREW_TAP_DEPLOY_KEY: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
-      - name: the binary reports the tag
+          ocaml-compiler: 5.4.1
+          opam-pin: false
+          cache-prefix: macos13
+      - run: opam install . --deps-only --yes
+      - run: release/build.sh darwin
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-${{ matrix.runner }}
+          path: dist/lfm-*.tar.gz*
+          if-no-files-found: error
+
+  publish:
+    needs: [gate, linux, macos]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write # the draft release and its assets
+      id-token: write # the build attestation
+      attestations: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.gate.outputs.tag }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: dist-*
+          path: dist
+          merge-multiple: true
+      # Four archives, each holding lfm, LICENSE and THIRD_PARTY_NOTICES.txt, owned by root.
+      - name: The archives
         run: |
-          bin=$(find dist -type f -name lfm -path '*linux_amd64*' | head -1)
-          "$bin" version | tee "$RUNNER_TEMP/version"
-          grep -Eq "^lfm v?${GITHUB_REF_NAME#v}( |\$)" "$RUNNER_TEMP/version"
-      - name: archives are owned by root
-        run: sh scripts/archive-owner.sh dist/*.tar.gz
+          v="${TAG#v}"
+          for p in darwin-arm64 darwin-amd64 linux-amd64 linux-arm64; do
+            a="dist/lfm-$v-$p.tar.gz"
+            [ -f "$a" ] || { echo "::error::$a is missing"; exit 1; }
+            [ "$(tar -tzf "$a" | sort | tr '\n' ' ')" = "LICENSE THIRD_PARTY_NOTICES.txt lfm " ] \
+              || { echo "::error::$a holds $(tar -tzf "$a" | tr '\n' ' ')"; exit 1; }
+          done
+          sh scripts/archive-owner.sh dist/*.tar.gz
+        env:
+          TAG: ${{ needs.gate.outputs.tag }}
+      - uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: dist/lfm-*.tar.gz
+      # The tag reaches the shell as data, never as script text.
+      - run: release/publish.sh binaries "$TAG"
+        env:
+          TAG: ${{ needs.gate.outputs.tag }}
+          GH_TOKEN: ${{ github.token }}

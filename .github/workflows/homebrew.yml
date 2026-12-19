@@ -1,0 +1,55 @@
+# When a release is published (a person publishes release.yml's draft), the Homebrew cask in
+# Anonyfox/homebrew-tap moves to it: Casks/lfm.rb is written by release/cask.sh from the release's
+# .sha256 assets and pushed with the tap's deploy key (secret HOMEBREW_TAP_DEPLOY_KEY, write access to
+# that repository only). Pre-releases leave the cask alone.
+name: Homebrew
+
+on:
+  release:
+    types: [published]
+  # A rerun for a published release whose cask update failed.
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Published release tag, e.g. v0.3.0"
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  cask:
+    if: ${{ !github.event.release.prerelease }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: The cask
+        run: |
+          mkdir -p "$RUNNER_TEMP/sums"
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" --pattern 'lfm-*.tar.gz.sha256' -D "$RUNNER_TEMP/sums"
+          release/cask.sh "$TAG" "$RUNNER_TEMP/sums" > "$RUNNER_TEMP/lfm.rb"
+          ruby -c "$RUNNER_TEMP/lfm.rb"
+        env:
+          TAG: ${{ inputs.tag || github.event.release.tag_name }}
+          GH_TOKEN: ${{ github.token }}
+      # GitHub's published host key, so the push never trusts whatever answers first.
+      - name: Push to the tap
+        run: |
+          install -m 700 -d "$RUNNER_TEMP/ssh"
+          printf '%s\n' "$KEY" > "$RUNNER_TEMP/ssh/tap"
+          chmod 600 "$RUNNER_TEMP/ssh/tap"
+          echo "github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl" > "$RUNNER_TEMP/ssh/known_hosts"
+          export GIT_SSH_COMMAND="ssh -i $RUNNER_TEMP/ssh/tap -o IdentitiesOnly=yes -o UserKnownHostsFile=$RUNNER_TEMP/ssh/known_hosts -o StrictHostKeyChecking=yes"
+          git clone --depth 1 git@github.com:Anonyfox/homebrew-tap.git "$RUNNER_TEMP/tap"
+          cp "$RUNNER_TEMP/lfm.rb" "$RUNNER_TEMP/tap/Casks/lfm.rb"
+          cd "$RUNNER_TEMP/tap"
+          if git diff --quiet; then echo "the cask is current"; exit 0; fi
+          git -c user.name="lfm release" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -qam "lfm ${TAG#v}"
+          git push -q origin HEAD
+        env:
+          TAG: ${{ inputs.tag || github.event.release.tag_name }}
+          KEY: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
