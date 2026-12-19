@@ -41,11 +41,20 @@
   (pps fennec_hunt_ppx)))
 
 ; The third-party notices, built into the binary so they travel with every copy (lfm version
-; --licenses); release/notices writes them.
+; --licenses); release/notices writes them. Compressed (870 KiB of text, about 100 KiB in the
+; binary); gzip -n writes no name or time, so its framing is the fixed size Cmd_version strips.
+
+(rule
+ (targets notices.gz)
+ (deps ../../THIRD_PARTY_NOTICES.txt)
+ (action
+  (with-stdout-to
+   notices.gz
+   (run gzip -9 -n -c %{deps}))))
 
 (rule
  (targets notices_data.ml)
- (deps ../../THIRD_PARTY_NOTICES.txt)
+ (deps notices.gz)
  (action
   (with-stdout-to
    notices_data.ml
