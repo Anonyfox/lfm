@@ -10,11 +10,9 @@ type audit = {
   weight : float;
   title : string;  (** What passing means, as Lighthouse titles it. *)
   fix : string;
-  judge : (Ctx.t -> verdict) option;
-      (** [None] for what a build cannot see: the host's redirects and status codes, its robots.txt
-          as served, the browser's deprecation reports and issues panel, cookies set by other sites.
-          Lighthouse scores those passed for a page served as built, so they count into the score as
-          passed and are no rule of lfm's. *)
+  judge : Ctx.t -> verdict;
+      (** What lfm sees of the page: its markup, styles, layout and script run, and for a page
+          [lfm check] fetched, how it and its files were served. *)
 }
 
 val lower : string -> string

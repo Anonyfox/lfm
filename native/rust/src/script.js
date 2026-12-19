@@ -52,6 +52,11 @@
   };
   // Noted, and the script goes on: what it does is not shown in the checks.
   const unshown = (api) => N.report("unverified", api, -1);
+  // A deprecated API Chrome reports in its Issues panel, by Chrome's issue type
+  // (DeprecationIssueType), at the script that used it.
+  const deprecated = (type) => N.report("deprecated", type, lfm.current);
+  // The powerful features Chrome keeps from pages served over plain HTTP (localhost is secure).
+  const insecure = () => location.protocol === "http:" && !/^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname) && !location.hostname.endsWith(".localhost");
 
   // Where an error was thrown: the first frame of its stack in a page script.
   const origin = (stack) => {
@@ -348,6 +353,7 @@
   class EventTarget {
     addEventListener(type, fn, opts) {
       if (!fn) return;
+      if (type === "unload" && this === G) deprecated("UnloadHandler");
       const capture = typeof opts === "boolean" ? opts : !!(opts && opts.capture);
       const once = !!(opts && typeof opts === "object" && opts.once);
       const passive = !!(opts && typeof opts === "object" && opts.passive);
@@ -1631,6 +1637,16 @@
     G[name] = C;
   }
   reflect(G.HTMLVideoElement, ["poster"], "url");
+  // WebKit's prefixed fullscreen, which Chrome still answers and reports as deprecated.
+  for (const [name, type] of [["webkitEnterFullscreen", "PrefixedVideoEnterFullscreen"], ["webkitEnterFullScreen", "PrefixedVideoEnterFullScreen"], ["webkitExitFullscreen", "PrefixedVideoExitFullscreen"], ["webkitExitFullScreen", "PrefixedVideoExitFullScreen"]])
+    Object.defineProperty(G.HTMLVideoElement.prototype, name, { configurable: true, value() {
+      deprecated(type);
+    } });
+  for (const [name, type] of [["webkitSupportsFullscreen", "PrefixedVideoSupportsFullscreen"], ["webkitDisplayingFullscreen", "PrefixedVideoDisplayingFullscreen"]])
+    Object.defineProperty(G.HTMLVideoElement.prototype, name, { configurable: true, get() {
+      deprecated(type);
+      return false;
+    } });
   reflect(G.HTMLVideoElement, ["width", "height"], "number");
   const contexts = new WeakMap();
   element("HTMLCanvasElement", ["canvas"], {
@@ -1973,6 +1989,7 @@
     cookie: {
       get: () => [...cookies].map(([k, v]) => k + "=" + v).join("; "),
       set: (v) => {
+        N.report("cookie", String(v), lfm.current);
         const [pair, ...attrs] = String(v).split(";");
         const k = pair.indexOf("=");
         const name = (k < 0 ? "" : pair.slice(0, k)).trim();
@@ -2018,12 +2035,17 @@
     createComment: (s) => wrap(N.createComment(String(s))),
     createDocumentFragment: fragment,
     createEvent: (kind) => {
+      const lower = String(kind).toLowerCase();
+      if (lower === "keyboardevents") deprecated("DocumentCreateEventKeyboardEvents");
+      if (lower === "transitionevent") deprecated("DocumentCreateEventTransitionEvent");
       const e = new (kind === "CustomEvent" ? CustomEvent : kind.startsWith("Mouse") ? MouseEvent : Event)("");
       e.initEvent = (type, bubbles, cancelable) => Object.assign(e, { type, bubbles: !!bubbles, cancelable: !!cancelable });
       e.initCustomEvent = (type, bubbles, cancelable, detail) => Object.assign(e, { type, bubbles: !!bubbles, cancelable: !!cancelable, detail });
       return e;
     },
-    createRange: () => ({ selectNodeContents() {}, setStart() {}, setEnd() {}, collapse() {}, getBoundingClientRect: () => new DOMRect(), createContextualFragment: (h) => {
+    createRange: () => ({ selectNodeContents() {}, setStart() {}, setEnd() {}, collapse() {}, expand() {
+      deprecated("RangeExpand");
+    }, getBoundingClientRect: () => new DOMRect(), createContextualFragment: (h) => {
       const t = document.createElement("template");
       t.innerHTML = h;
       return t.content;
@@ -2634,7 +2656,8 @@
       this.responseType = "";
       this.onload = this.onerror = this.onreadystatechange = null;
     }
-    open(method, url) {
+    open(method, url, async) {
+      if (async === false) deprecated("XMLHttpRequestSynchronousInNonWorkerOutsideBeforeUnload");
       this.__m = method;
       this.__u = url;
       this.readyState = 1;
@@ -3052,7 +3075,7 @@
   const Intl = new Proxy(
     { NumberFormat, PluralRules, DateTimeFormat, ListFormat },
     {
-      get: (t, p) => (p in t ? t[p] : typeof p === "string" ? unverified("Intl." + p) : undefined),
+      get: (t, p) => (p in t ? t[p] : typeof p === "string" ? (p === "v8BreakIterator" && deprecated("IntlV8BreakIterator"), unverified("Intl." + p)) : undefined),
     }
   );
   const nativeLocale = Number.prototype.toLocaleString;
@@ -3170,9 +3193,16 @@
         return { register: () => never(), ready: never(), controller: null, getRegistrations: () => Promise.resolve([]), addEventListener() {} };
       },
       get geolocation() {
+        if (insecure()) deprecated("GeolocationInsecureOrigin");
         return unverified("geolocation");
       },
-      mediaDevices: { getUserMedia: () => never(), enumerateDevices: () => Promise.resolve([]) },
+      mediaDevices: {
+        getUserMedia: () => {
+          if (insecure()) deprecated("GetUserMediaInsecureOrigin");
+          return never();
+        },
+        enumerateDevices: () => Promise.resolve([]),
+      },
       permissions: { query: () => Promise.resolve({ state: "prompt", addEventListener() {} }) },
       storage: { estimate: () => Promise.resolve({ quota: 0, usage: 0 }), persist: () => Promise.resolve(false) },
     },
@@ -3258,6 +3288,14 @@
     },
     cancelAnimationFrame: (id) => {
       lfm.rafs = lfm.rafs.filter((r) => r.id !== id);
+    },
+    webkitRequestAnimationFrame: (fn) => {
+      deprecated("PrefixedRequestAnimationFrame");
+      return window.requestAnimationFrame(fn);
+    },
+    webkitCancelAnimationFrame: (id) => {
+      deprecated("PrefixedCancelAnimationFrame");
+      window.cancelAnimationFrame(id);
     },
     requestIdleCallback: (fn, o) => timer(() => fn({ didTimeout: false, timeRemaining: () => 50 }), Math.min(50, (o && o.timeout) || 50), [], false),
     cancelIdleCallback: clearTimer,
@@ -3486,7 +3524,21 @@
       return undefined;
     },
     get Notification() {
+      if (insecure()) deprecated("NotificationInsecureOrigin");
       return unverified("notifications");
+    },
+    XSLTProcessor: class {
+      constructor() {
+        deprecated("XSLT");
+        unverified("XSLTProcessor");
+      }
+    },
+    get onunload() {
+      return lfm.onunload ?? null;
+    },
+    set onunload(f) {
+      if (typeof f === "function") deprecated("UnloadHandler");
+      lfm.onunload = f;
     },
     get OffscreenCanvas() {
       return unverified("OffscreenCanvas");

@@ -47,7 +47,7 @@ let value_ok c (a : Lighthouse_data.attr) v =
   | _ -> v <> "" || a.allow_empty
 
 let audits : audit list =
-  let a id weight title fix judge = { id; category = Accessibility; weight; title; fix; judge = Some judge } in
+  let a id weight title fix judge = { id; category = Accessibility; weight; title; fix; judge } in
   [
     a "accesskeys" 7. "[accesskey] values are unique" "Give each accesskey a value of its own." (fun c ->
         let d = Ctx.dom c in

@@ -46,7 +46,7 @@ fn get_with_sized_and_chunked_bodies_redirects_headers_limits_and_failures() {
         Some(match path {
             "/page" => "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nX-Robots-Tag: noindex\r\nContent-Length: 5\r\n\r\nhello",
             "/chunked" => "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n2;x=1\r\nde\r\n0\r\n\r\n",
-            "/moved" => "HTTP/1.1 301 Moved\r\nLocation: /page\r\nContent-Length: 0\r\n\r\n",
+            "/moved" => "HTTP/1.1 301 Moved\r\nLocation: /page\r\nSet-Cookie: hop=1; Secure\r\nContent-Length: 0\r\n\r\n",
             "/loop" => "HTTP/1.1 302 Found\r\nLocation: /loop\r\n\r\n",
             "/elsewhere" => "HTTP/1.1 302 Found\r\nLocation: ftp://x/\r\n\r\n",
             "/big" => "HTTP/1.1 200 OK\r\nContent-Length: 999999999\r\n\r\n",
@@ -67,10 +67,13 @@ fn get_with_sized_and_chunked_bodies_redirects_headers_limits_and_failures() {
     assert!(t.elapsed() < Duration::from_secs(2), "the slow file held the batch");
     let body = |i: usize| got[i].body.clone();
     assert_eq!(body(0), Ok(b"hello".to_vec()));
-    assert_eq!((got[0].status, got[0].robots.clone(), got[0].content_type.as_str()), (200, vec!["noindex".to_string()], "text/html; charset=utf-8"));
+    let header = |i: usize, k: &str| got[i].headers.iter().filter(|(n, _)| n == k).map(|(_, v)| v.clone()).collect::<Vec<_>>();
+    assert_eq!((got[0].status, header(0, "x-robots-tag"), header(0, "content-type")), (200, vec!["noindex".to_string()], vec!["text/html; charset=utf-8".to_string()]));
     assert_eq!(body(1), Ok(b"abcde".to_vec()));
     assert_eq!(body(2), Ok(b"hello".to_vec()));
     assert!(got[2].final_url.ends_with("/page"));
+    // The redirect's cookie, with the URL that set it.
+    assert_eq!(got[2].cookies, vec![(format!("{base}/moved"), "hop=1; Secure".to_string())]);
     assert_eq!(body(3), Err("it redirects more than 5 times".into()));
     assert_eq!(body(4), Err("it redirects to \"ftp://x/\", which is not an http(s) URL".into()));
     assert_eq!(body(5), Err("it is larger than the 8 MiB lfm check reads per file".into()));

@@ -1,6 +1,6 @@
 # Rule reference
 
-Written from the rule catalogue by `LFM_UPDATE_DOCS=1 dune test lib/cli`; edit the rule's definition, not this file. `lfm rules` lists the same 408 rules, `lfm rules <id>` explains one, and `lfm rules <former-id>` says where a rule of Go lfm went.
+Written from the rule catalogue by `LFM_UPDATE_DOCS=1 dune test lib/cli`; edit the rule's definition, not this file. `lfm rules` lists the same 414 rules, `lfm rules <id>` explains one, and `lfm rules <former-id>` says where a rule of Go lfm went.
 
 An error stops the output from being written; a warning is reported, and a page is done with none (`--strict-warnings` exits 1 on them). `rules` in `lfm.json` sets a rule's level by ID.
 
@@ -1182,175 +1182,175 @@ Errors for a command line lfm cannot understand: an unknown command or flag, a m
 
 [accesskey] values are unique.
 
-Warns when Lighthouse's accesskeys audit (accessibility) would fail on the page: [accesskey] values are unique is not met. lfm answers it from the page's markup, styles, layout and scripts, as Lighthouse 13 judges it, and counts it into the accessibility score the report shows. Give each accesskey a value of its own.
+Warns when Lighthouse's accesskeys audit (accessibility) would fail on the page: [accesskey] values are unique is not met. lfm answers it from the page's markup, styles, layout and scripts, and for a page lfm check fetched from how it was served, as Lighthouse 13 judges it, and counts it into the accessibility score the report shows. Give each accesskey a value of its own.
 
 ### `lighthouse.aria-allowed-attr` (warn)
 
 [aria-*] attributes match their roles.
 
-Warns when Lighthouse's aria-allowed-attr audit (accessibility) would fail on the page: [aria-*] attributes match their roles is not met. lfm answers it from the page's markup, styles, layout and scripts, as Lighthouse 13 judges it, and counts it into the accessibility score the report shows. Remove the ARIA attributes the element's role does not support.
+Warns when Lighthouse's aria-allowed-attr audit (accessibility) would fail on the page: [aria-*] attributes match their roles is not met. lfm answers it from the page's markup, styles, layout and scripts, and for a page lfm check fetched from how it was served, as Lighthouse 13 judges it, and counts it into the accessibility score the report shows. Remove the ARIA attributes the element's role does not support.
 
 ### `lighthouse.aria-command-name` (warn)
 
 button, link, and menuitem elements have accessible names.
 
-Warns when Lighthouse's aria-command-name audit (accessibility) would fail on the page: button, link, and menuitem elements have accessible names is not met. lfm answers it from the page's markup, styles, layout and scripts, as Lighthouse 13 judges it, and counts it into the accessibility score the report shows. Name each command: visible text, aria-label or aria-labelledby.
+Warns when Lighthouse's aria-command-name audit (accessibility) would fail on the page: button, link, and menuitem elements have accessible names is not met. lfm answers it from the page's markup, styles, layout and scripts, and for a page lfm check fetched from how it was served, as Lighthouse 13 judges it, and counts it into the accessibility score the report shows. Name each command: visible text, aria-label or aria-labelledby.
 
 ### `lighthouse.aria-conditional-attr` (warn)
 
 ARIA attributes are used as specified for the element's role.
 
-Warns when Lighthouse's aria-conditional-attr audit (accessibility) would fail on the page: aRIA attributes are used as specified for the element's role is not met. lfm answers it from the page's markup, styles, layout and scripts, as Lighthouse 13 judges it, and counts it into the accessibility score the report shows. Keep aria-checked off native checkboxes and radios (their checked state is the truth).
+Warns when Lighthouse's aria-conditional-attr audit (accessibility) would fail on the page: aRIA attributes are used as specified for the element's role is not met. lfm answers it from the page's markup, styles, layout and scripts, and for a page lfm check fetched from how it was served, as Lighthouse 13 judges it, and counts it into the accessibility score the report shows. Keep aria-checked off native checkboxes and radios (their checked state is the truth).
 
 ### `lighthouse.aria-deprecated-role` (warn)
 
 Deprecated ARIA roles were not used.
 
-Warns when Lighthouse's aria-deprecated-role audit (accessibility) would fail on the page: deprecated ARIA roles were not used is not met. lfm answers it from the page's markup, styles, layout and scripts, as Lighthouse 13 judges it, and counts it into the accessibility score the report shows. Use a current role.
+Warns when Lighthouse's aria-deprecated-role audit (accessibility) would fail on the page: deprecated ARIA roles were not used is not met. lfm answers it from the page's markup, styles, layout and scripts, and for a page lfm check fetched from how it was served, as Lighthouse 13 judges it, and counts it into the accessibility score the report shows. Use a current role.
 
 ### `lighthouse.aria-dialog-name` (warn)
 
 Elements with role="dialog" or role="alertdialog" have accessible names.
 
-Warns when Lighthouse's aria-dialog-name audit (accessibility) would fail on the page: elements with role="dialog" or role="alertdialog" have accessible names is not met. lfm answers it from the page's markup, styles, layout and scripts, as Lighthouse 13 judges it, and counts it into the accessibility score the report shows. Name the dialog with aria-label or aria-labelledby.
+Warns when Lighthouse's aria-dialog-name audit (accessibility) would fail on the page: elements with role="dialog" or role="alertdialog" have accessible names is not met. lfm answers it from the page's markup, styles, layout and scripts, and for a page lfm check fetched from how it was served, as Lighthouse 13 judges it, and counts it into the accessibility score the report shows. Name the dialog with aria-label or aria-labelledby.
 
 ### `lighthouse.aria-hidden-body` (warn)
 
 [aria-hidden="true"] is not present on the document <body>.
 
-Warns when Lighthouse's aria-hidden-body audit (accessibility) would fail on the page: [aria-hidden="true"] is not present on the document <body> is not met. lfm answers it from the page's markup, styles, layout and scripts, as Lighthouse 13 judges it, and counts it into the accessibility score the report shows. Remove aria-hidden from <body>.
+Warns when Lighthouse's aria-hidden-body audit (accessibility) would fail on the page: [aria-hidden="true"] is not present on the document <body> is not met. lfm answers it from the page's markup, styles, layout and scripts, and for a page lfm check fetched from how it was served, as Lighthouse 13 judges it, and counts it into the accessibility score the report shows. Remove aria-hidden from <body>.
 
 ### `lighthouse.aria-hidden-focus` (warn)
 
 [aria-hidden="true"] elements do not contain focusable descendents.
 
-Warns when Lighthouse's aria-hidden-focus audit (accessibility) would fail on the page: [aria-hidden="true"] elements do not contain focusable descendents is not met. lfm answers it from the page's markup, styles, layout and scripts, as Lighthouse 13 judges it, and counts it into the accessibility score the report shows. Take hidden content out of the tab order (tabindex=-1, inert) or stop hiding it.
+Warns when Lighthouse's aria-hidden-focus audit (accessibility) would fail on the page: [aria-hidden="true"] elements do not contain focusable descendents is not met. lfm answers it from the page's markup, styles, layout and scripts, and for a page lfm check fetched from how it was served, as Lighthouse 13 judges it, and counts it into the accessibility score the report shows. Take hidden content out of the tab order (tabindex=-1, inert) or stop hiding it.
 
 ### `lighthouse.aria-input-field-name` (warn)
 
 ARIA input fields have accessible names.
 
-Warns when Lighthouse's aria-input-field-name audit (accessibility) would fail on the page: aRIA input fields have accessible names is not met. lfm answers it from the page's markup, styles, layout and scripts, as Lighthouse 13 judges it, and counts it into the accessibility score the report shows. Name each custom field: aria-label or aria-labelledby.
+Warns when Lighthouse's aria-input-field-name audit (accessibility) would fail on the page: aRIA input fields have accessible names is not met. lfm answers it from the page's markup, styles, layout and scripts, and for a page lfm check fetched from how it was served, as Lighthouse 13 judges it, and counts it into the accessibility score the report shows. Name each custom field: aria-label or aria-labelledby.
 
 ### `lighthouse.aria-meter-name` (warn)
 
 ARIA meter elements have accessible names.
 
-Warns when Lighthouse's aria-meter-name audit (accessibility) would fail on the page: aRIA meter elements have accessible names is not met. lfm answers it from the page's markup, styles, layout and scripts, as Lighthouse 13 judges it, and counts it into the accessibility score the report shows. Name the meter.
+Warns when Lighthouse's aria-meter-name audit (accessibility) would fail on the page: aRIA meter elements have accessible names is not met. lfm answers it from the page's markup, styles, layout and scripts, and for a page lfm check fetched from how it was served, as Lighthouse 13 judges it, and counts it into the accessibility score the report shows. Name the meter.
 
 ### `lighthouse.aria-progressbar-name` (warn)
 
 ARIA progressbar elements have accessible names.
 
-Warns when Lighthouse's aria-progressbar-name audit (accessibility) would fail on the page: aRIA progressbar elements have accessible names is not met. lfm answers it from the page's markup, styles, layout and scripts, as Lighthouse 13 judges it, and counts it into the accessibility score the report shows. Name the progress bar.
+Warns when Lighthouse's aria-progressbar-name audit (accessibility) would fail on the page: aRIA progressbar elements have accessible names is not met. lfm answers it from the page's markup, styles, layout and scripts, and for a page lfm check fetched from how it was served, as Lighthouse 13 judges it, and counts it into the accessibility score the report shows. Name the progress bar.
 
 ### `lighthouse.aria-prohibited-attr` (warn)
 
 Elements use only permitted ARIA attributes.
 
-Warns when Lighthouse's aria-prohibited-attr audit (accessibility) would fail on the page: elements use only permitted ARIA attributes is not met. lfm answers it from the page's markup, styles, layout and scripts, as Lighthouse 13 judges it, and counts it into the accessibility score the report shows. Remove aria-label and aria-labelledby where the role takes no name (a <div> or <span> without a role); name the content instead.
+Warns when Lighthouse's aria-prohibited-attr audit (accessibility) would fail on the page: elements use only permitted ARIA attributes is not met. lfm answers it from the page's markup, styles, layout and scripts, and for a page lfm check fetched from how it was served, as Lighthouse 13 judges it, and counts it into the accessibility score the report shows. Remove aria-label and aria-labelledby where the role takes no name (a <div> or <span> without a role); name the content instead.
 
 ### `lighthouse.aria-required-attr` (warn)
 
 [role]s have all required [aria-*] attributes.
 
-Warns when Lighthouse's aria-required-attr audit (accessibility) would fail on the page: [role]s have all required [aria-*] attributes is not met. lfm answers it from the page's markup, styles, layout and scripts, as Lighthouse 13 judges it, and counts it into the accessibility score the report shows. Add the attributes the role requires.
+Warns when Lighthouse's aria-required-attr audit (accessibility) would fail on the page: [role]s have all required [aria-*] attributes is not met. lfm answers it from the page's markup, styles, layout and scripts, and for a page lfm check fetched from how it was served, as Lighthouse 13 judges it, and counts it into the accessibility score the report shows. Add the attributes the role requires.
 
 ### `lighthouse.aria-required-children` (warn)
 
 Elements with an ARIA [role] that require children to contain a specific [role] have all required children.
 
-Warns when Lighthouse's aria-required-children audit (accessibility) would fail on the page: elements with an ARIA [role] that require children to contain a specific [role] have all required children is not met. lfm answers it from the page's markup, styles, layout and scripts, as Lighthouse 13 judges it, and counts it into the accessibility score the report shows. Give the role its required children (a list its listitems, a tablist its tabs).
+Warns when Lighthouse's aria-required-children audit (accessibility) would fail on the page: elements with an ARIA [role] that require children to contain a specific [role] have all required children is not met. lfm answers it from the page's markup, styles, layout and scripts, and for a page lfm check fetched from how it was served, as Lighthouse 13 judges it, and counts it into the accessibility score the report shows. Give the role its required children (a list its listitems, a tablist its tabs).
 
 ### `lighthouse.aria-required-parent` (warn)
 
 [role]s are contained by their required parent element.
 
-Warns when Lighthouse's aria-required-parent audit (accessibility) would fail on the page: [role]s are contained by their required parent element is not met. lfm answers it from the page's markup, styles, layout and scripts, as Lighthouse 13 judges it, and counts it into the accessibility score the report shows. Put the element inside its required parent role (a listitem in a list, a tab in a tablist).
+Warns when Lighthouse's aria-required-parent audit (accessibility) would fail on the page: [role]s are contained by their required parent element is not met. lfm answers it from the page's markup, styles, layout and scripts, and for a page lfm check fetched from how it was served, as Lighthouse 13 judges it, and counts it into the accessibility score the report shows. Put the element inside its required parent role (a listitem in a list, a tab in a tablist).
 
 ### `lighthouse.aria-roles` (warn)
 
 [role] values are valid.
 
-Warns when Lighthouse's aria-roles audit (accessibility) would fail on the page: [role] values are valid is not met. lfm answers it from the page's markup, styles, layout and scripts, as Lighthouse 13 judges it, and counts it into the accessibility score the report shows. Use a valid, non-abstract ARIA role.
+Warns when Lighthouse's aria-roles audit (accessibility) would fail on the page: [role] values are valid is not met. lfm answers it from the page's markup, styles, layout and scripts, and for a page lfm check fetched from how it was served, as Lighthouse 13 judges it, and counts it into the accessibility score the report shows. Use a valid, non-abstract ARIA role.
 
 ### `lighthouse.aria-text` (warn)
 
 Elements with the role=text attribute do not have focusable descendents.
 
-Warns when Lighthouse's aria-text audit (accessibility) would fail on the page: elements with the role=text attribute do not have focusable descendents is not met. lfm answers it from the page's markup, styles, layout and scripts, as Lighthouse 13 judges it, and counts it into the accessibility score the report shows. Keep focusable elements out of role=text.
+Warns when Lighthouse's aria-text audit (accessibility) would fail on the page: elements with the role=text attribute do not have focusable descendents is not met. lfm answers it from the page's markup, styles, layout and scripts, and for a page lfm check fetched from how it was served, as Lighthouse 13 judges it, and counts it into the accessibility score the report shows. Keep focusable elements out of role=text.
 
 ### `lighthouse.aria-toggle-field-name` (warn)
 
 ARIA toggle fields have accessible names.
 
-Warns when Lighthouse's aria-toggle-field-name audit (accessibility) would fail on the page: aRIA toggle fields have accessible names is not met. lfm answers it from the page's markup, styles, layout and scripts, as Lighthouse 13 judges it, and counts it into the accessibility score the report shows. Name each custom toggle.
+Warns when Lighthouse's aria-toggle-field-name audit (accessibility) would fail on the page: aRIA toggle fields have accessible names is not met. lfm answers it from the page's markup, styles, layout and scripts, and for a page lfm check fetched from how it was served, as Lighthouse 13 judges it, and counts it into the accessibility score the report shows. Name each custom toggle.
 
 ### `lighthouse.aria-tooltip-name` (warn)
 
 ARIA tooltip elements have accessible names.
 
-Warns when Lighthouse's aria-tooltip-name audit (accessibility) would fail on the page: aRIA tooltip elements have accessible names is not met. lfm answers it from the page's markup, styles, layout and scripts, as Lighthouse 13 judges it, and counts it into the accessibility score the report shows. Name the tooltip.
+Warns when Lighthouse's aria-tooltip-name audit (accessibility) would fail on the page: aRIA tooltip elements have accessible names is not met. lfm answers it from the page's markup, styles, layout and scripts, and for a page lfm check fetched from how it was served, as Lighthouse 13 judges it, and counts it into the accessibility score the report shows. Name the tooltip.
 
 ### `lighthouse.aria-treeitem-name` (warn)
 
 ARIA treeitem elements have accessible names.
 
-Warns when Lighthouse's aria-treeitem-name audit (accessibility) would fail on the page: aRIA treeitem elements have accessible names is not met. lfm answers it from the page's markup, styles, layout and scripts, as Lighthouse 13 judges it, and counts it into the accessibility score the report shows. Name the tree item.
+Warns when Lighthouse's aria-treeitem-name audit (accessibility) would fail on the page: aRIA treeitem elements have accessible names is not met. lfm answers it from the page's markup, styles, layout and scripts, and for a page lfm check fetched from how it was served, as Lighthouse 13 judges it, and counts it into the accessibility score the report shows. Name the tree item.
 
 ### `lighthouse.aria-valid-attr` (warn)
 
 [aria-*] attributes are valid and not misspelled.
 
-Warns when Lighthouse's aria-valid-attr audit (accessibility) would fail on the page: [aria-*] attributes are valid and not misspelled is not met. lfm answers it from the page's markup, styles, layout and scripts, as Lighthouse 13 judges it, and counts it into the accessibility score the report shows. Correct the ARIA attribute's name.
+Warns when Lighthouse's aria-valid-attr audit (accessibility) would fail on the page: [aria-*] attributes are valid and not misspelled is not met. lfm answers it from the page's markup, styles, layout and scripts, and for a page lfm check fetched from how it was served, as Lighthouse 13 judges it, and counts it into the accessibility score the report shows. Correct the ARIA attribute's name.
 
 ### `lighthouse.aria-valid-attr-value` (warn)
 
 [aria-*] attributes have valid values.
 
-Warns when Lighthouse's aria-valid-attr-value audit (accessibility) would fail on the page: [aria-*] attributes have valid values is not met. lfm answers it from the page's markup, styles, layout and scripts, as Lighthouse 13 judges it, and counts it into the accessibility score the report shows. Give each ARIA attribute a value its type allows.
+Warns when Lighthouse's aria-valid-attr-value audit (accessibility) would fail on the page: [aria-*] attributes have valid values is not met. lfm answers it from the page's markup, styles, layout and scripts, and for a page lfm check fetched from how it was served, as Lighthouse 13 judges it, and counts it into the accessibility score the report shows. Give each ARIA attribute a value its type allows.
 
 ### `lighthouse.autocomplete-valid` (warn)
 
 [autocomplete] attributes are used correctly.
 
-Warns when Lighthouse's autocomplete-valid audit (accessibility) would fail on the page: [autocomplete] attributes are used correctly is not met. lfm answers it from the page's markup, styles, layout and scripts, as Lighthouse 13 judges it, and counts it into the accessibility score the report shows. Use autocomplete tokens from the HTML standard.
+Warns when Lighthouse's autocomplete-valid audit (accessibility) would fail on the page: [autocomplete] attributes are used correctly is not met. lfm answers it from the page's markup, styles, layout and scripts, and for a page lfm check fetched from how it was served, as Lighthouse 13 judges it, and counts it into the accessibility score the report shows. Use autocomplete tokens from the HTML standard.
 
 ### `lighthouse.button-name` (warn)
 
 Buttons have an accessible name.
 
-Warns when Lighthouse's button-name audit (accessibility) would fail on the page: buttons have an accessible name is not met. lfm answers it from the page's markup, styles, layout and scripts, as Lighthouse 13 judges it, and counts it into the accessibility score the report shows. Give each button visible text or an aria-label.
+Warns when Lighthouse's button-name audit (accessibility) would fail on the page: buttons have an accessible name is not met. lfm answers it from the page's markup, styles, layout and scripts, and for a page lfm check fetched from how it was served, as Lighthouse 13 judges it, and counts it into the accessibility score the report shows. Give each button visible text or an aria-label.
 
 ### `lighthouse.bypass` (warn)
 
 The page contains a heading, skip link, or landmark region.
 
-Warns when Lighthouse's bypass audit (accessibility) would fail on the page: the page contains a heading, skip link, or landmark region is not met. lfm answers it from the page's markup, styles, layout and scripts, as Lighthouse 13 judges it, and counts it into the accessibility score the report shows. Give the page a <main>, a heading or a skip link.
+Warns when Lighthouse's bypass audit (accessibility) would fail on the page: the page contains a heading, skip link, or landmark region is not met. lfm answers it from the page's markup, styles, layout and scripts, and for a page lfm check fetched from how it was served, as Lighthouse 13 judges it, and counts it into the accessibility score the report shows. Give the page a <main>, a heading or a skip link.
 
 ### `lighthouse.canonical` (warn)
 
 Document has a valid rel=canonical.
 
-Warns when Lighthouse's canonical audit (SEO) would fail on the page: document has a valid rel=canonical is not met. lfm answers it from the page's markup, styles, layout and scripts, as Lighthouse 13 judges it, and counts it into the SEO score the report shows. Point the canonical at the page's own absolute URL.
+Warns when Lighthouse's canonical audit (SEO) would fail on the page: document has a valid rel=canonical is not met. lfm answers it from the page's markup, styles, layout and scripts, and for a page lfm check fetched from how it was served, as Lighthouse 13 judges it, and counts it into the SEO score the report shows. Point the canonical at the page's own absolute URL.
 
 ### `lighthouse.charset` (warn)
 
 Properly defines charset.
 
-Warns when Lighthouse's charset audit (best practices) would fail on the page: properly defines charset is not met. lfm answers it from the page's markup, styles, layout and scripts, as Lighthouse 13 judges it, and counts it into the best-practices score the report shows. Declare <meta charset="utf-8"> in the first 1024 bytes.
+Warns when Lighthouse's charset audit (best practices) would fail on the page: properly defines charset is not met. lfm answers it from the page's markup, styles, layout and scripts, and for a page lfm check fetched from how it was served, as Lighthouse 13 judges it, and counts it into the best-practices score the report shows. Declare <meta charset="utf-8"> in the first 1024 bytes.
 
 ### `lighthouse.color-contrast` (warn)
 
 Background and foreground colors have a sufficient contrast ratio.
 
-Warns when Lighthouse's color-contrast audit (accessibility) would fail on the page: background and foreground colors have a sufficient contrast ratio is not met. lfm answers it from the page's markup, styles, layout and scripts, as Lighthouse 13 judges it, and counts it into the accessibility score the report shows. Raise the text's contrast against its ground to 4.5:1 (3:1 for large text).
+Warns when Lighthouse's color-contrast audit (accessibility) would fail on the page: background and foreground colors have a sufficient contrast ratio is not met. lfm answers it from the page's markup, styles, layout and scripts, and for a page lfm check fetched from how it was served, as Lighthouse 13 judges it, and counts it into the accessibility score the report shows. Raise the text's contrast against its ground to 4.5:1 (3:1 for large text).
 
 ### `lighthouse.crawlable-anchors` (warn)
 
 Links are crawlable.
 
-Warns when Lighthouse's crawlable-anchors audit (SEO) would fail on the page: links are crawlable is not met. lfm answers it from the page's markup, styles, layout and scripts, as Lighthouse 13 judges it, and counts it into the SEO score the report shows. Give links a real href.
+Warns when Lighthouse's crawlable-anchors audit (SEO) would fail on the page: links are crawlable is not met. lfm answers it from the page's markup, styles, layout and scripts, and for a page lfm check fetched from how it was served, as Lighthouse 13 judges it, and counts it into the SEO score the report shows. Give links a real href.
 
 ### `lighthouse.cumulative-layout-shift` (warn)
 
@@ -1362,37 +1362,43 @@ Warns when the page's CLS, simulated as Lighthouse simulates it (Lantern, slow 4
 
 <dl>'s contain only properly-ordered <dt> and <dd> groups, <script>, <template> or <div> elements.
 
-Warns when Lighthouse's definition-list audit (accessibility) would fail on the page: <dl>'s contain only properly-ordered <dt> and <dd> groups, <script>, <template> or <div> elements is not met. lfm answers it from the page's markup, styles, layout and scripts, as Lighthouse 13 judges it, and counts it into the accessibility score the report shows. Keep only <dt>, <dd> and wrapping <div>s directly inside <dl>.
+Warns when Lighthouse's definition-list audit (accessibility) would fail on the page: <dl>'s contain only properly-ordered <dt> and <dd> groups, <script>, <template> or <div> elements is not met. lfm answers it from the page's markup, styles, layout and scripts, and for a page lfm check fetched from how it was served, as Lighthouse 13 judges it, and counts it into the accessibility score the report shows. Keep only <dt>, <dd> and wrapping <div>s directly inside <dl>.
+
+### `lighthouse.deprecations` (warn)
+
+Avoids deprecated APIs.
+
+Warns when Lighthouse's deprecations audit (best practices) would fail on the page: avoids deprecated APIs is not met. lfm answers it from the page's markup, styles, layout and scripts, and for a page lfm check fetched from how it was served, as Lighthouse 13 judges it, and counts it into the best-practices score the report shows. Replace the deprecated feature as the finding says.
 
 ### `lighthouse.dlitem` (warn)
 
 Definition list items are wrapped in <dl> elements.
 
-Warns when Lighthouse's dlitem audit (accessibility) would fail on the page: definition list items are wrapped in <dl> elements is not met. lfm answers it from the page's markup, styles, layout and scripts, as Lighthouse 13 judges it, and counts it into the accessibility score the report shows. Put <dt> and <dd> inside a <dl>.
+Warns when Lighthouse's dlitem audit (accessibility) would fail on the page: definition list items are wrapped in <dl> elements is not met. lfm answers it from the page's markup, styles, layout and scripts, and for a page lfm check fetched from how it was served, as Lighthouse 13 judges it, and counts it into the accessibility score the report shows. Put <dt> and <dd> inside a <dl>.
 
 ### `lighthouse.doctype` (warn)
 
 Page has the HTML doctype.
 
-Warns when Lighthouse's doctype audit (best practices) would fail on the page: page has the HTML doctype is not met. lfm answers it from the page's markup, styles, layout and scripts, as Lighthouse 13 judges it, and counts it into the best-practices score the report shows. Start the page with <!doctype html>.
+Warns when Lighthouse's doctype audit (best practices) would fail on the page: page has the HTML doctype is not met. lfm answers it from the page's markup, styles, layout and scripts, and for a page lfm check fetched from how it was served, as Lighthouse 13 judges it, and counts it into the best-practices score the report shows. Start the page with <!doctype html>.
 
 ### `lighthouse.document-title` (warn)
 
 Document has a <title> element.
 
-Warns when Lighthouse's document-title audit (accessibility) would fail on the page: document has a <title> element is not met. lfm answers it from the page's markup, styles, layout and scripts, as Lighthouse 13 judges it, and counts it into the accessibility score the report shows. Give the page a <title>.
+Warns when Lighthouse's document-title audit (accessibility) would fail on the page: document has a <title> element is not met. lfm answers it from the page's markup, styles, layout and scripts, and for a page lfm check fetched from how it was served, as Lighthouse 13 judges it, and counts it into the accessibility score the report shows. Give the page a <title>.
 
 ### `lighthouse.duplicate-id-aria` (warn)
 
 ARIA IDs are unique.
 
-Warns when Lighthouse's duplicate-id-aria audit (accessibility) would fail on the page: aRIA IDs are unique is not met. lfm answers it from the page's markup, styles, layout and scripts, as Lighthouse 13 judges it, and counts it into the accessibility score the report shows. Give each id an ARIA attribute or label points at a value of its own.
+Warns when Lighthouse's duplicate-id-aria audit (accessibility) would fail on the page: aRIA IDs are unique is not met. lfm answers it from the page's markup, styles, layout and scripts, and for a page lfm check fetched from how it was served, as Lighthouse 13 judges it, and counts it into the accessibility score the report shows. Give each id an ARIA attribute or label points at a value of its own.
 
 ### `lighthouse.errors-in-console` (warn)
 
 No browser errors logged to the console.
 
-Warns when Lighthouse's errors-in-console audit (best practices) would fail on the page: no browser errors logged to the console is not met. lfm answers it from the page's markup, styles, layout and scripts, as Lighthouse 13 judges it, and counts it into the best-practices score the report shows. Fix the errors scripts and requests hit on load.
+Warns when Lighthouse's errors-in-console audit (best practices) would fail on the page: no browser errors logged to the console is not met. lfm answers it from the page's markup, styles, layout and scripts, and for a page lfm check fetched from how it was served, as Lighthouse 13 judges it, and counts it into the best-practices score the report shows. Fix the errors scripts and requests hit on load.
 
 ### `lighthouse.first-contentful-paint` (warn)
 
@@ -1404,103 +1410,115 @@ Warns when the page's FCP, simulated as Lighthouse simulates it (Lantern, slow 4
 
 No form fields have multiple labels.
 
-Warns when Lighthouse's form-field-multiple-labels audit (accessibility) would fail on the page: no form fields have multiple labels is not met. lfm answers it from the page's markup, styles, layout and scripts, as Lighthouse 13 judges it, and counts it into the accessibility score the report shows. Keep one <label> per field.
+Warns when Lighthouse's form-field-multiple-labels audit (accessibility) would fail on the page: no form fields have multiple labels is not met. lfm answers it from the page's markup, styles, layout and scripts, and for a page lfm check fetched from how it was served, as Lighthouse 13 judges it, and counts it into the accessibility score the report shows. Keep one <label> per field.
 
 ### `lighthouse.frame-title` (warn)
 
 <frame> or <iframe> elements have a title.
 
-Warns when Lighthouse's frame-title audit (accessibility) would fail on the page: <frame> or <iframe> elements have a title is not met. lfm answers it from the page's markup, styles, layout and scripts, as Lighthouse 13 judges it, and counts it into the accessibility score the report shows. Give each iframe a title.
+Warns when Lighthouse's frame-title audit (accessibility) would fail on the page: <frame> or <iframe> elements have a title is not met. lfm answers it from the page's markup, styles, layout and scripts, and for a page lfm check fetched from how it was served, as Lighthouse 13 judges it, and counts it into the accessibility score the report shows. Give each iframe a title.
 
 ### `lighthouse.geolocation-on-start` (warn)
 
 Avoids requesting the geolocation permission on page load.
 
-Warns when Lighthouse's geolocation-on-start audit (best practices) would fail on the page: avoids requesting the geolocation permission on page load is not met. lfm answers it from the page's markup, styles, layout and scripts, as Lighthouse 13 judges it, and counts it into the best-practices score the report shows. Ask for location only on a visitor's action.
+Warns when Lighthouse's geolocation-on-start audit (best practices) would fail on the page: avoids requesting the geolocation permission on page load is not met. lfm answers it from the page's markup, styles, layout and scripts, and for a page lfm check fetched from how it was served, as Lighthouse 13 judges it, and counts it into the best-practices score the report shows. Ask for location only on a visitor's action.
 
 ### `lighthouse.heading-order` (warn)
 
 Heading elements appear in a sequentially-descending order.
 
-Warns when Lighthouse's heading-order audit (accessibility) would fail on the page: heading elements appear in a sequentially-descending order is not met. lfm answers it from the page's markup, styles, layout and scripts, as Lighthouse 13 judges it, and counts it into the accessibility score the report shows. Step heading levels down by one at a time.
+Warns when Lighthouse's heading-order audit (accessibility) would fail on the page: heading elements appear in a sequentially-descending order is not met. lfm answers it from the page's markup, styles, layout and scripts, and for a page lfm check fetched from how it was served, as Lighthouse 13 judges it, and counts it into the accessibility score the report shows. Step heading levels down by one at a time.
 
 ### `lighthouse.hreflang` (warn)
 
 Document has a valid hreflang.
 
-Warns when Lighthouse's hreflang audit (SEO) would fail on the page: document has a valid hreflang is not met. lfm answers it from the page's markup, styles, layout and scripts, as Lighthouse 13 judges it, and counts it into the SEO score the report shows. Use valid language codes (or x-default) in hreflang.
+Warns when Lighthouse's hreflang audit (SEO) would fail on the page: document has a valid hreflang is not met. lfm answers it from the page's markup, styles, layout and scripts, and for a page lfm check fetched from how it was served, as Lighthouse 13 judges it, and counts it into the SEO score the report shows. Use valid language codes (or x-default) in hreflang.
 
 ### `lighthouse.html-has-lang` (warn)
 
 <html> element has a [lang] attribute.
 
-Warns when Lighthouse's html-has-lang audit (accessibility) would fail on the page: <html> element has a [lang] attribute is not met. lfm answers it from the page's markup, styles, layout and scripts, as Lighthouse 13 judges it, and counts it into the accessibility score the report shows. Set lang on <html>.
+Warns when Lighthouse's html-has-lang audit (accessibility) would fail on the page: <html> element has a [lang] attribute is not met. lfm answers it from the page's markup, styles, layout and scripts, and for a page lfm check fetched from how it was served, as Lighthouse 13 judges it, and counts it into the accessibility score the report shows. Set lang on <html>.
 
 ### `lighthouse.html-lang-valid` (warn)
 
 <html> element has a valid value for its [lang] attribute.
 
-Warns when Lighthouse's html-lang-valid audit (accessibility) would fail on the page: <html> element has a valid value for its [lang] attribute is not met. lfm answers it from the page's markup, styles, layout and scripts, as Lighthouse 13 judges it, and counts it into the accessibility score the report shows. Use a valid language tag (en, de-DE).
+Warns when Lighthouse's html-lang-valid audit (accessibility) would fail on the page: <html> element has a valid value for its [lang] attribute is not met. lfm answers it from the page's markup, styles, layout and scripts, and for a page lfm check fetched from how it was served, as Lighthouse 13 judges it, and counts it into the accessibility score the report shows. Use a valid language tag (en, de-DE).
 
 ### `lighthouse.html-xml-lang-mismatch` (warn)
 
 <html> element has an [xml:lang] attribute with the same base language as the [lang] attribute.
 
-Warns when Lighthouse's html-xml-lang-mismatch audit (accessibility) would fail on the page: <html> element has an [xml:lang] attribute with the same base language as the [lang] attribute is not met. lfm answers it from the page's markup, styles, layout and scripts, as Lighthouse 13 judges it, and counts it into the accessibility score the report shows. Let xml:lang and lang name the same language.
+Warns when Lighthouse's html-xml-lang-mismatch audit (accessibility) would fail on the page: <html> element has an [xml:lang] attribute with the same base language as the [lang] attribute is not met. lfm answers it from the page's markup, styles, layout and scripts, and for a page lfm check fetched from how it was served, as Lighthouse 13 judges it, and counts it into the accessibility score the report shows. Let xml:lang and lang name the same language.
+
+### `lighthouse.http-status-code` (warn)
+
+Page has successful HTTP status code.
+
+Warns when Lighthouse's http-status-code audit (SEO) would fail on the page: page has successful HTTP status code is not met. lfm answers it from the page's markup, styles, layout and scripts, and for a page lfm check fetched from how it was served, as Lighthouse 13 judges it, and counts it into the SEO score the report shows. Serve the page with 200.
 
 ### `lighthouse.image-alt` (warn)
 
 Image elements have [alt] attributes.
 
-Warns when Lighthouse's image-alt audit (accessibility) would fail on the page: image elements have [alt] attributes is not met. lfm answers it from the page's markup, styles, layout and scripts, as Lighthouse 13 judges it, and counts it into the accessibility score the report shows. Give each informative image an alt; a decorative one alt="".
+Warns when Lighthouse's image-alt audit (accessibility) would fail on the page: image elements have [alt] attributes is not met. lfm answers it from the page's markup, styles, layout and scripts, and for a page lfm check fetched from how it was served, as Lighthouse 13 judges it, and counts it into the accessibility score the report shows. Give each informative image an alt; a decorative one alt="".
 
 ### `lighthouse.image-aspect-ratio` (warn)
 
 Displays images with correct aspect ratio.
 
-Warns when Lighthouse's image-aspect-ratio audit (best practices) would fail on the page: displays images with correct aspect ratio is not met. lfm answers it from the page's markup, styles, layout and scripts, as Lighthouse 13 judges it, and counts it into the best-practices score the report shows. Show images at their own aspect ratio, or crop with object-fit.
+Warns when Lighthouse's image-aspect-ratio audit (best practices) would fail on the page: displays images with correct aspect ratio is not met. lfm answers it from the page's markup, styles, layout and scripts, and for a page lfm check fetched from how it was served, as Lighthouse 13 judges it, and counts it into the best-practices score the report shows. Show images at their own aspect ratio, or crop with object-fit.
 
 ### `lighthouse.image-size-responsive` (warn)
 
 Serves images with appropriate resolution.
 
-Warns when Lighthouse's image-size-responsive audit (best practices) would fail on the page: serves images with appropriate resolution is not met. lfm answers it from the page's markup, styles, layout and scripts, as Lighthouse 13 judges it, and counts it into the best-practices score the report shows. Serve images at their displayed size times the screen's pixel ratio.
+Warns when Lighthouse's image-size-responsive audit (best practices) would fail on the page: serves images with appropriate resolution is not met. lfm answers it from the page's markup, styles, layout and scripts, and for a page lfm check fetched from how it was served, as Lighthouse 13 judges it, and counts it into the best-practices score the report shows. Serve images at their displayed size times the screen's pixel ratio.
 
 ### `lighthouse.input-button-name` (warn)
 
 Input buttons have discernible text.
 
-Warns when Lighthouse's input-button-name audit (accessibility) would fail on the page: input buttons have discernible text is not met. lfm answers it from the page's markup, styles, layout and scripts, as Lighthouse 13 judges it, and counts it into the accessibility score the report shows. Give the button a value.
+Warns when Lighthouse's input-button-name audit (accessibility) would fail on the page: input buttons have discernible text is not met. lfm answers it from the page's markup, styles, layout and scripts, and for a page lfm check fetched from how it was served, as Lighthouse 13 judges it, and counts it into the accessibility score the report shows. Give the button a value.
 
 ### `lighthouse.input-image-alt` (warn)
 
 <input type="image"> elements have [alt] text.
 
-Warns when Lighthouse's input-image-alt audit (accessibility) would fail on the page: <input type="image"> elements have [alt] text is not met. lfm answers it from the page's markup, styles, layout and scripts, as Lighthouse 13 judges it, and counts it into the accessibility score the report shows. Give the image input an alt.
+Warns when Lighthouse's input-image-alt audit (accessibility) would fail on the page: <input type="image"> elements have [alt] text is not met. lfm answers it from the page's markup, styles, layout and scripts, and for a page lfm check fetched from how it was served, as Lighthouse 13 judges it, and counts it into the accessibility score the report shows. Give the image input an alt.
+
+### `lighthouse.inspector-issues` (warn)
+
+No issues in the Issues panel in Chrome Devtools.
+
+Warns when Lighthouse's inspector-issues audit (best practices) would fail on the page: no issues in the Issues panel in Chrome Devtools is not met. lfm answers it from the page's markup, styles, layout and scripts, and for a page lfm check fetched from how it was served, as Lighthouse 13 judges it, and counts it into the best-practices score the report shows. Fix what the finding names: mixed content, a Content Security Policy that blocks the page's own code, cookies Chrome flags, files a cross-origin policy blocks.
 
 ### `lighthouse.is-crawlable` (warn)
 
 Page isn't blocked from indexing.
 
-Warns when Lighthouse's is-crawlable audit (SEO) would fail on the page: page isn't blocked from indexing is not met. lfm answers it from the page's markup, styles, layout and scripts, as Lighthouse 13 judges it, and counts it into the SEO score the report shows. Remove noindex where the page should be found.
+Warns when Lighthouse's is-crawlable audit (SEO) would fail on the page: page isn't blocked from indexing is not met. lfm answers it from the page's markup, styles, layout and scripts, and for a page lfm check fetched from how it was served, as Lighthouse 13 judges it, and counts it into the SEO score the report shows. Remove noindex where the page should be found.
 
 ### `lighthouse.is-on-https` (warn)
 
 Uses HTTPS.
 
-Warns when Lighthouse's is-on-https audit (best practices) would fail on the page: uses HTTPS is not met. lfm answers it from the page's markup, styles, layout and scripts, as Lighthouse 13 judges it, and counts it into the best-practices score the report shows. Serve the page and every file it loads over HTTPS.
+Warns when Lighthouse's is-on-https audit (best practices) would fail on the page: uses HTTPS is not met. lfm answers it from the page's markup, styles, layout and scripts, and for a page lfm check fetched from how it was served, as Lighthouse 13 judges it, and counts it into the best-practices score the report shows. Serve the page and every file it loads over HTTPS.
 
 ### `lighthouse.label` (warn)
 
 Form elements have associated labels.
 
-Warns when Lighthouse's label audit (accessibility) would fail on the page: form elements have associated labels is not met. lfm answers it from the page's markup, styles, layout and scripts, as Lighthouse 13 judges it, and counts it into the accessibility score the report shows. Give each field a <label> (or aria-label).
+Warns when Lighthouse's label audit (accessibility) would fail on the page: form elements have associated labels is not met. lfm answers it from the page's markup, styles, layout and scripts, and for a page lfm check fetched from how it was served, as Lighthouse 13 judges it, and counts it into the accessibility score the report shows. Give each field a <label> (or aria-label).
 
 ### `lighthouse.landmark-one-main` (warn)
 
 Document has a main landmark.
 
-Warns when Lighthouse's landmark-one-main audit (accessibility) would fail on the page: document has a main landmark. is not met. lfm answers it from the page's markup, styles, layout and scripts, as Lighthouse 13 judges it, and counts it into the accessibility score the report shows. Wrap the main content in <main>.
+Warns when Lighthouse's landmark-one-main audit (accessibility) would fail on the page: document has a main landmark. is not met. lfm answers it from the page's markup, styles, layout and scripts, and for a page lfm check fetched from how it was served, as Lighthouse 13 judges it, and counts it into the accessibility score the report shows. Wrap the main content in <main>.
 
 ### `lighthouse.largest-contentful-paint` (warn)
 
@@ -1512,85 +1530,97 @@ Warns when the page's LCP, simulated as Lighthouse simulates it (Lantern, slow 4
 
 Links are distinguishable without relying on color.
 
-Warns when Lighthouse's link-in-text-block audit (accessibility) would fail on the page: links are distinguishable without relying on color is not met. lfm answers it from the page's markup, styles, layout and scripts, as Lighthouse 13 judges it, and counts it into the accessibility score the report shows. Underline links in running text, or set them 3:1 apart from the text around them.
+Warns when Lighthouse's link-in-text-block audit (accessibility) would fail on the page: links are distinguishable without relying on color is not met. lfm answers it from the page's markup, styles, layout and scripts, and for a page lfm check fetched from how it was served, as Lighthouse 13 judges it, and counts it into the accessibility score the report shows. Underline links in running text, or set them 3:1 apart from the text around them.
 
 ### `lighthouse.link-name` (warn)
 
 Links have a discernible name.
 
-Warns when Lighthouse's link-name audit (accessibility) would fail on the page: links have a discernible name is not met. lfm answers it from the page's markup, styles, layout and scripts, as Lighthouse 13 judges it, and counts it into the accessibility score the report shows. Give each link text, or an aria-label.
+Warns when Lighthouse's link-name audit (accessibility) would fail on the page: links have a discernible name is not met. lfm answers it from the page's markup, styles, layout and scripts, and for a page lfm check fetched from how it was served, as Lighthouse 13 judges it, and counts it into the accessibility score the report shows. Give each link text, or an aria-label.
 
 ### `lighthouse.link-text` (warn)
 
 Links have descriptive text.
 
-Warns when Lighthouse's link-text audit (SEO) would fail on the page: links have descriptive text is not met. lfm answers it from the page's markup, styles, layout and scripts, as Lighthouse 13 judges it, and counts it into the SEO score the report shows. Say where each link leads instead of "click here" or "more".
+Warns when Lighthouse's link-text audit (SEO) would fail on the page: links have descriptive text is not met. lfm answers it from the page's markup, styles, layout and scripts, and for a page lfm check fetched from how it was served, as Lighthouse 13 judges it, and counts it into the SEO score the report shows. Say where each link leads instead of "click here" or "more".
 
 ### `lighthouse.list` (warn)
 
 Lists contain only <li> elements and script supporting elements (<script> and <template>).
 
-Warns when Lighthouse's list audit (accessibility) would fail on the page: lists contain only <li> elements and script supporting elements (<script> and <template>). is not met. lfm answers it from the page's markup, styles, layout and scripts, as Lighthouse 13 judges it, and counts it into the accessibility score the report shows. Keep only <li> directly inside <ul> and <ol>.
+Warns when Lighthouse's list audit (accessibility) would fail on the page: lists contain only <li> elements and script supporting elements (<script> and <template>). is not met. lfm answers it from the page's markup, styles, layout and scripts, and for a page lfm check fetched from how it was served, as Lighthouse 13 judges it, and counts it into the accessibility score the report shows. Keep only <li> directly inside <ul> and <ol>.
 
 ### `lighthouse.listitem` (warn)
 
 List items (<li>) are contained within <ul>, <ol> or <menu> parent elements.
 
-Warns when Lighthouse's listitem audit (accessibility) would fail on the page: list items (<li>) are contained within <ul>, <ol> or <menu> parent elements is not met. lfm answers it from the page's markup, styles, layout and scripts, as Lighthouse 13 judges it, and counts it into the accessibility score the report shows. Put <li> inside <ul>, <ol> or <menu>.
+Warns when Lighthouse's listitem audit (accessibility) would fail on the page: list items (<li>) are contained within <ul>, <ol> or <menu> parent elements is not met. lfm answers it from the page's markup, styles, layout and scripts, and for a page lfm check fetched from how it was served, as Lighthouse 13 judges it, and counts it into the accessibility score the report shows. Put <li> inside <ul>, <ol> or <menu>.
 
 ### `lighthouse.meta-description` (warn)
 
 Document has a meta description.
 
-Warns when Lighthouse's meta-description audit (SEO) would fail on the page: document has a meta description is not met. lfm answers it from the page's markup, styles, layout and scripts, as Lighthouse 13 judges it, and counts it into the SEO score the report shows. Write a meta description.
+Warns when Lighthouse's meta-description audit (SEO) would fail on the page: document has a meta description is not met. lfm answers it from the page's markup, styles, layout and scripts, and for a page lfm check fetched from how it was served, as Lighthouse 13 judges it, and counts it into the SEO score the report shows. Write a meta description.
 
 ### `lighthouse.meta-refresh` (warn)
 
 The document does not use <meta http-equiv="refresh">.
 
-Warns when Lighthouse's meta-refresh audit (accessibility) would fail on the page: the document does not use <meta http-equiv="refresh"> is not met. lfm answers it from the page's markup, styles, layout and scripts, as Lighthouse 13 judges it, and counts it into the accessibility score the report shows. Remove the timed refresh.
+Warns when Lighthouse's meta-refresh audit (accessibility) would fail on the page: the document does not use <meta http-equiv="refresh"> is not met. lfm answers it from the page's markup, styles, layout and scripts, and for a page lfm check fetched from how it was served, as Lighthouse 13 judges it, and counts it into the accessibility score the report shows. Remove the timed refresh.
 
 ### `lighthouse.meta-viewport` (warn)
 
 [user-scalable="no"] is not used in the <meta name="viewport"> element and the [maximum-scale] attribute is not less than 5.
 
-Warns when Lighthouse's meta-viewport audit (accessibility) would fail on the page: [user-scalable="no"] is not used in the <meta name="viewport"> element and the [maximum-scale] attribute is not less than 5. is not met. lfm answers it from the page's markup, styles, layout and scripts, as Lighthouse 13 judges it, and counts it into the accessibility score the report shows. Let visitors zoom: drop user-scalable=no and maximum-scale under 5.
+Warns when Lighthouse's meta-viewport audit (accessibility) would fail on the page: [user-scalable="no"] is not used in the <meta name="viewport"> element and the [maximum-scale] attribute is not less than 5. is not met. lfm answers it from the page's markup, styles, layout and scripts, and for a page lfm check fetched from how it was served, as Lighthouse 13 judges it, and counts it into the accessibility score the report shows. Let visitors zoom: drop user-scalable=no and maximum-scale under 5.
 
 ### `lighthouse.notification-on-start` (warn)
 
 Avoids requesting the notification permission on page load.
 
-Warns when Lighthouse's notification-on-start audit (best practices) would fail on the page: avoids requesting the notification permission on page load is not met. lfm answers it from the page's markup, styles, layout and scripts, as Lighthouse 13 judges it, and counts it into the best-practices score the report shows. Ask for notifications only on a visitor's action.
+Warns when Lighthouse's notification-on-start audit (best practices) would fail on the page: avoids requesting the notification permission on page load is not met. lfm answers it from the page's markup, styles, layout and scripts, and for a page lfm check fetched from how it was served, as Lighthouse 13 judges it, and counts it into the best-practices score the report shows. Ask for notifications only on a visitor's action.
 
 ### `lighthouse.object-alt` (warn)
 
 <object> elements have alternate text.
 
-Warns when Lighthouse's object-alt audit (accessibility) would fail on the page: <object> elements have alternate text is not met. lfm answers it from the page's markup, styles, layout and scripts, as Lighthouse 13 judges it, and counts it into the accessibility score the report shows. Name the object (aria-label or title).
+Warns when Lighthouse's object-alt audit (accessibility) would fail on the page: <object> elements have alternate text is not met. lfm answers it from the page's markup, styles, layout and scripts, and for a page lfm check fetched from how it was served, as Lighthouse 13 judges it, and counts it into the accessibility score the report shows. Name the object (aria-label or title).
 
 ### `lighthouse.paste-preventing-inputs` (warn)
 
 Allows users to paste into input fields.
 
-Warns when Lighthouse's paste-preventing-inputs audit (best practices) would fail on the page: allows users to paste into input fields is not met. lfm answers it from the page's markup, styles, layout and scripts, as Lighthouse 13 judges it, and counts it into the best-practices score the report shows. Let fields accept pasting.
+Warns when Lighthouse's paste-preventing-inputs audit (best practices) would fail on the page: allows users to paste into input fields is not met. lfm answers it from the page's markup, styles, layout and scripts, and for a page lfm check fetched from how it was served, as Lighthouse 13 judges it, and counts it into the best-practices score the report shows. Let fields accept pasting.
 
 ### `lighthouse.presentation-role-conflict` (warn)
 
 Elements with role="presentation" or role="none" are not focusable and have no global ARIA attributes.
 
-Warns when Lighthouse's presentation-role-conflict audit (accessibility) would fail on the page: elements with role="presentation" or role="none" are not focusable and have no global ARIA attributes is not met. lfm answers it from the page's markup, styles, layout and scripts, as Lighthouse 13 judges it, and counts it into the accessibility score the report shows. Drop the presentational role, or the focusability and ARIA attributes.
+Warns when Lighthouse's presentation-role-conflict audit (accessibility) would fail on the page: elements with role="presentation" or role="none" are not focusable and have no global ARIA attributes is not met. lfm answers it from the page's markup, styles, layout and scripts, and for a page lfm check fetched from how it was served, as Lighthouse 13 judges it, and counts it into the accessibility score the report shows. Drop the presentational role, or the focusability and ARIA attributes.
+
+### `lighthouse.redirects-http` (warn)
+
+Redirects HTTP traffic to HTTPS.
+
+Warns when Lighthouse's redirects-http audit (best practices) would fail on the page: redirects HTTP traffic to HTTPS is not met. lfm answers it from the page's markup, styles, layout and scripts, and for a page lfm check fetched from how it was served, as Lighthouse 13 judges it, and counts it into the best-practices score the report shows. Let the host redirect HTTP to HTTPS.
+
+### `lighthouse.robots-txt` (warn)
+
+robots.txt is valid.
+
+Warns when Lighthouse's robots-txt audit (SEO) would fail on the page: robots.txt is valid is not met. lfm answers it from the page's markup, styles, layout and scripts, and for a page lfm check fetched from how it was served, as Lighthouse 13 judges it, and counts it into the SEO score the report shows. Fix the lines of robots.txt the finding names.
 
 ### `lighthouse.select-name` (warn)
 
 Select elements have associated label elements.
 
-Warns when Lighthouse's select-name audit (accessibility) would fail on the page: select elements have associated label elements is not met. lfm answers it from the page's markup, styles, layout and scripts, as Lighthouse 13 judges it, and counts it into the accessibility score the report shows. Give the select a <label>.
+Warns when Lighthouse's select-name audit (accessibility) would fail on the page: select elements have associated label elements is not met. lfm answers it from the page's markup, styles, layout and scripts, and for a page lfm check fetched from how it was served, as Lighthouse 13 judges it, and counts it into the accessibility score the report shows. Give the select a <label>.
 
 ### `lighthouse.skip-link` (warn)
 
 Skip links are focusable.
 
-Warns when Lighthouse's skip-link audit (accessibility) would fail on the page: skip links are focusable is not met. lfm answers it from the page's markup, styles, layout and scripts, as Lighthouse 13 judges it, and counts it into the accessibility score the report shows. Point each skip link at an element that exists.
+Warns when Lighthouse's skip-link audit (accessibility) would fail on the page: skip links are focusable is not met. lfm answers it from the page's markup, styles, layout and scripts, and for a page lfm check fetched from how it was served, as Lighthouse 13 judges it, and counts it into the accessibility score the report shows. Point each skip link at an element that exists.
 
 ### `lighthouse.speed-index` (warn)
 
@@ -1602,31 +1632,37 @@ Warns when the page's SI, simulated as Lighthouse simulates it (Lantern, slow 4G
 
 Elements with an img role have an alternative text.
 
-Warns when Lighthouse's svg-img-alt audit (accessibility) would fail on the page: elements with an img role have an alternative text is not met. lfm answers it from the page's markup, styles, layout and scripts, as Lighthouse 13 judges it, and counts it into the accessibility score the report shows. Name the SVG (a <title> or aria-label).
+Warns when Lighthouse's svg-img-alt audit (accessibility) would fail on the page: elements with an img role have an alternative text is not met. lfm answers it from the page's markup, styles, layout and scripts, and for a page lfm check fetched from how it was served, as Lighthouse 13 judges it, and counts it into the accessibility score the report shows. Name the SVG (a <title> or aria-label).
 
 ### `lighthouse.tabindex` (warn)
 
 No element has a [tabindex] value greater than 0.
 
-Warns when Lighthouse's tabindex audit (accessibility) would fail on the page: no element has a [tabindex] value greater than 0 is not met. lfm answers it from the page's markup, styles, layout and scripts, as Lighthouse 13 judges it, and counts it into the accessibility score the report shows. Use tabindex 0 or -1, never above.
+Warns when Lighthouse's tabindex audit (accessibility) would fail on the page: no element has a [tabindex] value greater than 0 is not met. lfm answers it from the page's markup, styles, layout and scripts, and for a page lfm check fetched from how it was served, as Lighthouse 13 judges it, and counts it into the accessibility score the report shows. Use tabindex 0 or -1, never above.
 
 ### `lighthouse.target-size` (warn)
 
 Touch targets have sufficient size and spacing.
 
-Warns when Lighthouse's target-size audit (accessibility) would fail on the page: touch targets have sufficient size and spacing is not met. lfm answers it from the page's markup, styles, layout and scripts, as Lighthouse 13 judges it, and counts it into the accessibility score the report shows. Make touch targets 24 px or more, or space them 24 px apart.
+Warns when Lighthouse's target-size audit (accessibility) would fail on the page: touch targets have sufficient size and spacing is not met. lfm answers it from the page's markup, styles, layout and scripts, and for a page lfm check fetched from how it was served, as Lighthouse 13 judges it, and counts it into the accessibility score the report shows. Make touch targets 24 px or more, or space them 24 px apart.
 
 ### `lighthouse.td-headers-attr` (warn)
 
 Cells in a <table> element that use the [headers] attribute refer to table cells within the same table.
 
-Warns when Lighthouse's td-headers-attr audit (accessibility) would fail on the page: cells in a <table> element that use the [headers] attribute refer to table cells within the same table. is not met. lfm answers it from the page's markup, styles, layout and scripts, as Lighthouse 13 judges it, and counts it into the accessibility score the report shows. Point headers at <th> ids in the same table.
+Warns when Lighthouse's td-headers-attr audit (accessibility) would fail on the page: cells in a <table> element that use the [headers] attribute refer to table cells within the same table. is not met. lfm answers it from the page's markup, styles, layout and scripts, and for a page lfm check fetched from how it was served, as Lighthouse 13 judges it, and counts it into the accessibility score the report shows. Point headers at <th> ids in the same table.
 
 ### `lighthouse.th-has-data-cells` (warn)
 
 <th> elements and elements with [role="columnheader"/"rowheader"] have data cells they describe.
 
-Warns when Lighthouse's th-has-data-cells audit (accessibility) would fail on the page: <th> elements and elements with [role="columnheader"/"rowheader"] have data cells they describe. is not met. lfm answers it from the page's markup, styles, layout and scripts, as Lighthouse 13 judges it, and counts it into the accessibility score the report shows. Remove headers without data, or give them data cells.
+Warns when Lighthouse's th-has-data-cells audit (accessibility) would fail on the page: <th> elements and elements with [role="columnheader"/"rowheader"] have data cells they describe. is not met. lfm answers it from the page's markup, styles, layout and scripts, and for a page lfm check fetched from how it was served, as Lighthouse 13 judges it, and counts it into the accessibility score the report shows. Remove headers without data, or give them data cells.
+
+### `lighthouse.third-party-cookies` (warn)
+
+Avoids third-party cookies.
+
+Warns when Lighthouse's third-party-cookies audit (best practices) would fail on the page: avoids third-party cookies is not met. lfm answers it from the page's markup, styles, layout and scripts, and for a page lfm check fetched from how it was served, as Lighthouse 13 judges it, and counts it into the best-practices score the report shows. Drop what sets cookies from another site, or load it only after the visitor's consent.
 
 ### `lighthouse.total-blocking-time` (warn)
 
@@ -1638,13 +1674,13 @@ Warns when the page's TBT, simulated as Lighthouse simulates it (Lantern, slow 4
 
 [lang] attributes have a valid value.
 
-Warns when Lighthouse's valid-lang audit (accessibility) would fail on the page: [lang] attributes have a valid value is not met. lfm answers it from the page's markup, styles, layout and scripts, as Lighthouse 13 judges it, and counts it into the accessibility score the report shows. Use valid language tags.
+Warns when Lighthouse's valid-lang audit (accessibility) would fail on the page: [lang] attributes have a valid value is not met. lfm answers it from the page's markup, styles, layout and scripts, and for a page lfm check fetched from how it was served, as Lighthouse 13 judges it, and counts it into the accessibility score the report shows. Use valid language tags.
 
 ### `lighthouse.video-caption` (warn)
 
 <video> elements contain a <track> element with [kind="captions"].
 
-Warns when Lighthouse's video-caption audit (accessibility) would fail on the page: <video> elements contain a <track> element with [kind="captions"] is not met. lfm answers it from the page's markup, styles, layout and scripts, as Lighthouse 13 judges it, and counts it into the accessibility score the report shows. Add a captions track.
+Warns when Lighthouse's video-caption audit (accessibility) would fail on the page: <video> elements contain a <track> element with [kind="captions"] is not met. lfm answers it from the page's markup, styles, layout and scripts, and for a page lfm check fetched from how it was served, as Lighthouse 13 judges it, and counts it into the accessibility score the report shows. Add a captions track.
 
 ## links
 

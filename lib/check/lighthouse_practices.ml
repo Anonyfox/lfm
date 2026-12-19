@@ -69,8 +69,7 @@ let lh_images c =
       (elements c)
 
 let audits : audit list =
-  let a id weight title fix judge = { id; category = Best_practices; weight; title; fix; judge = Some judge } in
-  let unseen id weight title fix = { id; category = Best_practices; weight; title; fix; judge = None } in
+  let a id weight title fix judge = { id; category = Best_practices; weight; title; fix; judge } in
   [
     a "is-on-https" 5. "Uses HTTPS" "Serve the page and every file it loads over HTTPS." (fun c ->
         let d = Ctx.dom c in
@@ -88,7 +87,17 @@ let audits : audit list =
             | Some u when Text.starts_with_ci ~prefix:"http://" (String.trim u) -> el i (u ^ " loads over HTTP")
             | _ -> None) (elements c) in
         if not page_https then Fail [ (None, "the page is not served over HTTPS") ] else fails insecure);
-    unseen "redirects-http" 1. "Redirects HTTP traffic to HTTPS" "Let the host redirect HTTP to HTTPS.";
+    a "redirects-http" 1. "Redirects HTTP traffic to HTTPS" "Let the host redirect HTTP to HTTPS." (fun c ->
+        (* Judged when the page was asked for over HTTP, as Lighthouse judges it: a page asked
+           for over HTTPS, built or read from a folder has nothing to redirect. *)
+        match (Ctx.page c).fetched with
+        | Some f -> (
+            match (Href.parse f.asked, Href.parse f.final) with
+            | Ok asked, Ok final when asked.scheme = "http" && not (Issues.local final) ->
+                if final.scheme = "https" then Pass
+                else Fail [ (None, f.asked ^ " is not redirected to HTTPS") ]
+            | _ -> Na)
+        | None -> Na);
     a "geolocation-on-start" 1. "Avoids requesting the geolocation permission on page load" "Ask for location only on a visitor's action." (fun c ->
         if List.exists (fun (p : S.problem) -> p.kind = S.Unverified && Text.contains p.message "geolocation") (script_problems c)
         then Fail [ (None, "a script asks for location on load") ] else Pass);
@@ -138,12 +147,25 @@ let audits : audit list =
     a "charset" 1. "Properly defines charset" "Declare <meta charset=\"utf-8\"> in the first 1024 bytes." (fun c ->
         let b = String.lowercase_ascii (String.sub (Ctx.page c).bytes 0 (min 1024 (String.length (Ctx.page c).bytes))) in
         if Text.contains b "charset" then Pass else Fail [ (None, "no charset in the first 1024 bytes") ]);
-    unseen "deprecations" 5. "Avoids deprecated APIs" "Replace the deprecated API.";
-    unseen "third-party-cookies" 5. "Avoids third-party cookies" "Drop third-party cookies.";
+    a "deprecations" 5. "Avoids deprecated APIs" "Replace the deprecated feature as the finding says." (fun c ->
+        fails (Issues.deprecations c));
+    a "third-party-cookies" 5. "Avoids third-party cookies" "Drop what sets cookies from another site, or load it only after the visitor's consent." (fun c ->
+        let seen = Hashtbl.create 4 in
+        fails (List.filter_map (fun (el, (k : Cookies.t)) ->
+            if k.third_party && not (Hashtbl.mem seen k.name) then begin
+              Hashtbl.replace seen k.name ();
+              Some (el, Printf.sprintf "the cookie %s, set by %s" k.name k.set_by)
+            end else None) (Issues.cookies c)));
     a "errors-in-console" 1. "No browser errors logged to the console" "Fix the errors scripts and requests hit on load." (fun c ->
         let errs = List.filter (fun (p : S.problem) -> match p.kind with S.Uncaught | S.Console | S.Not_found -> true | _ -> false) (script_problems c) in
         fails (List.map (fun (p : S.problem) -> ((if p.el >= 0 then Some p.el else None), p.message)) errs));
-    unseen "inspector-issues" 1. "No issues in the Issues panel in Chrome Devtools"
-      "Fix what the browser's Issues panel reports for the live page.";
+    a "inspector-issues" 1. "No issues in the Issues panel in Chrome Devtools"
+      "Fix what the finding names: mixed content, a Content Security Policy that blocks the page's own code, cookies Chrome flags, files a cross-origin policy blocks." (fun c ->
+        let cookies = List.filter_map (fun (el, (k : Cookies.t)) ->
+            if Cookies.issue k then
+              Some (el, Printf.sprintf "the cookie %s, set by %s: %s" k.name k.set_by
+                (String.concat "; " ((if k.third_party then [ "a third-party cookie" ] else []) @ k.problems)))
+            else None) (Issues.cookies c) in
+        fails (Issues.mixed c @ Issues.csp c @ cookies @ Issues.blocked c));
   ]
 [@@ocamlformat "disable"]

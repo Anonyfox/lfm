@@ -45,8 +45,9 @@ const STEP_MS: f64 = 1000.0;
 /// than ten times a second, a video playing off the screen.
 pub(crate) const DEMAND: &[&str] = &["passive", "scroll-layout", "frame-loop", "interval", "video"];
 
-/// One thing a visitor would hit: `kind` is "error", "console", "request" or "unverified", or one
-/// of the [`DEMAND`] kinds.
+/// One thing a visitor would hit: `kind` is "error", "console", "request", "unverified",
+/// "deprecated" (the message is Chrome's issue type), "cookie" (the message is what a script wrote
+/// to `document.cookie`), or one of the [`DEMAND`] kinds.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Problem {
     pub kind: &'static str,
@@ -406,7 +407,7 @@ fn natives<'js>(ctx: &Ctx<'js>, host: &Shared) -> rquickjs::Result<Object<'js>> 
         let k: &'static str = match kind.as_str() {
             "error" => "error", "console" => "console", "request" => "request", "unverified" => "unverified", "motion" => "motion",
             "passive" => "passive", "scroll-layout" => "scroll-layout", "frame-loop" => "frame-loop", "interval" => "interval", "video" => "video",
-            "animated" => "animated",
+            "animated" => "animated", "deprecated" => "deprecated", "cookie" => "cookie",
             _ => "touch",
         };
         h.borrow_mut().report(k, message, opt(node));
@@ -1749,6 +1750,27 @@ mod tests {
         assert_eq!(messages(&r, "console").len(), 1);
         assert!(messages(&r, "console")[0].ends_with(r#"console.error: bad {"a":1}"#), "{:?}", messages(&r, "console"));
         assert_eq!(messages(&r, "request"), vec!["HTTP 404 /missing.json".to_string()]);
+    }
+
+    #[test]
+    fn deprecated_apis_are_named_by_chromes_issue_type_and_cookies_as_written() {
+        let (_, r) = page(r#"<!doctype html><body><video id=v></video><script>
+            webkitRequestAnimationFrame(() => {});
+            const x = new XMLHttpRequest(); x.open('GET', '/a.json', false);
+            new XMLHttpRequest().open('GET', '/b.json');
+            document.createEvent('KeyboardEvents');
+            document.createRange().expand('word');
+            const v = document.getElementById('v'); v.webkitEnterFullscreen();
+            if ('webkitSupportsFullscreen' in v) {}
+            addEventListener('unload', () => {});
+            document.body.addEventListener('unload', () => {});
+            document.cookie = 'a=1; SameSite=None';
+            const raf = window.requestAnimationFrame || window.webkitRequestAnimationFrame;
+        </script>"#, &[], false);
+        let mut d = messages(&r, "deprecated");
+        d.sort();
+        assert_eq!(d, vec!["DocumentCreateEventKeyboardEvents", "PrefixedRequestAnimationFrame", "PrefixedVideoEnterFullscreen", "RangeExpand", "UnloadHandler", "XMLHttpRequestSynchronousInNonWorkerOutsideBeforeUnload"]);
+        assert_eq!(messages(&r, "cookie"), vec!["a=1; SameSite=None".to_string()]);
     }
 
     #[test]

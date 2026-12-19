@@ -11,6 +11,8 @@ type problem_kind =
   | Console
   | Not_found
   | Unverified
+  | Deprecated
+  | Cookie_written
   | Blocking_listener
   | Scroll_layout
   | Frame_loop
@@ -313,6 +315,8 @@ let read_script v =
               | "console" -> Console
               | "request" -> Not_found
               | "unverified" -> Unverified
+              | "deprecated" -> Deprecated
+              | "cookie" -> Cookie_written
               | "passive" -> Blocking_listener
               | "scroll-layout" -> Scroll_layout
               | "frame-loop" -> Frame_loop

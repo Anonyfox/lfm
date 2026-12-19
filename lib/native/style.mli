@@ -146,6 +146,11 @@ type problem_kind =
   | Console  (** [console.error]. *)
   | Not_found  (** A local file that is not there (HTTP 404). *)
   | Unverified  (** An API the checks' engine does not implement; what it does is not checked. *)
+  | Deprecated
+      (** A deprecated API Chrome reports in its Issues panel: the message is Chrome's issue type
+          ([PrefixedRequestAnimationFrame]), the element the script that used it. *)
+  | Cookie_written
+      (** What a script wrote to [document.cookie], as written; the element is the script. *)
   | Blocking_listener
       (** A touch or wheel listener scrolling waits for that never calls [preventDefault]: the
           message is the event type, the element the listener's target (or its script). *)

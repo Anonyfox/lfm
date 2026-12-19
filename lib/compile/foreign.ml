@@ -7,7 +7,7 @@ type page = {
   served : string;
   bytes : string;
   charset : string option;
-  robots_header : string list;
+  fetched : Lfm_check.Page.fetched option;
 }
 
 type site = {
@@ -17,6 +17,7 @@ type site = {
   made : string -> Lfm_native.Provenance.t;
   styles : Lfm_native.Style.file list;
   paths : string list;
+  answer : string -> Lfm_check.Page.answer option;
   sitemap : string option;
 }
 
@@ -125,7 +126,7 @@ let folder ?origin dir =
                         served = base ^ served_path rel;
                         bytes;
                         charset = None;
-                        robots_header = [];
+                        fetched = None;
                       })
                     (read rel))
                 html
@@ -210,6 +211,7 @@ let folder ?origin dir =
                         (Hashtbl.find_opt made_tbl url));
                 styles;
                 paths = List.map (fun rel -> base ^ rel) all;
+                answer = (fun _ -> None);
                 sitemap =
                   (if List.mem "sitemap.xml" all && size "sitemap.xml" <= 50 lsl 20 then
                      read "sitemap.xml"
@@ -431,7 +433,7 @@ let page_bytes ?origin ?(name = "") ~path bytes =
   in
   Ok
     {
-      pages = [ { file = name; served; bytes; charset = None; robots_header = [] } ];
+      pages = [ { file = name; served; bytes; charset = None; fetched = None } ];
       file = read_url;
       shipped =
         (fun url ->
@@ -460,6 +462,7 @@ let page_bytes ?origin ?(name = "") ~path bytes =
       styles;
       (* Which other files exist is known only by asking: a script's request is unverified. *)
       paths = [];
+      answer = (fun _ -> None);
       sitemap = None;
     }
 
@@ -630,9 +633,9 @@ let read ?(par = Lfm_par.sequential) ?(config = fun _ -> None) ?intensity ?selec
                 (match intensity with
                 | Some l -> Some l
                 | None -> Option.map (fun (c : Settings.t) -> c.intensity) own)
-              ~copy:c.copy ?styles:(List.assoc_opt p.file styles) ~robots_header:p.robots_header
-              ~asset:site.file ~shipped:site.shipped ~made:site.made ~file:p.file ~bytes:p.bytes
-              d.nodes)
+              ~copy:c.copy ?styles:(List.assoc_opt p.file styles) ?fetched:p.fetched
+              ~answer:site.answer ~asset:site.file ~shipped:site.shipped ~made:site.made
+              ~file:p.file ~bytes:p.bytes d.nodes)
           docs
       in
       let metrics = List.concat_map (fun (file, d) -> Compile_rules.metrics_failed file d) styles in

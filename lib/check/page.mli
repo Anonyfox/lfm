@@ -80,6 +80,21 @@ type paper = {
 }
 (** A printed document: one edition of a printable, its pages fixed-size sections. *)
 
+type answer = {
+  status : int;
+  headers : (string * string) list;  (** Names lowercased, in order. *)
+  cookies : (string * string) list;
+      (** Every Set-Cookie line on the way, redirects included, each with the URL that set it. *)
+}
+(** How a URL answered when lfm fetched it. *)
+
+type fetched = {
+  asked : string;  (** The URL lfm check was given. *)
+  final : string;  (** Where it answered, after redirects, as fetched (before [--origin]). *)
+  answer : answer;
+}
+(** A page as lfm check fetched it. *)
+
 type t = {
   file : string;
       (** The page's template, or the file [lfm check] reads: where a finding goes when its element
@@ -94,7 +109,12 @@ type t = {
   served : string option;
       (** Where the page is served, when that is not [url]: a page read from a folder or fetched.
           Its references resolve against it (see {!base}). *)
-  robots_header : string list;  (** The [X-Robots-Tag] headers it was served with. *)
+  fetched : fetched option;
+      (** The page as lfm check fetched it. [None]: a file lfm built or read from a folder, which a
+          host serves as it is, with 200. *)
+  answer : string -> answer option;
+      (** How another file lfm check fetched answered, by its absolute URL: what the page loads, its
+          origin's robots.txt. [None]: not fetched. *)
   budget : string -> int option;  (** The page's [budgets] from config, by name ([cssKiB]). *)
   offers : offer list;
   asset : string -> string option;
@@ -120,7 +140,8 @@ val v :
   ?level:(Lfm_base.Rule_id.t -> level option) ->
   ?url:string ->
   ?served:string ->
-  ?robots_header:string list ->
+  ?fetched:fetched ->
+  ?answer:(string -> answer option) ->
   ?budget:(string -> int option) ->
   ?offers:offer list ->
   ?styles:Lfm_native.Style.doc ->
@@ -135,6 +156,10 @@ val v :
   bytes:string ->
   Lfm_html.Html.node list ->
   t
+
+val header : t -> string -> string list
+(** The values of a header the page was fetched with (its name lowercased); none for a page not
+    fetched. *)
 
 val base : t -> string option
 (** What the page's references resolve against: where it is served, else its URL. *)

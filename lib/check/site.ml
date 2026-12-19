@@ -265,7 +265,7 @@ let summarize c =
              | Some k when not (String.contains (String.sub h 0 k) ' ') ->
                  String.sub h (k + 1) (String.length h - k - 1)
              | _ -> h))
-         page.robots_header
+         (Page.header page "x-robots-tag")
   in
   {
     file = page.file;

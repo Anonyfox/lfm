@@ -4,7 +4,7 @@ Notable changes per release. Older releases: https://github.com/Anonyfox/lfm/rel
 
 - Licences travel with lfm: `lfm version --licenses` prints the notices of every crate, module, library, font and data set built into the binary, and each release archive carries `LICENSE` and `THIRD_PARTY_NOTICES.txt` beside `lfm`.
 
-- `lfm rules` lists only what lfm can find. Six Lighthouse audits a build cannot observe (the host's HTTP redirect, status code and robots.txt as served, deprecated APIs, third-party cookies, the browser's Issues panel) still count into the scores as passed, as Lighthouse counts them for a page served as built, but are no longer rules that could never fire.
+- Every Lighthouse audit is judged, none assumed passed. `lfm check <url>` reads how the page and its files were served: what Chrome's Issues panel would list (mixed content, what a Content Security Policy in a meta tag or header refuses, cookies Chrome flags, files a Cross-Origin-Resource-Policy or -Embedder-Policy blocks), cookies set by other sites (decided by the Public Suffix List), the origin's robots.txt as Lighthouse validates it, the HTTP-to-HTTPS redirect and the page's status. Deprecated APIs are found in markup, stylesheets and the script run, built pages included.
 
 - A crash of lfm itself (exit code 3) names where to report it: https://github.com/Anonyfox/lfm/issues.
 

@@ -53,20 +53,13 @@ let fetch_text url =
 let alone bytes =
   {
     F.pages =
-      [
-        {
-          file = "stdin";
-          served = "https://lfm.invalid/";
-          bytes;
-          charset = None;
-          robots_header = [];
-        };
-      ];
+      [ { file = "stdin"; served = "https://lfm.invalid/"; bytes; charset = None; fetched = None } ];
     file = (fun _ -> None);
     shipped = (fun _ -> None);
     made = Lfm_native.Provenance.of_data_url;
     styles = [];
     paths = [];
+    answer = (fun _ -> None);
     sitemap = None;
   }
 

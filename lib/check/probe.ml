@@ -2,7 +2,12 @@
    message. Fixtures only: a release build strips them. *)
 
 (* The page through the real parser and the real style engine, as a compile checks it. *)
-let%fixture page ?url ?robots_header ?(styled = false) ?(files = []) s =
+(* A page as lfm check fetched it, at [asked]. *)
+let%fixture served ?(status = 200) ?(cookies = []) ?(asked = "https://x.dev/p/") ?(final = asked)
+    headers =
+  { Page.asked; final; answer = { status; headers; cookies } }
+
+let%fixture page ?url ?fetched ?answer ?(styled = false) ?(files = []) s =
   match Lfm_native.Html5.parse [ ((), { Lfm_native.Html5.bytes = s; charset = Some "utf-8" }) ] with
   | Ok [ ((), Ok d) ] ->
       let styles =
@@ -25,17 +30,17 @@ let%fixture page ?url ?robots_header ?(styled = false) ?(files = []) s =
           | Ok [ ((), Ok st) ] -> Some st
           | _ -> failwith "styles"
       in
-      Page.v ?url ?robots_header ?styles ~file:"p.html" ~bytes:s d.nodes
+      Page.v ?url ?fetched ?answer ?styles ~file:"p.html" ~bytes:s d.nodes
   | _ -> failwith "parse"
 
-let%fixture found ?url ?robots_header ?styled ?files checks s =
-  Engine.run (Engine.plan checks) (page ?url ?robots_header ?styled ?files s)
+let%fixture found ?url ?fetched ?answer ?styled ?files checks s =
+  Engine.run (Engine.plan checks) (page ?url ?fetched ?answer ?styled ?files s)
   |> List.map (fun (f : Lfm_base.Diagnostic.t) -> (Lfm_base.Rule_id.to_string f.rule, f.message))
 
-let%fixture says ?url ?robots_header ?styled checks s rule part =
+let%fixture says ?url ?fetched ?answer ?styled checks s rule part =
   List.exists
     (fun (r, m) -> r = rule && Lfm_base.Text.contains m part)
-    (found ?url ?robots_header ?styled checks s)
+    (found ?url ?fetched ?answer ?styled checks s)
 
 (* Quiet means the rule ran and found nothing: a check that failed is never quiet. *)
 let%fixture quiet ?url ?styled checks s rule =

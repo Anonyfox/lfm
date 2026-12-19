@@ -10,6 +10,7 @@
   lfm_lang
   lfm_par
   lfm_palette
+  digestif
   fennec_hunt_prop)
  (foreign_stubs
   (language c)
@@ -22,3 +23,24 @@
    (glob_files testdata/*)))
  (preprocess
   (pps fennec_hunt_ppx)))
+
+; The Public Suffix List's rules (data/, MPL-2.0), built in compressed and read on first use by Psl;
+; gzip -n writes no name or time, so its framing is the fixed size Psl strips.
+
+(rule
+ (targets psl.gz)
+ (deps data/public_suffix_list.dat)
+ (action
+  (with-stdout-to
+   psl.gz
+   (pipe-stdout
+    (run grep -v -e "^//" -e "^$" %{deps})
+    (run gzip -9 -n -c)))))
+
+(rule
+ (targets psl_data.ml)
+ (deps psl.gz)
+ (action
+  (with-stdout-to
+   psl_data.ml
+   (run ../lang/gen/embed.exe %{deps}))))

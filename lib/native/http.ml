@@ -7,9 +7,12 @@ type response = {
   final : string;
   status : int;
   content_type : string;
-  robots : string list;
+  headers : (string * string) list;
+  cookies : (string * string) list;
   body : (string, string) result;
 }
+
+let header r k = List.filter_map (fun (n, v) -> if n = k then Some v else None) r.headers
 
 let web url =
   let u = String.lowercase_ascii (String.trim url) in
@@ -24,7 +27,15 @@ let get ~roots ?(per_file = 8 lsl 20) ?(timeout = 15.) urls =
     let failed why =
       List.map
         (fun url ->
-          { url; final = ""; status = 0; content_type = ""; robots = []; body = Error why })
+          {
+            url;
+            final = "";
+            status = 0;
+            content_type = "";
+            headers = [];
+            cookies = [];
+            body = Error why;
+          })
         urls
     in
     let w = Frame.writer () in
@@ -41,15 +52,22 @@ let get ~roots ?(per_file = 8 lsl 20) ?(timeout = 15.) urls =
     in
     match
       call "the fetcher (rustls)" fetch_get request (fun v blob ->
+          let pairs k f =
+            List.map
+              (function
+                | `List [ `String a; `String b ] -> (a, b) | _ -> malformed (k ^ " is not pairs"))
+              (list k f)
+          in
           List.map
             (fun (url, f) ->
+              let headers = pairs "headers" f in
               {
                 url;
                 final = (match str "final" f with "" -> "" | u -> spelled u);
                 status = int "status" f;
-                content_type = str "content_type" f;
-                robots =
-                  List.map (function `String s -> s | _ -> malformed "robots") (list "robots" f);
+                content_type = Option.value ~default:"" (List.assoc_opt "content-type" headers);
+                headers;
+                cookies = pairs "cookies" f;
                 body =
                   (match opt_str "error" f with
                   | Some why -> Error why

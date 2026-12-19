@@ -302,7 +302,9 @@ let script_check =
                     ~fix:
                       "Pause it when it leaves the screen and play it when it comes back, with an \
                        IntersectionObserver."
-              | S.Uncaught | S.Console | S.Not_found | S.Unverified -> ())
+              | S.Uncaught | S.Console | S.Not_found | S.Unverified | S.Deprecated
+              | S.Cookie_written ->
+                  ())
             s.problems)
 
 let checks = [ css_check; script_check ]

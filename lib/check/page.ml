@@ -57,6 +57,9 @@ type paper = {
   pictures : bool;
 }
 
+type answer = { status : int; headers : (string * string) list; cookies : (string * string) list }
+type fetched = { asked : string; final : string; answer : answer }
+
 type t = {
   file : string;
   nodes : Lfm_html.Html.node list;
@@ -64,7 +67,8 @@ type t = {
   bytes : string;
   url : string option;
   served : string option;
-  robots_header : string list;
+  fetched : fetched option;
+  answer : string -> answer option;
   budget : string -> int option;
   offers : offer list;
   asset : string -> string option;
@@ -78,10 +82,10 @@ type t = {
   intensity : Lfm_base.Intensity.t option;
 }
 
-let v ?at ?(level = fun _ -> None) ?url ?served ?(robots_header = []) ?(budget = fun _ -> None)
-    ?(offers = []) ?styles ?(asset = fun _ -> None) ?(shipped = fun _ -> None)
-    ?(made = fun _ -> Lfm_native.Provenance.Unknown) ?(copy = no_copy) ?concept ?paper ?intensity
-    ~file ~bytes nodes =
+let v ?at ?(level = fun _ -> None) ?url ?served ?fetched ?(answer = fun _ -> None)
+    ?(budget = fun _ -> None) ?(offers = []) ?styles ?(asset = fun _ -> None)
+    ?(shipped = fun _ -> None) ?(made = fun _ -> Lfm_native.Provenance.Unknown) ?(copy = no_copy)
+    ?concept ?paper ?intensity ~file ~bytes nodes =
   {
     file;
     nodes;
@@ -89,7 +93,8 @@ let v ?at ?(level = fun _ -> None) ?url ?served ?(robots_header = []) ?(budget =
     bytes;
     url;
     served;
-    robots_header;
+    fetched;
+    answer;
     budget;
     offers;
     asset;
@@ -102,5 +107,10 @@ let v ?at ?(level = fun _ -> None) ?url ?served ?(robots_header = []) ?(budget =
     paper;
     intensity;
   }
+
+let header p k =
+  match p.fetched with
+  | Some f -> List.filter_map (fun (n, v) -> if n = k then Some v else None) f.answer.headers
+  | None -> []
 
 let base p = match p.served with Some s -> Some s | None -> p.url

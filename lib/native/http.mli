@@ -10,9 +10,14 @@ type response = {
   final : string;  (** After redirects; [""] when nothing answered. *)
   status : int;
   content_type : string;
-  robots : string list;  (** Its X-Robots-Tag headers. *)
+  headers : (string * string) list;  (** The final answer's headers, names lowercased, in order. *)
+  cookies : (string * string) list;
+      (** Every Set-Cookie line on the way, redirects included, each with the URL that set it. *)
   body : (string, string) result;  (** The bytes, or why there are none. *)
 }
+
+val header : response -> string -> string list
+(** The values of a header (its name lowercased), in order. *)
 
 val get : roots:(unit -> string) -> ?per_file:int -> ?timeout:float -> string list -> response list
 (** Every URL, answered in order; a failure is that file's [Error], never an exception. [roots]: the

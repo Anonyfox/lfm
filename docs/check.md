@@ -21,7 +21,9 @@ scripts run, and Lighthouse's four scores computed. Nothing needs Chrome.
   stack, which trusts `SSL_CERT_FILE`, else the macOS keychains or the system's bundle, and honours
   the usual proxy variables. At most five redirects and eight files at a time. A URL that answers
   with a sitemap or a sitemap index checks every page listed, and a listed page that does not answer
-  is a finding.
+  is a finding. How the page and its files were served counts too, as Lighthouse counts it: their
+  headers (Content Security Policy, the cross-origin policies, `X-Robots-Tag`), the cookies they set,
+  the origin's `robots.txt`, and whether a URL asked for over HTTP redirects to HTTPS.
 - **A folder** serves every `.html` file at its path (`a/index.html` at `a/`) and every other file
   beside it, at the origin of the home page's canonical URL. Folders never touch the network.
 - **A text file** is read as prose in the language `--lang` names, for the copy rules that need no

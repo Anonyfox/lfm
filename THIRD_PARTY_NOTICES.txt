@@ -2,7 +2,7 @@ Third-party notices for lfm
 
 lfm itself is MIT-licensed (LICENSE). The lfm binary also contains the software and data below, under their own licences. Each text follows the list of what ships it, as its authors ship it. Where a licence is a choice (MIT OR Apache-2.0), lfm takes it under the first; the texts of all the files a project ships are kept. lfm's copies of the MPL-2.0 crates it vendors (Stylo and its parts), with lfm's changes, are in native/rust/vendor/ of https://github.com/Anonyfox/lfm.
 
-inputs e8eecaf5d044fc5cd997fc8748d35e27837793e779dd3d0327df80e28cd563db native/rust/Cargo.lock native/go/go.mod native/go/go.sum lfm.opam release/notices/notices.ml release/notices/data.txt release/notices/linux/uring.txt release/notices/linux/liburing.txt
+inputs b86b27c31857e42aa37b9abcdfd19644b4b6303264b051848c69776808c46b89 native/rust/Cargo.lock native/go/go.mod native/go/go.sum lfm.opam release/notices/notices.ml release/notices/data.txt release/notices/linux/uring.txt release/notices/linux/liburing.txt
 
 
 Rust crates (the native engine and the C libraries they bundle)
@@ -16951,4 +16951,20 @@ This document and the information contained herein is provided on an "AS IS" bas
 INTERNATIONAL DISCLAIMS ALL WARRANTIES, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO ANY WARRANTY
 THAT THE USE OF THE INFORMATION HEREIN WILL NOT INFRINGE ANY OWNERSHIP RIGHTS OR ANY IMPLIED
 WARRANTIES OF MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE.
+------------------------------------------------------------------------
+
+Public Suffix List (which hosts are one site: third-party cookies and requests) (MPL-2.0)
+
+------------------------------------------------------------------------
+
+# Public Suffix List
+
+`public_suffix_list.dat` is the Public Suffix List as published by the Public Suffix List project
+(https://publicsuffix.org), unmodified, taken from https://github.com/publicsuffix/list at commit
+12c041cdee5e0c1f58bbb79e9b5bb8866d556023. It is licensed under the Mozilla Public License, v. 2.0
+(https://mozilla.org/MPL/2.0/).
+
+lfm embeds its rules (comments and blank lines left out) to decide which hosts are one site, as
+browsers decide which cookies and requests are third-party. To update it, replace the file with a
+newer copy from publicsuffix.org and change the commit above.
 ------------------------------------------------------------------------

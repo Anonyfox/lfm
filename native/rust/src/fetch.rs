@@ -42,26 +42,28 @@ struct File {
     #[serde(rename = "final")]
     final_url: String,
     status: u16,
-    content_type: String,
-    robots: Vec<String>,
+    headers: Vec<(String, String)>,
+    cookies: Vec<(String, String)>,
     #[serde(skip_serializing_if = "Option::is_none")]
     body_blob: Option<Blob>,
     #[serde(skip_serializing_if = "Option::is_none")]
     error: Option<String>,
 }
 
-/// What one URL gave: its answer after redirects, or why there is none.
+/// What one URL gave: its answer after redirects, or why there is none. `headers`: the final
+/// answer's, names lowercased, in order; `cookies`: every Set-Cookie line on the way, each with the
+/// URL that set it (a redirect sets cookies too).
 #[derive(Debug)]
 struct Fetched {
     final_url: String,
     status: u16,
-    content_type: String,
-    robots: Vec<String>,
+    headers: Vec<(String, String)>,
+    cookies: Vec<(String, String)>,
     body: Result<Vec<u8>, String>,
 }
 
 impl Default for Fetched {
-    fn default() -> Self { Fetched { final_url: String::new(), status: 0, content_type: String::new(), robots: Vec::new(), body: Err(String::new()) } }
+    fn default() -> Self { Fetched { final_url: String::new(), status: 0, headers: Vec::new(), cookies: Vec::new(), body: Err(String::new()) } }
 }
 
 pub fn get(frame: &Frame) -> Result<Vec<u8>, String> {
@@ -77,7 +79,7 @@ pub fn get(frame: &Frame) -> Result<Vec<u8>, String> {
                 Ok(b) => (Some(w.place(b.len())), None),
                 Err(e) => (None, Some(e.clone())),
             };
-            File { final_url: f.final_url.clone(), status: f.status, content_type: f.content_type.clone(), robots: f.robots.clone(), body_blob, error }
+            File { final_url: f.final_url.clone(), status: f.status, headers: f.headers.clone(), cookies: f.cookies.clone(), body_blob, error }
         })
         .collect();
     w.finish(&Answer { files }, got.iter().filter_map(|f| f.body.as_deref().ok()))
@@ -165,10 +167,12 @@ fn fetch(url: &str, limits: &Limits, tls: &Result<Arc<ClientConfig>, String>, vi
         _ => return Fetched { body: Err(format!("{url} is not an http(s) URL")), ..Fetched::default() },
     };
     let end = Instant::now() + Duration::from_secs_f64(limits.timeout.max(0.));
+    let mut cookies = Vec::new();
     let go = || -> Result<Fetched, Fail> {
         let mut u = u;
         for hops in 0.. {
             let (status, headers, body) = request(&u, end, limits.per_file, tls, via(&u))?;
+            cookies.extend(headers.iter().filter(|(n, _)| n == "set-cookie").map(|(_, v)| (u.to_string(), v.clone())));
             let header = |k: &str| headers.iter().find(|(n, _)| n == k).map(|(_, v)| v.as_str());
             match (status, header("location")) {
                 (301 | 302 | 303 | 307 | 308, Some(loc)) => {
@@ -181,13 +185,7 @@ fn fetch(url: &str, limits: &Limits, tls: &Result<Arc<ClientConfig>, String>, vi
                     };
                 }
                 _ => {
-                    return Ok(Fetched {
-                        final_url: u.to_string(),
-                        status,
-                        content_type: header("content-type").unwrap_or("").to_string(),
-                        robots: headers.iter().filter(|(n, _)| n == "x-robots-tag").map(|(_, v)| v.clone()).collect(),
-                        body: Ok(body),
-                    });
+                    return Ok(Fetched { final_url: u.to_string(), status, headers, cookies: std::mem::take(&mut cookies), body: Ok(body) });
                 }
             }
         }

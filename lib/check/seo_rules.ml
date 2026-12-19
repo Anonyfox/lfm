@@ -335,7 +335,7 @@ let robots_check =
                    (String.concat ", " limits))
                 "Remove unintended limits; nosnippet and max-snippet:0 remove the text preview and \
                  keep the page out of AI answers.")
-          (List.rev !found @ header_directives (Ctx.page c).robots_header)
+          (List.rev !found @ header_directives (Page.header (Ctx.page c) "x-robots-tag"))
       in
       { visit; finish })
 
@@ -580,7 +580,11 @@ let checks = [ head_check; robots_check; headings_check; content_check; social_c
 
 (* ── Tests ── *)
 
-let%fixture found ?url ?robots_header s = Probe.found ?url ?robots_header checks s
+let%fixture found ?url ?robots_header s =
+  let fetched =
+    Option.map (fun hs -> Probe.served (List.map (fun h -> ("x-robots-tag", h)) hs)) robots_header
+  in
+  Probe.found ?url ?fetched checks s
 
 let%fixture says ?url ?robots_header s rule part =
   List.exists (fun (r, m) -> r = rule && Text.contains m part) (found ?url ?robots_header s)

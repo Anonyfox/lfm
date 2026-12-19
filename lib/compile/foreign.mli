@@ -7,7 +7,7 @@ type page = {
   served : string;  (** The absolute URL it is served at: its references resolve against it. *)
   bytes : string;
   charset : string option;  (** The transport's charset, when it was fetched. *)
-  robots_header : string list;
+  fetched : Lfm_check.Page.fetched option;  (** How it answered, when it was fetched. *)
 }
 
 type site = {
@@ -19,6 +19,8 @@ type site = {
   styles : Lfm_native.Style.file list;
       (** The stylesheets, fonts and images pages may load, and their scripts and data. *)
   paths : string list;  (** Every URL served, pages included. *)
+  answer : string -> Lfm_check.Page.answer option;
+      (** How a file lfm fetched answered, by its absolute URL; [None] for a folder's files. *)
   sitemap : string option;
 }
 

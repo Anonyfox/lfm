@@ -132,7 +132,7 @@ let read_fail
 
 (* Pages fetched (each with the URL asked for) and what they load, fetched once for all of them:
    a stylesheet every page links is one request. The pages' bytes count first toward the total. *)
-let site_of ?origin (pages : (string * Lfm_native.Http.response * string) list) =
+let site_of ?origin ?(given = false) (pages : (string * Lfm_native.Http.response * string) list) =
   let final_of (_, (r : Lfm_native.Http.response), _) = r.final in
   let local_origin =
     match Href.parse (final_of (List.hd pages)) with
@@ -167,6 +167,22 @@ let site_of ?origin (pages : (string * Lfm_native.Http.response * string) list) 
     |> List.sort_uniq compare
     |> List.filter (fun u -> not (List.mem u page_urls))
   in
+  (* Each origin's robots.txt, as Lighthouse asks for it from the page's final URL. *)
+  let robots =
+    List.filter_map
+      (fun (_, (r : Lfm_native.Http.response), _) ->
+        match Href.parse r.final with
+        | Ok f ->
+            Some
+              (f.scheme ^ "://" ^ Href.host_string f
+              ^ (match f.port with Some p -> ":" ^ string_of_int p | None -> "")
+              ^ "/robots.txt")
+        | Error _ -> None)
+      pages
+    |> List.sort_uniq compare
+    |> List.filter (fun u -> not (List.mem u first || List.mem u page_urls))
+  in
+  let first = first @ robots in
   let got = Fetch.get first in
   let css =
     List.filter
@@ -207,6 +223,17 @@ let site_of ?origin (pages : (string * Lfm_native.Http.response * string) list) 
   let key u =
     match Href.parse u with Ok h -> Href.href (Href.without_fragment h) | Error _ -> u
   in
+  (* How each fetched URL answered, under the URL asked and the one that answered. *)
+  let answer_of (r : Lfm_native.Http.response) =
+    { Lfm_check.Page.status = r.status; headers = r.headers; cookies = r.cookies }
+  in
+  let answers = Hashtbl.create 64 in
+  List.iter
+    (fun (r : Lfm_native.Http.response) ->
+      (* One that did not answer is kept too, with status 0. *)
+      Hashtbl.replace answers (key (public r.url)) (answer_of r);
+      if r.final <> "" then Hashtbl.replace answers (key (public r.final)) (answer_of r))
+    ((if given then [] else List.map (fun (_, r, _) -> r) pages) @ got @ more);
   let file u = Hashtbl.find_opt table (key u) in
   let shipped u =
     Option.map
@@ -235,7 +262,9 @@ let site_of ?origin (pages : (string * Lfm_native.Http.response * string) list) 
             served = public r.final;
             bytes;
             charset = charset_of r.content_type;
-            robots_header = r.robots;
+            fetched =
+              (if given then None
+               else Some { Lfm_check.Page.asked = target; final = r.final; answer = answer_of r });
           })
         pages;
     file;
@@ -249,6 +278,7 @@ let site_of ?origin (pages : (string * Lfm_native.Http.response * string) list) 
     styles;
     (* Which other files exist is unknown here: a script's request for one is unverified. *)
     paths = [];
+    answer = (fun u -> Hashtbl.find_opt answers (key u));
     sitemap = None;
   }
 
@@ -395,7 +425,8 @@ let url_site ?origin ?bytes target =
             final = target;
             status = 200;
             content_type = "text/html";
-            robots = [];
+            headers = [];
+            cookies = [];
             body = Ok b;
           };
         ]
@@ -410,7 +441,7 @@ let url_site ?origin ?bytes target =
   | [ ({ body = Ok b; _ } as page) ] -> (
       match Href.parse page.final with
       | Error _ -> fail (target ^ " is not a URL lfm check can read.")
-      | Ok _ -> Ok (site_of ?origin [ (target, page, b) ], []))
+      | Ok _ -> Ok (site_of ?origin ~given:(bytes <> None) [ (target, page, b) ], []))
   | _ -> fail "The fetcher answered another number of files than asked."
 
 (* A text file: its prose through the copy rules. Without an lfm.json, the project's copy config and

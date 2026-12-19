@@ -12,3 +12,4 @@ Word ratings (Glasgow Norms, Lancaster Sensorimotor Norms) | CC-BY-4.0 | text: l
 CSL citation styles and locales | CC-BY-SA-3.0 | native/rust/assets/csl/SOURCES.md
 Office Open XML schemas | Ecma and Microsoft terms | native/rust/assets/ooxml/SOURCES.md
 Office Open XML schemas (Ecma copyright) | Ecma copyright licence | native/rust/assets/ooxml/ECMA-COPYRIGHT.txt
+Public Suffix List (which hosts are one site: third-party cookies and requests) | MPL-2.0 | lib/check/data/PUBLIC_SUFFIX_LIST.md
