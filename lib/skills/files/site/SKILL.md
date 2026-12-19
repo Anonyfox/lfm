@@ -101,6 +101,22 @@ references. Every component is in scope in every template:
 that sells nothing links its pages and carries ItemList JSON-LD in `jsonld`; offers stay on the pages
 that sell.
 
+## Languages
+
+Each language version of a page is a page of its own, usually under a language folder (`/de/preise/`,
+`/en/pricing/`), with its own `language`, copy and research. Give every version the same
+`translationKey` in its own `lfm.json` (`"translationKey": "pricing"`): lfm links them for search
+engines (`hreflang`, plus `x-default` for the version in the root's `language`), and
+`page.translations` lists them, the page itself included, for a language switcher:
+
+```jinja
+{% for t in page.translations %}<a href="{{ t.path }}" hreflang="{{ t.language }}">{{ t.title }}</a>{% endfor %}
+```
+
+Never write `<link rel="alternate" hreflang>` yourself on such a page. A key only one page holds, or
+two versions in one language, is reported. Shared structure belongs in components, so versions differ
+only in what their config and copy say.
+
 ## What pages share: research and concept
 
 - Research every page's buyers share goes once into `_research/` with `SV` and `SP` IDs; each page's

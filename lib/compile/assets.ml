@@ -408,10 +408,11 @@ type placing = {
   js_entries : (string, string) Hashtbl.t;  (** Each page's entry output, by page path. *)
   js_imports : (string, string list) Hashtbl.t;
   media_html : (string, H.node list) Hashtbl.t;
+  site : Lfm_tmpl.Value.t;  (** Only its language is read here: x-default's version. *)
 }
 
-let placing ~mode ~asset_url ~used_comps ~sheet_code (js : N.Js.result) (media : Media.result) pages
-    =
+let placing ~mode ~asset_url ~used_comps ~sheet_code ~site (js : N.Js.result) (media : Media.result)
+    pages =
   let comp_users = Hashtbl.create 16 in
   List.iter
     (fun p ->
@@ -435,6 +436,10 @@ let placing ~mode ~asset_url ~used_comps ~sheet_code (js : N.Js.result) (media :
     js_entries = table js.entries;
     js_imports = table js.imports;
     media_html = table media.pages;
+    site =
+      (match site with
+      | Lfm_tmpl.Value.Map m -> Lfm_tmpl.Value.Map (List.filter (fun (k, _) -> k = "language") m)
+      | v -> v);
   }
 
 (* Every output an entry can load, statically or through import(): chunks import chunks, and a
@@ -496,6 +501,7 @@ let place pl p =
   let html =
     Option.value ~default:p.html (Hashtbl.find_opt pl.media_html p.page.path)
     |> Share.fill ~page:p.value
+    |> Alternates.fill ~site:pl.site ~page:p.value
   in
   (* While the document is above its target, the largest inlined items move out. *)
   let rec settle size inlined =
@@ -621,7 +627,7 @@ let assemble ?(par = Lfm_par.sequential) ~(mode : Bundling.mode) ~root ~outdir ~
   let js, js_found = bundle_js ~mode ~outdir ~bounds comp_js per_page in
   add js_found;
   (* ── Placement: per page, in parallel; everything it reads is computed before ── *)
-  let pl = placing ~mode ~asset_url ~used_comps ~sheet_code js media pages in
+  let pl = placing ~mode ~asset_url ~used_comps ~sheet_code ~site js media pages in
   let placed =
     Prof.stage "  place" @@ fun () ->
     Lfm_par.map par
@@ -650,7 +656,8 @@ let assemble ?(par = Lfm_par.sequential) ~(mode : Bundling.mode) ~root ~outdir ~
             p.value,
             sheets,
             Hashtbl.find_opt sheet_code (Page p.page.path),
-            scripts )
+            scripts,
+            pl.site )
         in
         Stage.get placed_pages p.page.path input (fun () -> place pl p))
       pages

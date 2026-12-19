@@ -112,7 +112,8 @@ let render_page ~site ~site_shape ~comps ((p : Discover.page), page_v) =
                     match Jsonld.place env ~file:(Filename.concat p.dir "lfm.json") page_v html with
                     | Ok (html, w) ->
                         (* A component rendered many times warns as often: each once. *)
-                        warnings := w @ List.sort_uniq compare !empty;
+                        warnings :=
+                          w @ Alternates.handwritten page_v html @ List.sort_uniq compare !empty;
                         Ok (html, !used)
                     | Error ds -> Error ds)
                 | Error d -> Error [ d ])))

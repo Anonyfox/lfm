@@ -35,7 +35,8 @@ let run_page p =
   (findings, Site.summarize ctx)
 
 let site ?sitemap summaries =
-  Site.check summaries @ match sitemap with Some xml -> Site.sitemap summaries xml | None -> []
+  Site.check summaries @ Site.alternates summaries
+  @ match sitemap with Some xml -> Site.sitemap summaries xml | None -> []
 
 let run_site_scored ?(par = Lfm_par.sequential) ?sitemap pages =
   let per = Lfm_par.map par run_page pages in

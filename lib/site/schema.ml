@@ -147,6 +147,7 @@ module Key = struct
   let assets = "assets"
   let pages = "pages"
   let updated = "updated"
+  let translation_key = "translationKey"
 end
 
 let spec =
@@ -161,6 +162,10 @@ let spec =
       Day_k,
       "The day the page's content last changed for its readers (YYYY-MM-DD): its sitemap lastmod \
        and page.updated. Only a page's own lfm.json sets it." );
+    ( Key.translation_key,
+      String_k,
+      "The same name on each language version of one page: lfm links them for search engines \
+       (hreflang) and lists them in page.translations. Only a page's own lfm.json sets it." );
     ( Key.trailing_slash,
       Bool_k,
       "The site's URL style: true for /pricing/ (default), false for /pricing." );
@@ -327,10 +332,10 @@ let describe path =
 let site_wide = [ Key.url; Key.trailing_slash; Key.assets ]
 
 (* Keys that describe one page: in a site, lfm-root.json would give every page the same value. *)
-let page_only = [ Key.updated ]
+let page_only = [ Key.updated; Key.translation_key ]
 
 (* What lfm derives for every page from the folders: no config may set these. *)
-let derived = [ "path"; "parent"; "children"; "ancestors" ]
+let derived = [ "path"; "parent"; "children"; "ancestors"; "translations" ]
 let required = [ "title"; "description"; "language" ]
 
 let at (c : Config.t) rule message fix =

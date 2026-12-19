@@ -31,6 +31,17 @@ let lastmod =
        Search engines use the dates to decide what to crawl again. Publish one date in both \
        places: in lfm's jsonld config, write dateModified as {{ page.updated }}."
 
+let hreflang =
+  Rule.define "seo.hreflang" ~severity:Severity.Warning
+    "Language versions of a page link to each other, each by a valid language code."
+    ~help:
+      "Warns when a page's <link rel=\"alternate\" hreflang> links break the rules search engines \
+       hold them to: a code that is not a language (en, de-AT, zh-Hant) or x-default, one code \
+       twice, no link to the page itself, or a linked page that does not link back. Search engines \
+       ignore versions that do not confirm each other. On a site lfm builds, give each version the \
+       same translationKey in its lfm.json and lfm writes the links; a handwritten link beside \
+       them is reported."
+
 let triplets =
   Rule.define "copy.triplets" ~severity:Severity.Warning
     "Sentences ending in three listed items stay rare across the site."
@@ -84,6 +95,8 @@ type summary = {
   noindex : bool;
   canonical_at : Diagnostic.location;  (** The canonical link, else the page. *)
   modified : (string * Diagnostic.location) list;
+  alternates : (string * string * Diagnostic.location) list;
+      (** Its hreflang links in the head: the code, the absolute URL, where. *)
   long : (string * string * Diagnostic.location) list;
       (** Sentences of nine words or more: the comparison key, the text, where. *)
   triplet : (string * Diagnostic.location) list;  (** Sentences ending in X, Y and Z. *)
@@ -211,6 +224,29 @@ let summarize c =
         | Ok u -> Some (item i (Href.href (Href.without_fragment u)))
         | Error _ -> None)
   in
+  let absolute href =
+    let base = Option.bind (Page.base page) (fun u -> Result.to_option (Href.parse u)) in
+    match match base with Some b -> Href.parse ~base:b href | None -> Href.parse href with
+    | Ok u -> Some (Href.href (Href.without_fragment u))
+    | Error _ -> None
+  in
+  let alternates =
+    List.filter_map
+      (fun i ->
+        if
+          Dom.is d i t_link && in_head d i
+          && List.exists (Text.equal_ci "alternate")
+               (Text.words (Option.value ~default:"" (Dom.attr d i "rel")))
+        then
+          match Dom.attr d i "hreflang" with
+          | Some lang ->
+              Option.map
+                (fun u -> (String.trim lang, u, Ctx.location c (Some i)))
+                (absolute (String.trim (Option.value ~default:"" (Dom.attr d i "href"))))
+          | None -> None
+        else None)
+      (List.init n Fun.id)
+  in
   let noindex_in s =
     List.exists
       (fun w -> Text.equal_ci w "noindex" || Text.equal_ci w "none")
@@ -253,6 +289,7 @@ let summarize c =
     noindex = robots;
     canonical_at = (match canonical with Some it -> it.at | None -> Ctx.location c None);
     modified = List.map (fun (v, el) -> (v, Ctx.location c (Some el))) (Jsonld_rules.modified c);
+    alternates;
     long;
     triplet;
     prose;
@@ -643,6 +680,71 @@ let dates ?(fix = "Publish one modification date in both places.") s last =
             ~fix:"Write it as an ISO 8601 date or date-time.")
     s.modified
 
+(* An hreflang value: a language (two or three letters), an optional script and region, or
+   x-default. *)
+let language_code v =
+  Text.equal_ci v "x-default"
+  ||
+  let letters n p =
+    String.length p = n
+    && String.for_all (function 'a' .. 'z' | 'A' .. 'Z' -> true | _ -> false) p
+  in
+  let digits p =
+    String.length p = 3 && String.for_all (function '0' .. '9' -> true | _ -> false) p
+  in
+  match String.split_on_char '-' v with
+  | [ l ] -> letters 2 l || letters 3 l
+  | [ l; x ] -> (letters 2 l || letters 3 l) && (letters 4 x || letters 2 x || digits x)
+  | [ l; sc; r ] -> (letters 2 l || letters 3 l) && letters 4 sc && (letters 2 r || digits r)
+  | _ -> false
+
+let alternates summaries =
+  let out = ref [] in
+  let add = function Some d -> out := d :: !out | None -> () in
+  let by_url = Hashtbl.create 64 in
+  List.iter
+    (fun s -> Option.iter (fun (c : item) -> Hashtbl.replace by_url (key c.value) s) s.canonical)
+    summaries;
+  List.iter
+    (fun s ->
+      match (s.alternates, s.canonical) with
+      | [], _ -> ()
+      | (_, _, first) :: _, own -> (
+          let seen = Hashtbl.create 8 in
+          List.iter
+            (fun (lang, url, at) ->
+              if not (language_code lang) then
+                add
+                  (report s hreflang at
+                     (Printf.sprintf "hreflang %s is not a language code." (Text.quote lang))
+                     ~fix:"Write a language, with an optional region: en, de, de-AT, zh-Hant.")
+              else if Hashtbl.mem seen (String.lowercase_ascii lang) then
+                add
+                  (report s hreflang at
+                     (Printf.sprintf "hreflang %s is given twice." lang)
+                     ~fix:"Link one URL for each language.")
+              else Hashtbl.replace seen (String.lowercase_ascii lang) ();
+              (* A version this check reads must link back. *)
+              match (own, Hashtbl.find_opt by_url (key url)) with
+              | Some o, Some t
+                when t != s && not (List.exists (fun (_, u, _) -> key u = key o.value) t.alternates)
+                ->
+                  add
+                    (report s hreflang at
+                       (Printf.sprintf "%s is this page's %s version, but does not link back to it."
+                          url lang)
+                       ~fix:"Give every version the same set of hreflang links, each page included.")
+              | _ -> ())
+            s.alternates;
+          match own with
+          | Some o when not (List.exists (fun (_, u, _) -> key u = key o.value) s.alternates) ->
+              add
+                (report s hreflang first "The page's hreflang links leave out the page itself."
+                   ~fix:"Add a link to its own canonical URL with its own language.")
+          | _ -> ()))
+    summaries;
+  List.rev !out
+
 let sitemap summaries xml =
   let out = ref [] in
   let add = function Some d -> out := d :: !out | None -> () in
@@ -760,6 +862,51 @@ let%test "sitemaps: listed once, by canonical, indexable, with agreeing dates" =
          r = "seo.lastmod" && Text.contains m "2026-05-01 and the page's dateModified 2026-05-02")
        msgs
   && entries "<urlset><url><loc>x</loc></url></urlset>" = []
+
+let%test "hreflang: codes, repeats, the page itself, and versions that link back" =
+  let page path links =
+    let s =
+      Printf.sprintf
+        {|<html><head><title>%s</title><link rel="canonical" href="https://x.dev/%s">%s</head><body><p>x</p></body></html>|}
+        path path
+        (String.concat ""
+           (List.map
+              (fun (l, u) ->
+                Printf.sprintf {|<link rel="alternate" hreflang="%s" href="https://x.dev/%s">|} l u)
+              links))
+    in
+    match
+      Lfm_native.Html5.parse [ ((), { Lfm_native.Html5.bytes = s; charset = Some "utf-8" }) ]
+    with
+    | Ok [ ((), Ok d) ] ->
+        summarize
+          (snd
+             (Engine.run_ctx (Engine.plan [])
+                (Page.v ~url:("https://x.dev/" ^ path) ~file:(path ^ "page.html") ~bytes:s d.nodes)))
+    | _ -> failwith "parse"
+  in
+  let messages l = List.map (fun (d : Diagnostic.t) -> d.message) (alternates l) in
+  messages
+    [
+      page "en/" [ ("en", "en/"); ("de-AT", "de/"); ("x-default", "en/") ];
+      page "de/" [ ("de-AT", "de/"); ("en", "en/") ];
+      page "plain/" [];
+    ]
+  = []
+  && messages
+       [
+         page "en/" [ ("en", "en/"); ("de", "de/"); ("english", "fr/"); ("de", "nl/") ];
+         page "de/" [ ("de", "de/") ];
+         page "nl/" [ ("nl", "en/") ];
+       ]
+     = [
+         "https://x.dev/de/ is this page's de version, but does not link back to it.";
+         "hreflang \"english\" is not a language code.";
+         "hreflang de is given twice.";
+         "The page's hreflang links leave out the page itself.";
+       ]
+  && List.for_all language_code [ "en"; "DE-at"; "zh-Hant"; "zh-Hant-TW"; "es-419"; "x-default" ]
+  && not (List.exists language_code [ "e"; "en_US"; "deutsch"; "en-"; "" ])
 
 let%fixture copy_site pages =
   site (List.map (fun (f, body) -> (f, "<html><body>" ^ body ^ "</body></html>")) pages)

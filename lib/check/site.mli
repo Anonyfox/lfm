@@ -27,6 +27,10 @@ val sitemap : summary list -> string -> Lfm_base.Diagnostic.t list
 (** A sitemap.xml of a site lfm did not build, against its pages: [seo.sitemap] and [seo.lastmod].
 *)
 
+val alternates : summary list -> Lfm_base.Diagnostic.t list
+(** [seo.hreflang] across the pages: each code a language, none twice, the page itself listed, and
+    every linked page this check reads linking back. *)
+
 val dates : ?fix:string -> summary -> string option -> Lfm_base.Diagnostic.t list
 (** [seo.lastmod] for one page: its WebPage or Article dateModified against the day its sitemap
     entry gives, if any. A compile passes each page's [updated]. *)
@@ -49,4 +53,5 @@ val triplet_endings : string list -> bool list
 val triplet_message : total:int -> scope:string -> limit:int -> string -> string
 val triplet_fix : string
 val triplets : Lfm_base.Rule.t
+val hreflang : Lfm_base.Rule.t
 val machine : Lfm_base.Rule.t

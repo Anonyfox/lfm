@@ -661,6 +661,13 @@ rest of the page.
   `page.updated` too, for a visible date and `"dateModified": "{{ page.updated }}"` in `jsonld`; a
   dateModified on another day is `seo.lastmod`, a day after today `config.invalid`. "Missing from the
   sitemap" cannot happen.
+- Language versions are pages that share a `translationKey` (page-only, like `updated`). lfm writes into
+  each one's head a `<link rel="alternate" hreflang>` for every version, the page itself included, and
+  `x-default` for the version in the root's `language`; `page.translations` lists the versions in path
+  order (the summaries `site.pages` holds), so every version names every other by construction. Two
+  versions in one language are `config.invalid`; a key no other page holds, and a handwritten hreflang
+  link on a page that has versions, are `seo.hreflang`. For sites lfm did not build, `seo.hreflang`
+  checks the codes, repeats, the self link, and that each version it reads links back.
 - `seo.updated` (warning) reminds: lfm keeps per page, in `.lfm/updated`, the day it last saw and a
   digest of the page's own words (its template in canonical form, white space squeezed, and its own
   config without the tuning keys), written only at publish. While the words differ and the day, before
@@ -5149,7 +5156,10 @@ each host several libraries; C libraries build alongside them (section 10).
      day, is the sitemap's `lastmod` and `page.updated`; `seo.updated` reminds from a local record.
      Nothing derives a date: a ledger resets on a fresh clone, and git history cannot tell a typo
      from a rewrite, while search engines trust `lastmod` only while it is right.
-   - *Locales*: no alternates, `hreflang` or `x-default` model; `<link rel=alternate>` is not checked.
+   - ~~*Locales*~~: Decided with the owner and built 2026-12-19 (section 4): `translationKey`, a
+     page-only name each language version shares; lfm writes the `hreflang` links and `x-default`,
+     and `page.translations` lists the versions. `seo.hreflang` checks the links of sites lfm did not
+     build. Versions on separate hosts stay out of scope until a project needs them.
    - *Build profiles*: preview (noindex, test checkout) and production from one source, each verified.
    - *Verbatim regions and link tagging*: compaction changes a byte-exact third-party embed; buy-click
      and source tags are added after verification.

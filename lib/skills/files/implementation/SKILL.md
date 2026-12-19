@@ -64,7 +64,7 @@ Make the core loop work with real content before any polish.
 1. **Facts into config.** Every product value lives in `lfm.json` (offer, inputs, delivery, FAQ answers)
    and the template renders it: any key is `page.<key>`, the root's keys reach every page. The template
    never repeats a literal. lfm's own keys are a fixed set (`title`, `description`, `language`,
-   `updated`, `offers`, `socialImage`, `social`, `seller`, `jsonld`, `intensity`, `budgets`, `rules`,
+   `updated`, `translationKey`, `offers`, `socialImage`, `social`, `seller`, `jsonld`, `intensity`, `budgets`, `rules`,
    `copyBans`, `copyRequires`, `copyAllow`); every other key is yours, and a key nothing reads is
    reported with the nearest real name. Template essentials:
    - `{{ page.headline }}` prints strings and numbers only, always escaped; there is no `safe`.

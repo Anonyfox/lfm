@@ -625,6 +625,40 @@ let%test
   && dates disagrees = [ "seo.updated"; "seo.lastmod" ]
   && Text.contains (Fs.read_exn (Filename.concat root ".lfm/updated")) "/a\t2026-01-02\t"
 
+let%test
+    "pages sharing a translationKey link each other with hreflang and x-default, and list each \
+     other in page.translations [budget 500ms: two compiles]" =
+  site_with [ "en"; "de" ] @@ fun root ->
+  let w rel s = Fs.write_atomic (Filename.concat root rel) s in
+  let page dir lang extra =
+    w (dir ^ "/lfm.json")
+      (Printf.sprintf {|{"title":"%s","language":"%s","translationKey":"home"}|} dir lang);
+    w (dir ^ "/page.html")
+      (Printf.sprintf
+         {|<!doctype html><html lang="{{ page.language }}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{{ page.title }}</title><meta name="description" content="{{ page.description }}"><link rel="canonical" href="{{ page.url }}">%s</head><body><main><h1>T</h1><nav>{%% for t in page.translations %%}<a href="{{ t.path }}" hreflang="{{ t.language }}">{{ t.title }}</a>{%% endfor %%}</nav></main></body></html>|}
+         extra)
+  in
+  page "en" "en" "";
+  page "de" "de" "";
+  let hreflang (s : summary) =
+    List.filter_map
+      (fun (d : Diagnostic.t) ->
+        if Rule_id.to_string d.rule = "seo.hreflang" then Some d.message else None)
+      s.findings
+  in
+  let first = targets [ root ] in
+  let de = Fs.read_exn (Filename.concat root "_output/de/index.html") in
+  page "de" "de" {|<link rel="alternate" hreflang="fr" href="https://c.dev/fr/">|};
+  let handwritten = targets [ root ] in
+  hreflang first = []
+  && Text.contains de
+       {|<link rel=alternate hreflang=de href=https://c.dev/de/><link rel=alternate hreflang=en href=https://c.dev/en/><link rel=alternate hreflang=x-default href=https://c.dev/en/>|}
+  && Text.contains de {|<a href=/de/ hreflang=de>de</a><a href=/en/ hreflang=en>en</a>|}
+  && List.mem
+       "A handwritten hreflang link is in the template, beside the ones lfm writes from \
+        translationKey."
+       (hreflang handwritten)
+
 let%test "a symlink into lfm's output is refused like a path into it [budget 400ms: a compile]" =
   site_with [ "a" ] @@ fun root ->
   Fs.write_atomic (Filename.concat root "_output/_assets/x.png") "x";

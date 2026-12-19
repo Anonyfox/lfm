@@ -172,6 +172,20 @@ let build ?(check = fun _ -> true) ~root pages =
     (List.rev nodes);
   let summary n = V.Map n.own in
   let rec ancestors acc n = match n.parent with None -> acc | Some q -> ancestors (q :: acc) q in
+  (* Translations: the pages that share a translationKey, in path order, the page itself among
+     them; none for a key only one page holds. *)
+  let key n =
+    match List.assoc_opt Schema.Key.translation_key n.own with
+    | Some (V.Str k) -> Some k
+    | _ -> None
+  in
+  let groups = Hashtbl.create 8 in
+  List.iter (fun (_, n) -> Option.iter (fun k -> Hashtbl.add groups k n) (key n)) (List.rev nodes);
+  let translations n =
+    match key n with
+    | None -> []
+    | Some k -> ( match Hashtbl.find_all groups k with [ _ ] -> [] | l -> List.map summary l)
+  in
   let full n =
     V.Map
       (n.own
@@ -179,6 +193,7 @@ let build ?(check = fun _ -> true) ~root pages =
           ("parent", Option.fold ~none:V.None_ ~some:summary n.parent);
           ("children", V.List (List.map summary n.kids));
           ("ancestors", V.List (List.map summary (ancestors [] n)));
+          ("translations", V.List (translations n));
         ])
   in
   let values = List.map (fun ((p : page_in), n) -> (p.page, full n)) nodes in
@@ -316,6 +331,31 @@ let%test "updated dates one page: its own lfm.json sets it, lfm-root.json may no
   List.map (fun (d : Diagnostic.t) -> d.message) m.findings
   = [ "updated describes one page, so lfm-root.json would give every page the same one." ]
   && match m.pages with [ (_, v) ] -> str v "updated" = "2026-03-04" | _ -> false
+
+let%test "page.translations: every page with the translationKey, itself included; none alone" =
+  let root = root () in
+  let pg' path key =
+    {
+      page = pg path ("s" ^ path);
+      config =
+        Config.merge ~root
+          ~page:(cfg ("s" ^ path ^ "/lfm.json") (Printf.sprintf {|{"translationKey":"%s"}|} key));
+    }
+  in
+  let m = build ~root:(Some root) [ pg' "/en" "home"; pg' "/de" "home"; pg' "/x" "alone" ] in
+  let paths path =
+    List.find_map
+      (fun ((p : Discover.page), v) ->
+        if p.path <> path then None
+        else
+          match field v "translations" with
+          | Some (V.List l) -> Some (List.map (fun t -> str t "path") l)
+          | _ -> None)
+      m.pages
+  in
+  paths "/en" = Some [ "/de/"; "/en/" ]
+  && paths "/de" = Some [ "/de/"; "/en/" ]
+  && paths "/x" = Some []
 
 let%test "a pages key in the site-wide config is an error at the key" =
   let root = cfg "lfm-root.json" {|{"url":"https://x.dev","pages":[1]}|} in

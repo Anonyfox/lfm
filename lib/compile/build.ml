@@ -150,6 +150,7 @@ let pipeline ?schedule ?preview ~par ~today (project : Discover.project) =
     (fun path c ->
       Option.iter (Hashtbl.replace days (Model.served ~base_url ~slash path)) (Updated.day c))
     own;
+  let translation_findings = Alternates.check ~report:in_scope loaded in
   let updated_findings, dated =
     Prof.stage "updated" (fun () ->
         Updated.assess
@@ -415,6 +416,7 @@ let pipeline ?schedule ?preview ~par ~today (project : Discover.project) =
           model.findings;
           schema;
           updated_findings;
+          translation_findings;
           link_findings;
           assets.findings;
           public_findings;
@@ -562,6 +564,7 @@ let pipeline ?schedule ?preview ~par ~today (project : Discover.project) =
           model.findings;
           schema;
           updated_findings;
+          translation_findings;
           List.concat_map
             (fun ((p : Discover.page), r) ->
               match r with Error ds when in_scope p -> ds | _ -> [])

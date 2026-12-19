@@ -12,6 +12,8 @@ Notable changes per release. Older releases: https://github.com/Anonyfox/lfm/rel
 
 - `lfm check <url>`, URL inputs of `lfm tools` and `lfm paper cite` fetch through rustls in lfm's Rust engine. Trust roots and proxies are found as before (`SSL_CERT_FILE`, the macOS keychains or the distribution's bundle; `HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY`), and the messages for bad certificates, timeouts and limits read the same. The macOS binary links only the system again (no GMP), and every command, each agent hook included, starts about 1.5 ms sooner.
 
+- Language versions link themselves: pages that share a `translationKey` in their own `lfm.json` get `<link rel="alternate" hreflang>` for every version, and `x-default` for the one in the site's language, and `page.translations` lists the versions for a language switcher. `lfm check` reports hreflang links that break search engines' rules (`seo.hreflang`): a code that is not a language, one twice, no self link, or a version that does not link back.
+
 - A page can say when its content last changed: `"updated": "2026-12-19"` in its own `lfm.json` becomes its sitemap `lastmod` and `page.updated`, for a visible date and `"dateModified": "{{ page.updated }}"` in `jsonld`. Only pages set it, so a shared footer edit moves no date. lfm reminds with `seo.updated` when a page's own words changed and its date did not, and `seo.lastmod` now also holds a compiled page's dateModified to its `updated`.
 
 - `lfm compile --json` lists every file of the published output again, as Go lfm did: `files` with `output`, `name`, `bytes` and `sha256`, read from the folder after it is published, so a deploy can verify exactly what was checked. The human report and the dev loop do not compute it.

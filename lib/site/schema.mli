@@ -9,6 +9,7 @@ module Key : sig
   val assets : string
   val pages : string
   val updated : string
+  val translation_key : string
 end
 
 type key = {
@@ -36,7 +37,8 @@ val site_wide : string list
 (** Keys that hold for the whole site: in a site, only [lfm-root.json] sets them. *)
 
 val page_only : string list
-(** Keys that describe one page ([updated]): in a site, only a page's own [lfm.json] sets them. *)
+(** Keys that describe one page ([updated], [translationKey]): in a site, only a page's own
+    [lfm.json] sets them. *)
 
 val derived : string list
 (** The page fields lfm derives from the folders ([path], [parent], …): no config may set them. *)
