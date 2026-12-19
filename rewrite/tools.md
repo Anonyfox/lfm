@@ -148,7 +148,7 @@ lfm tools score dist/ --lhr -o .lighthouseci/ && lhci upload
 
 - **Input**:
   - a page, a folder of pages, or a URL;
-  - a sitemap URL or file stands for every page it lists, up to `check`'s 512.
+  - a sitemap URL or file stands for every page it lists, within `check`'s 32 MiB.
 - **Output, one page**:
 
   ```

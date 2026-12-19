@@ -26,10 +26,26 @@ and checked ~json ?intensity (p : Args.parsed) =
     Lfm_compile.Inspect.run ~par ?origin:(value Spec.origin) ?source:(value Spec.source)
       ?lang:(value Spec.lang) ?intensity target
   in
+  let verdicts = Lfm_compile.Inspect.verdicts s in
   let r =
     Report.make "check" ~findings:s.findings
       ~data:
-        ([ ("target", `String s.target); ("pages", `Int s.pages) ]
+        ([
+           ("target", `String s.target);
+           ("pages", `Int s.pages);
+           (* Each page's own count: a tool reads one run, not one run per page. *)
+           ( "verdicts",
+             `List
+               (List.map
+                  (fun (v : Lfm_compile.Inspect.verdict) ->
+                    `Assoc
+                      [
+                        ("page", `String v.file);
+                        ("errors", `Int v.errors);
+                        ("warnings", `Int v.warnings);
+                      ])
+                  verdicts) );
+         ]
         @ (match s.source with Some src -> [ ("source", `String src) ] | None -> [])
         @ (if s.pages_seen = [] then []
            else
@@ -43,13 +59,18 @@ and checked ~json ?intensity (p : Args.parsed) =
       ~next:""
   in
   let e = Report.errors r and w = Report.warnings r in
+  let failing =
+    List.length (List.filter (fun (v : Lfm_compile.Inspect.verdict) -> v.errors > 0) verdicts)
+  in
   let headline =
-    Printf.sprintf "checked %s of %s in %.0f ms%s · %s · %s"
+    Printf.sprintf "checked %s of %s in %.0f ms%s · %s · %s%s"
       (if Lfm_compile.Inspect.text_target s.target then "the text" else plural s.pages "page")
       (Render.relative s.target)
       ((Unix.gettimeofday () -. t0) *. 1000.)
       (match s.source with Some src -> " against its source " ^ Render.relative src | None -> "")
       (plural e "error") (plural w "warning")
+      (if failing = 0 || List.length verdicts < 2 then ""
+       else Printf.sprintf " · %s with errors" (plural failing "page"))
   in
   let lighthouse =
     match

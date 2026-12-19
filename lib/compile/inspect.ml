@@ -10,6 +10,8 @@ let brief (built : Build.result) =
       String.starts_with ~prefix:"research." id || String.starts_with ~prefix:"concept." id)
     built.findings
 
+type verdict = { file : string; errors : int; warnings : int }
+
 type summary = {
   target : string;
   pages : int;
@@ -17,6 +19,7 @@ type summary = {
   findings : Diagnostic.t list;
   skipped : (string * string) list;
   pages_seen : Lfm_check.Site.page list;  (** What the report says of each page. *)
+  files : string list;
 }
 
 let is_url t = Text.contains t "://"
@@ -106,6 +109,264 @@ let%test "a fetched page's images reach the engine, by extension or by served ty
   && (not (engine_loads ~image:false "https://cdn.x.dev/img?id=3"))
   && not (engine_loads ~image:false "https://x.dev/about.html")
 
+let read_fail
+    ?(fix = "Check that the URL answers with an HTML page, within lfm's limits (8 MiB a file).") m =
+  Rule.report Compile_rules.check_read m ~fix
+
+(* Pages fetched (each with the URL asked for) and what they load, fetched once for all of them:
+   a stylesheet every page links is one request. The pages' bytes count first toward the total. *)
+let site_of ?origin (pages : (string * Lfm_native.Http.response * string) list) =
+  let final_of (_, (r : Lfm_native.Http.response), _) = r.final in
+  let local_origin =
+    match Href.parse (final_of (List.hd pages)) with
+    | Ok f -> (
+        f.scheme ^ "://" ^ Href.host_string f
+        ^ match f.port with Some p -> ":" ^ string_of_int p | None -> "")
+    | Error _ -> ""
+  in
+  (* --origin: a loopback dev server judged as the public origin it stands for. *)
+  let public u =
+    match origin with
+    | Some o when local_origin <> "" && String.starts_with ~prefix:local_origin u ->
+        let o =
+          if String.ends_with ~suffix:"/" o then String.sub o 0 (String.length o - 1) else o
+        in
+        o ^ String.sub u (String.length local_origin) (String.length u - String.length local_origin)
+    | _ -> u
+  in
+  let page_urls =
+    List.concat_map (fun (t, (r : Lfm_native.Http.response), _) -> [ t; r.final ]) pages
+  in
+  let first =
+    List.concat_map
+      (fun (_, (r : Lfm_native.Http.response), bytes) ->
+        match Href.parse r.final with
+        | Ok final ->
+            List.filteri
+              (fun k _ -> k < Foreign.limits.references - 1)
+              (List.sort_uniq compare (references bytes final))
+        | Error _ -> [])
+      pages
+    |> List.sort_uniq compare
+    |> List.filter (fun u -> not (List.mem u page_urls))
+  in
+  let got = Fetch.get first in
+  let css =
+    List.filter
+      (fun (f : Lfm_native.Http.response) ->
+        Text.contains (String.lowercase_ascii f.content_type) "css"
+        || String.ends_with ~suffix:".css" f.url)
+      got
+  in
+  let second =
+    List.sort_uniq compare
+      (List.concat_map
+         (fun (f : Lfm_native.Http.response) ->
+           match (f.body, Href.parse f.final) with
+           | Ok b, Ok base -> css_references b base
+           | _ -> [])
+         css)
+    |> List.filter (fun u -> not (List.mem u first))
+  in
+  let more = Fetch.get second in
+  let table = Hashtbl.create 64 and images = Hashtbl.create 16 in
+  let total = ref (List.fold_left (fun n (_, _, b) -> n + String.length b) 0 pages) in
+  List.iter
+    (fun (f : Lfm_native.Http.response) ->
+      match f.body with
+      | Ok b
+        when f.status >= 200 && f.status < 300 && !total + String.length b <= Foreign.limits.total
+        ->
+          total := !total + String.length b;
+          Hashtbl.replace table (public f.url) b;
+          if f.final <> "" then Hashtbl.replace table (public f.final) b;
+          (* An image is one by its type, whatever its URL says (a CDN's ?w=800). *)
+          if String.starts_with ~prefix:"image/" (String.lowercase_ascii f.content_type) then begin
+            Hashtbl.replace images (public f.url) ();
+            if f.final <> "" then Hashtbl.replace images (public f.final) ()
+          end
+      | _ -> ())
+    (got @ more);
+  let key u =
+    match Href.parse u with Ok h -> Href.href (Href.without_fragment h) | Error _ -> u
+  in
+  let file u = Hashtbl.find_opt table (key u) in
+  let shipped u =
+    Option.map
+      (fun b ->
+        {
+          Lfm_check.Page.bytes = String.length b;
+          pixels =
+            (match Lfm_check.Image_head.read b with
+            | Some { format; size } when format <> Svg -> size
+            | _ -> None);
+        })
+      (file u)
+  in
+  let is_style u = engine_loads ~image:(Hashtbl.mem images u) u in
+  let styles =
+    Hashtbl.fold
+      (fun u b acc -> if is_style u then { Lfm_native.Style.url = u; data = b } :: acc else acc)
+      table []
+  in
+  {
+    Foreign.pages =
+      List.map
+        (fun (target, (r : Lfm_native.Http.response), bytes) ->
+          {
+            Foreign.file = target;
+            served = public r.final;
+            bytes;
+            charset = charset_of r.content_type;
+            robots_header = r.robots;
+          })
+        pages;
+    file;
+    shipped;
+    made =
+      (fun u ->
+        if String.starts_with ~prefix:"data:" u then Lfm_native.Provenance.of_data_url u
+        else
+          Option.fold ~none:Lfm_native.Provenance.Unknown ~some:Lfm_native.Provenance.of_string
+            (file u));
+    styles;
+    (* Which other files exist is unknown here: a script's request for one is unverified. *)
+    paths = [];
+    sitemap = None;
+  }
+
+(* ── Sitemaps: the pages of a site, listed ── *)
+
+(* Every <loc> of a sitemap or a sitemap index, in order. *)
+let sitemap_locs xml =
+  let rec go k acc =
+    match Text.find ~from:k xml "<loc>" with
+    | None -> List.rev acc
+    | Some i -> (
+        match Text.find ~from:(i + 5) xml "</loc>" with
+        | None -> List.rev acc
+        | Some j ->
+            let u = Lfm_html.Html.unescape (String.trim (String.sub xml (i + 5) (j - i - 5))) in
+            (* CDATA, as some generators write it. *)
+            let u =
+              if String.starts_with ~prefix:"<![CDATA[" u && String.ends_with ~suffix:"]]>" u then
+                String.sub u 9 (String.length u - 12)
+              else u
+            in
+            go (j + 6) (if u = "" then acc else u :: acc))
+  in
+  go 0 []
+
+let is_sitemap body =
+  (Text.contains body "<urlset" || Text.contains body "<sitemapindex")
+  && not (Text.contains (String.lowercase_ascii body) "<html")
+
+let ok (r : Lfm_native.Http.response) = r.status >= 200 && r.status < 300
+
+(* Every page a sitemap lists (an index's sitemaps followed once), fetched in rounds so a sitemap
+   past the total is refused before all of it is read. A page that does not answer is a finding of
+   its own; the rest are checked. *)
+let unanswered u why =
+  Rule.at Compile_rules.check_read u
+    ("The sitemap lists this page. " ^ why)
+    ~fix:"Fix the page, or take it out of the sitemap."
+
+let sitemap_site ?origin target xml =
+  let children =
+    if Text.contains xml "<sitemapindex" then
+      List.concat_map
+        (fun (r : Lfm_native.Http.response) ->
+          match r.body with Ok b when ok r -> sitemap_locs b | _ -> [])
+        (Fetch.get (sitemap_locs xml))
+    else sitemap_locs xml
+  in
+  let urls =
+    let seen = Hashtbl.create 64 in
+    List.filter
+      (fun u ->
+        is_url u
+        && (not (Hashtbl.mem seen u))
+        &&
+        (Hashtbl.replace seen u ();
+         true))
+      children
+  in
+  let rec rounds pages failed total = function
+    | [] -> Ok (List.rev pages, List.rev failed)
+    | rest ->
+        let batch = List.filteri (fun k _ -> k < 64) rest
+        and rest = List.filteri (fun k _ -> k >= 64) rest in
+        let pages, failed, total =
+          List.fold_left2
+            (fun (pages, failed, total) u (r : Lfm_native.Http.response) ->
+              match r.body with
+              | Ok b when ok r -> ((u, r, b) :: pages, failed, total + String.length b)
+              | Ok _ ->
+                  ( pages,
+                    unanswered u (Printf.sprintf "It answered HTTP %d." r.status) :: failed,
+                    total )
+              | Error e ->
+                  (pages, unanswered u (Printf.sprintf "It did not answer: %s." e) :: failed, total))
+            (pages, failed, total) batch (Fetch.get batch)
+        in
+        if total > Foreign.limits.total then
+          Error
+            [
+              read_fail
+                ~fix:
+                  "Check a smaller sitemap: each sitemap of an index on its own, or one that lists \
+                   a part of the site."
+                (Printf.sprintf
+                   "The pages %s lists add up to more than the 32 MiB lfm check reads (%d pages)."
+                   target (List.length urls));
+            ]
+        else rounds pages failed total rest
+  in
+  match urls with
+  | [] ->
+      Error
+        [
+          read_fail ~fix:"Name a sitemap with <loc> entries, or a page." (target ^ " lists no page.");
+        ]
+  | _ -> (
+      match rounds [] [] 0 urls with
+      | Error ds -> Error ds
+      | Ok ([], failed) -> Error failed
+      | Ok (pages, failed) -> Ok (site_of ?origin pages, failed))
+
+let%test "sitemaps: every loc, unescaped, CDATA unwrapped; a sitemap is told from a page" =
+  sitemap_locs
+    "<urlset><url><loc> https://x.dev/a?b=1&amp;c=2 \
+     </loc></url><url><loc><![CDATA[https://x.dev/b]]></loc></url><url><loc></loc></url></urlset>"
+  = [ "https://x.dev/a?b=1&c=2"; "https://x.dev/b" ]
+  && is_sitemap "<sitemapindex><sitemap><loc>https://x.dev/s1.xml</loc></sitemap></sitemapindex>"
+  && is_sitemap "<?xml version=\"1.0\"?><urlset></urlset>"
+  && not (is_sitemap "<html><body><p>an &lt;urlset> explained</p></body></html>")
+
+(* The files a verdict is given for: each page read, and each a sitemap lists that did not answer. *)
+let files_of (site : Foreign.site) unread =
+  List.map (fun (p : Foreign.page) -> p.file) site.pages
+  @ List.filter_map
+      (fun (d : Diagnostic.t) -> Option.map (fun (l : Diagnostic.location) -> l.file) d.location)
+      unread
+
+let verdicts s =
+  let t = Hashtbl.create 64 in
+  List.iter
+    (fun (d : Diagnostic.t) ->
+      match d.location with
+      | Some l ->
+          let e, w = Option.value ~default:(0, 0) (Hashtbl.find_opt t l.file) in
+          Hashtbl.replace t l.file
+            (match d.severity with Severity.Error -> (e + 1, w) | Severity.Warning -> (e, w + 1))
+      | None -> ())
+    s.findings;
+  List.map
+    (fun f ->
+      let errors, warnings = Option.value ~default:(0, 0) (Hashtbl.find_opt t f) in
+      { file = f; errors; warnings })
+    (List.sort_uniq compare s.files)
+
 let url_site ?origin ?bytes target =
   (* Bytes given (a page on stdin with its URL): only what it loads is fetched. *)
   let page_response () =
@@ -123,128 +384,16 @@ let url_site ?origin ?bytes target =
         ]
     | None -> Fetch.get [ target ]
   in
-  let fail m =
-    Error
-      [
-        Rule.report Compile_rules.check_read m
-          ~fix:"Check that the URL answers with an HTML page, within lfm's limits (8 MiB a file).";
-      ]
-  in
+  let fail m = Error [ read_fail m ] in
   match page_response () with
   | [ { body = Error e; _ } ] -> fail (Printf.sprintf "%s did not answer: %s." target e)
   | [ { status; _ } ] when status < 200 || status >= 300 ->
       fail (Printf.sprintf "%s answered HTTP %d." target status)
-  | [ ({ body = Ok bytes; _ } as page) ] -> (
+  | [ { body = Ok xml; _ } ] when bytes = None && is_sitemap xml -> sitemap_site ?origin target xml
+  | [ ({ body = Ok b; _ } as page) ] -> (
       match Href.parse page.final with
       | Error _ -> fail (target ^ " is not a URL lfm check can read.")
-      | Ok final ->
-          (* --origin: a loopback dev server judged as the public origin it stands for. *)
-          let local_origin =
-            final.scheme ^ "://" ^ Href.host_string final
-            ^ match final.port with Some p -> ":" ^ string_of_int p | None -> ""
-          in
-          let public u =
-            match origin with
-            | Some o when String.starts_with ~prefix:local_origin u ->
-                let o =
-                  if String.ends_with ~suffix:"/" o then String.sub o 0 (String.length o - 1) else o
-                in
-                o
-                ^ String.sub u (String.length local_origin)
-                    (String.length u - String.length local_origin)
-            | _ -> u
-          in
-          let first = List.sort_uniq compare (references bytes final) in
-          let first = List.filteri (fun k _ -> k < Foreign.limits.files - 1) first in
-          let got = Fetch.get first in
-          let css =
-            List.filter
-              (fun (f : Lfm_native.Http.response) ->
-                Text.contains (String.lowercase_ascii f.content_type) "css"
-                || String.ends_with ~suffix:".css" f.url)
-              got
-          in
-          let second =
-            List.sort_uniq compare
-              (List.concat_map
-                 (fun (f : Lfm_native.Http.response) ->
-                   match (f.body, Href.parse f.final) with
-                   | Ok b, Ok base -> css_references b base
-                   | _ -> [])
-                 css)
-            |> List.filter (fun u -> not (List.mem u first))
-          in
-          let second =
-            List.filteri (fun k _ -> k < Foreign.limits.files - 1 - List.length first) second
-          in
-          let more = Fetch.get second in
-          let table = Hashtbl.create 64 and total = ref (String.length bytes) in
-          let images = Hashtbl.create 16 in
-          List.iter
-            (fun (f : Lfm_native.Http.response) ->
-              match f.body with
-              | Ok b
-                when f.status >= 200 && f.status < 300
-                     && !total + String.length b <= Foreign.limits.total ->
-                  total := !total + String.length b;
-                  Hashtbl.replace table (public f.url) b;
-                  if f.final <> "" then Hashtbl.replace table (public f.final) b;
-                  (* An image is one by its type, whatever its URL says (a CDN's ?w=800). *)
-                  if String.starts_with ~prefix:"image/" (String.lowercase_ascii f.content_type)
-                  then begin
-                    Hashtbl.replace images (public f.url) ();
-                    if f.final <> "" then Hashtbl.replace images (public f.final) ()
-                  end
-              | _ -> ())
-            (got @ more);
-          let key u =
-            match Href.parse u with Ok h -> Href.href (Href.without_fragment h) | Error _ -> u
-          in
-          let file u = Hashtbl.find_opt table (key u) in
-          let shipped u =
-            Option.map
-              (fun b ->
-                {
-                  Lfm_check.Page.bytes = String.length b;
-                  pixels =
-                    (match Lfm_check.Image_head.read b with
-                    | Some { format; size } when format <> Svg -> size
-                    | _ -> None);
-                })
-              (file u)
-          in
-          let is_style u = engine_loads ~image:(Hashtbl.mem images u) u in
-          let styles =
-            Hashtbl.fold
-              (fun u b acc ->
-                if is_style u then { Lfm_native.Style.url = u; data = b } :: acc else acc)
-              table []
-          in
-          Ok
-            {
-              Foreign.pages =
-                [
-                  {
-                    file = target;
-                    served = public page.final;
-                    bytes;
-                    charset = charset_of page.content_type;
-                    robots_header = page.robots;
-                  };
-                ];
-              file;
-              shipped;
-              made =
-                (fun u ->
-                  if String.starts_with ~prefix:"data:" u then Lfm_native.Provenance.of_data_url u
-                  else
-                    Option.fold ~none:Lfm_native.Provenance.Unknown
-                      ~some:Lfm_native.Provenance.of_string (file u));
-              styles;
-              (* Which other files exist is unknown here: a script's request for one is unverified. *)
-              paths = [];
-              sitemap = None;
-            })
+      | Ok _ -> Ok (site_of ?origin [ (target, page, b) ], []))
   | _ -> fail "The fetcher answered another number of files than asked."
 
 (* A text file: its prose through the copy rules. Without an lfm.json, the project's copy config and
@@ -266,7 +415,7 @@ let compiled ?profile ~par project =
 
 let text_file ?lang target =
   let fail ds =
-    { target; pages = 0; source = None; findings = ds; skipped = []; pages_seen = [] }
+    { target; pages = 0; source = None; findings = ds; skipped = []; pages_seen = []; files = [] }
   in
   let size = try (Unix.stat target).st_size with Unix.Unix_error _ -> 0 in
   if size > Foreign.limits.per_file then
@@ -296,6 +445,7 @@ let text_file ?lang target =
           source = None;
           findings = Lfm_check.Text_check.check ~file:target ?lang blocks;
           pages_seen = [];
+          files = [ target ];
           skipped =
             List.map
               (fun r -> (r, "a text file has no lfm.json for copyBans, copyRequires and copyAllow"))
@@ -308,7 +458,7 @@ let text_target t =
 
 let run ?(par = Lfm_par.sequential) ?origin ?source ?lang ?intensity target =
   let fail ds =
-    { target; pages = 0; source = None; findings = ds; skipped = []; pages_seen = [] }
+    { target; pages = 0; source = None; findings = ds; skipped = []; pages_seen = []; files = [] }
   in
   if
     (not (is_url target))
@@ -318,11 +468,20 @@ let run ?(par = Lfm_par.sequential) ?origin ?source ?lang ?intensity target =
   else if is_url target then
     match url_site ?origin target with
     | Error ds -> fail ds
-    | Ok site -> (
+    | Ok (site, unread) -> (
+        let pages = List.length site.pages in
         match source with
         | None ->
             let findings, pages_seen = Foreign.check_scored ~par ?intensity site in
-            { target; pages = 1; source = None; findings; skipped = without_source; pages_seen }
+            {
+              target;
+              pages;
+              source = None;
+              findings = unread @ findings;
+              skipped = without_source;
+              pages_seen;
+              files = files_of site unread;
+            }
         | Some src -> (
             let src = Fs.absolute src in
             match Lfm_site.Discover.discover Project.fs src with
@@ -345,18 +504,23 @@ let run ?(par = Lfm_par.sequential) ?origin ?source ?lang ?intensity target =
                     in
                     let configs = Hashtbl.create 64 in
                     List.iter (fun (path, c) -> Hashtbl.replace configs path c) built.configs;
-                    let served = (List.hd site.pages).served in
+                    let served = Hashtbl.create 16 in
+                    List.iter
+                      (fun (p : Foreign.page) -> Hashtbl.replace served p.file p.served)
+                      site.pages;
                     let config f =
-                      if f = target then Hashtbl.find_opt configs (output_of served) else None
+                      Option.bind (Hashtbl.find_opt served f) (fun s ->
+                          Hashtbl.find_opt configs (output_of s))
                     in
                     let findings, pages_seen = Foreign.check_scored ~par ?intensity ~config site in
                     {
                       target;
-                      pages = 1;
+                      pages;
                       source = Some src;
-                      findings = findings @ brief built;
+                      findings = unread @ findings @ brief built;
                       skipped = [];
                       pages_seen;
+                      files = files_of site unread;
                     })))
   else if not (Sys.file_exists target) then
     fail
@@ -400,6 +564,7 @@ let run ?(par = Lfm_par.sequential) ?origin ?source ?lang ?intensity target =
                 findings;
                 skipped = without_source;
                 pages_seen;
+                files = files_of site [];
               }
           | Some src -> (
               match Lfm_site.Discover.discover Project.fs src with
@@ -437,6 +602,7 @@ let run ?(par = Lfm_par.sequential) ?origin ?source ?lang ?intensity target =
                         findings = stale @ findings @ brief built;
                         skipped = [];
                         pages_seen;
+                        files = files_of site [];
                       })))
 
 (* ── Tests ── *)
@@ -552,3 +718,93 @@ let%test
           (fun (d : Diagnostic.t) ->
             List.mem (Rule_id.to_string d.rule) [ "build.stale"; "seo.indexability" ])
           checked.findings)
+
+(* A loopback server of fixed files, one request at a time, for the URL paths of lfm check. The
+   files are made from the server's base URL, which is known once it listens. *)
+let%fixture serve files f =
+  let sock = Unix.socket Unix.PF_INET Unix.SOCK_STREAM 0 in
+  Unix.setsockopt sock Unix.SO_REUSEADDR true;
+  Unix.bind sock (Unix.ADDR_INET (Unix.inet_addr_loopback, 0));
+  Unix.listen sock 16;
+  let base =
+    match Unix.getsockname sock with
+    | Unix.ADDR_INET (_, p) -> Printf.sprintf "http://127.0.0.1:%d" p
+    | _ -> ""
+  in
+  let files = files base in
+  let stop = Atomic.make false in
+  let answer c =
+    let buf = Bytes.create 8192 in
+    let n = Unix.read c buf 0 (Bytes.length buf) in
+    let path =
+      match String.split_on_char ' ' (Bytes.sub_string buf 0 n) with _ :: p :: _ -> p | _ -> "/"
+    in
+    let status, kind, body =
+      match List.assoc_opt path files with
+      | Some (kind, body) -> ("200 OK", kind, body)
+      | None -> ("404 Not Found", "text/plain", "gone")
+    in
+    let r =
+      Printf.sprintf
+        "HTTP/1.1 %s\r\nContent-Type: %s\r\nContent-Length: %d\r\nConnection: close\r\n\r\n%s"
+        status kind (String.length body) body
+    in
+    ignore (Unix.write_substring c r 0 (String.length r))
+  in
+  let server =
+    Domain.spawn (fun () ->
+        while not (Atomic.get stop) do
+          match Unix.select [ sock ] [] [] 0.02 with
+          | [], _, _ -> ()
+          | _ ->
+              let c, _ = Unix.accept sock in
+              (try answer c with Unix.Unix_error _ -> ());
+              Unix.close c
+        done)
+  in
+  Fun.protect
+    ~finally:(fun () ->
+      Atomic.set stop true;
+      Domain.join server;
+      Unix.close sock)
+    (fun () -> f base)
+
+let%test
+    "a sitemap URL is its pages, checked as one site with a verdict each; a listed page that does \
+     not answer is an error of its own [budget 1500ms: a served site of two pages]" =
+  let page title =
+    Printf.sprintf
+      {|<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>%s</title><link rel="stylesheet" href="/s.css"></head><body><main><h1>%s</h1><p>Words on the page.</p></main></body></html>|}
+      title title
+  in
+  serve
+    (fun base ->
+      [
+        ( "/sitemap.xml",
+          ( "application/xml",
+            Printf.sprintf
+              {|<?xml version="1.0"?><urlset><url><loc>%s/a/</loc></url><url><loc>%s/b/</loc></url><url><loc>%s/gone/</loc></url></urlset>|}
+              base base base ) );
+        ("/a/", ("text/html", page "Alpha"));
+        ("/b/", ("text/html", page "Beta"));
+        ("/s.css", ("text/css", "p{color:#222}"));
+      ])
+    (fun base ->
+      let s = run (base ^ "/sitemap.xml") in
+      let v = verdicts s in
+      s.pages = 2
+      && List.map (fun (x : verdict) -> x.file) v = [ base ^ "/a/"; base ^ "/b/"; base ^ "/gone/" ]
+      && List.exists (fun (x : verdict) -> x.file = base ^ "/gone/" && x.errors = 1) v
+      && List.exists
+           (fun (d : Diagnostic.t) ->
+             Rule_id.to_string d.rule = "check.read" && Text.contains d.message "HTTP 404")
+           s.findings)
+
+let%test
+    "a folder of more than 512 pages is read: the bytes bound a read, not the page count [budget \
+     600ms: 520 files written and read]" =
+  Lfm_testkit.with_temp_dir "lfm-many" @@ fun dir ->
+  for k = 0 to 519 do
+    Fs.write_atomic (Filename.concat dir (Printf.sprintf "p%d/index.html" k)) "<p>x</p>"
+  done;
+  match Foreign.folder dir with Ok site -> List.length site.pages = 520 | Error _ -> false

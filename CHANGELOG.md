@@ -12,6 +12,8 @@ Notable changes per release. Older releases: https://github.com/Anonyfox/lfm/rel
 
 - `lfm check <url>`, URL inputs of `lfm tools` and `lfm paper cite` fetch through rustls in lfm's Rust engine. Trust roots and proxies are found as before (`SSL_CERT_FILE`, the macOS keychains or the distribution's bundle; `HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY`), and the messages for bad certificates, timeouts and limits read the same. The macOS binary links only the system again (no GMP), and every command, each agent hook included, starts about 1.5 ms sooner.
 
+- `lfm check` reads sites of any number of pages: the 512-page limit is gone, and the 32 MiB total bounds a read (600 pages check in under 2 s). A sitemap URL checks every page it lists as one site, cross-page rules included, and a listed page that does not answer is reported at its URL. `--json` adds `verdicts`, each page's errors and warnings, and the headline counts the pages with errors.
+
 - Byte-exact embeds: markup between elements inside `{% raw %}…{% endraw %}` ships exactly as written, untouched by compaction and lfm's automatic repairs, and is still checked. A third-party badge or widget that must match its provider's snippet no longer needs swapping in after the build.
 
 - Link tagging: `linkParams` in `lfm.json` or `lfm-root.json` maps a URL prefix to query parameters, such as `{"https://buy.example/": {"src": "{{ page.path }}"}}`. lfm adds them to every matching link before checking the page, so the tagged links are the checked ones, and the compile report counts them. A parameter a link already has stays.

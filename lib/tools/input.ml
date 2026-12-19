@@ -34,99 +34,10 @@ let stdin_text () =
     set_binary_mode_in stdin true;
     go ()
 
-(* ── Sitemaps: a list of pages ── *)
-
-(* Every <loc> of a sitemap or a sitemap index, in order. *)
-let locs xml =
-  let rec go k acc =
-    match Text.find ~from:k xml "<loc>" with
-    | None -> List.rev acc
-    | Some i -> (
-        match Text.find ~from:(i + 5) xml "</loc>" with
-        | None -> List.rev acc
-        | Some j ->
-            let u = Lfm_html.Html.unescape (String.trim (String.sub xml (i + 5) (j - i - 5))) in
-            (* CDATA, as some generators write it. *)
-            let u =
-              if String.starts_with ~prefix:"<![CDATA[" u && String.ends_with ~suffix:"]]>" u then
-                String.sub u 9 (String.length u - 12)
-              else u
-            in
-            go (j + 6) (if u = "" then acc else u :: acc))
-  in
-  go 0 []
-
-let is_index xml = Text.contains xml "<sitemapindex"
-
-let sitemap_like s =
-  ext (match String.index_opt s '?' with Some k -> String.sub s 0 k | None -> s) = ".xml"
-
-(* Several sites as one: each page with what it loads. *)
-let merge (sites : F.site list) =
-  match sites with
-  | [ s ] -> s
-  | _ ->
-      let first f = fun u -> List.find_map (fun s -> f s u) sites in
-      {
-        F.pages = List.concat_map (fun (s : F.site) -> s.pages) sites;
-        file = first (fun (s : F.site) -> s.file);
-        shipped = first (fun (s : F.site) -> s.shipped);
-        made =
-          (fun u ->
-            Option.value ~default:Lfm_native.Provenance.Unknown
-              (List.find_map
-                 (fun (s : F.site) ->
-                   match s.made u with Lfm_native.Provenance.Unknown -> None | p -> Some p)
-                 sites));
-        styles =
-          (let seen = Hashtbl.create 64 in
-           List.concat_map
-             (fun (s : F.site) ->
-               List.filter
-                 (fun (f : Lfm_native.Style.file) ->
-                   if Hashtbl.mem seen f.url then false
-                   else (
-                     Hashtbl.replace seen f.url ();
-                     true))
-                 s.styles)
-             sites);
-        paths = List.sort_uniq compare (List.concat_map (fun (s : F.site) -> s.paths) sites);
-        sitemap = None;
-      }
-
-(* The pages a sitemap lists (an index's sitemaps followed once), each fetched with what it loads.
-   At most 512, as lfm check reads. *)
-let sitemap_pages ?origin ~fetch_text xml =
-  let urls =
-    if is_index xml then
-      List.concat_map (fun u -> match fetch_text u with Ok x -> locs x | Error _ -> []) (locs xml)
-    else locs xml
-  in
-  let urls = List.sort_uniq compare (List.filter is_url urls) in
-  let total = List.length urls in
-  let urls = List.filteri (fun k _ -> k < F.limits.files) urls in
-  match urls with
-  | [] -> fail "The sitemap lists no page." "Name a sitemap with <loc> entries, or a page."
-  | _ ->
-      let sites, failed =
-        List.fold_left
-          (fun (ok, bad) u ->
-            match I.url_site ?origin u with Ok s -> (s :: ok, bad) | Error ds -> (ok, ds @ bad))
-          ([], []) urls
-      in
-      if sites = [] then Error (List.rev failed)
-      else
-        let notes =
-          List.map (fun (d : Diagnostic.t) -> d.message) (List.rev failed)
-          @
-          if total > F.limits.files then
-            [
-              Printf.sprintf "The sitemap lists %d pages; the first %d were read." total
-                F.limits.files;
-            ]
-          else []
-        in
-        Ok (merge (List.rev sites), notes)
+(* A URL's pages (a sitemap's, or one), with each listed page that did not answer as a note. *)
+let noted =
+  Result.map (fun (s, (ds : Diagnostic.t list)) ->
+      (s, List.map (fun (d : Diagnostic.t) -> d.message) ds))
 
 let fetch_text url =
   match Lfm_compile.Fetch.get [ url ] with
@@ -225,7 +136,7 @@ let pages ?origin ?base input =
     | Ok bytes -> (
         match base with
         | None -> ok (alone bytes)
-        | Some b when is_url b -> Result.map (fun s -> (s, [])) (I.url_site ?origin ~bytes b)
+        | Some b when is_url b -> noted (I.url_site ?origin ~bytes b)
         | Some dir when Sys.file_exists dir && Sys.is_directory dir ->
             Result.map
               (fun s -> (s, []))
@@ -236,22 +147,14 @@ let pages ?origin ?base input =
               "Give --base the URL the page is served at, or the folder its files are in.")
   else if base <> None then
     fail "--base only applies to - (stdin)." "Remove --base; a file or URL resolves its own links."
-  else if is_url input then
-    if sitemap_like input then
-      match fetch_text input with
-      | Ok xml when Text.contains xml "<urlset" || is_index xml ->
-          sitemap_pages ?origin ~fetch_text xml
-      | Ok _ -> Result.map (fun s -> (s, [])) (I.url_site ?origin input)
-      | Error e -> fail (Printf.sprintf "%s did not answer: %s." input e) "Check the URL."
-    else Result.map (fun s -> (s, [])) (I.url_site ?origin input)
+  else if is_url input then noted (I.url_site ?origin input)
   else if not (Sys.file_exists input) then
     fail (input ^ " does not exist.") "Name an .html file, a folder of them, a URL, or - for stdin."
   else if Sys.is_directory input then Result.map (fun s -> (s, [])) (F.folder ?origin input)
   else if is_page input then Result.map (fun s -> (s, [])) (F.page_file ?origin input)
   else if ext input = ".xml" then
     match Fs.read input with
-    | Some xml when Text.contains xml "<urlset" || is_index xml ->
-        sitemap_pages ?origin ~fetch_text xml
+    | Some xml when I.is_sitemap xml -> noted (I.sitemap_site ?origin input xml)
     | _ -> fail (input ^ " is not a sitemap.") "Name a sitemap.xml, an .html file or a folder."
   else
     fail (input ^ " is not an HTML page.")
@@ -297,14 +200,6 @@ let texts inputs =
   (List.filter_map Result.to_option results, errors)
 
 (* ── Tests ── *)
-
-let%test "sitemaps: every loc, unescaped, CDATA unwrapped; an index is told apart" =
-  locs
-    "<urlset><url><loc> https://x.dev/a?b=1&amp;c=2 \
-     </loc></url><url><loc><![CDATA[https://x.dev/b]]></loc></url><url><loc></loc></url></urlset>"
-  = [ "https://x.dev/a?b=1&c=2"; "https://x.dev/b" ]
-  && is_index "<sitemapindex><sitemap><loc>https://x.dev/s1.xml</loc></sitemap></sitemapindex>"
-  && not (is_index "<urlset></urlset>")
 
 let%test "a page is read with what it loads, and what did not load is said" =
   Lfm_testkit.with_temp_dir "lfm-tools-input" (fun dir ->

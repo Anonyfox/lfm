@@ -20,9 +20,12 @@ type site = {
   sitemap : string option;
 }
 
-type limits = { per_file : int; total : int; files : int }
+(* What a read holds: a file, all files together (what memory follows: about 12 times the HTML once
+   parsed and styled, beside a fixed engine cost), and the files one page loads beside it. The
+   number of pages is no limit of its own. *)
+type limits = { per_file : int; total : int; references : int }
 
-let limits = { per_file = 8 lsl 20; total = 32 lsl 20; files = 512 }
+let limits = { per_file = 8 lsl 20; total = 32 lsl 20; references = 512 }
 
 let unreadable what =
   Error
@@ -83,10 +86,6 @@ let folder ?origin dir =
     let all = List.filter (fun r -> not (hidden r)) (Fs.files_under dir) in
     let html = List.filter is_page all in
     if html = [] then unreadable (dir ^ " holds no .html page.")
-    else if List.length html > limits.files then
-      unreadable
-        (Printf.sprintf "%s holds %d pages, more than lfm check reads (%d)." dir (List.length html)
-           limits.files)
     else
       let size rel =
         try (Unix.stat (Filename.concat dir rel)).st_size with Unix.Unix_error _ -> 0
@@ -415,7 +414,7 @@ let page_bytes ?origin ?(name = "") ~path bytes =
     |> List.filter (fun u -> not (List.mem u first))
     |> List.sort_uniq compare
   in
-  let loaded = List.filteri (fun k _ -> k < limits.files) (first @ second) in
+  let loaded = List.filteri (fun k _ -> k < limits.references) (first @ second) in
   let total = ref (String.length bytes) in
   let styles =
     List.filter_map

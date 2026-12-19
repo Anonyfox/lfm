@@ -2116,10 +2116,18 @@ next  fix the error above; lfm rules intensity.section explains it
 
 ### `check`, reports and exit codes — Decided (2026-12-06)
 
-Carry over: fetch limits and behaviour (redirects ≤ 5, 8 MiB per file, 32 MiB total, 512 files,
-8 concurrent, timeouts, `X-Robots-Tag`, content sniffing), the list of skipped rules when there is no
+Carry over: fetch limits and behaviour (redirects ≤ 5, 8 MiB per file, 32 MiB total, 512 files
+loaded by one page, 8 concurrent, timeouts, `X-Robots-Tag`, content sniffing), the list of skipped rules when there is no
 project, exit code 130 on interrupt, the per-deliverable report lines and summaries. The `--json` shapes of
 `compile` and `check` get a written schema and golden tests.
+
+A site's page count is no limit (decided 2026-12-19): memory follows the bytes (a fixed engine cost
+near 0.9 GB, then about 12 times each page's HTML), so the 32 MiB total is the one bound. 600 pages
+check in under 2 s. A URL that answers with a sitemap or sitemap index is every page it lists,
+fetched in rounds of 64 and refused once past the total, before the rest is read; the pages and what
+they load are fetched together, a shared stylesheet once. A listed page that does not answer is a
+`check.read` error at its URL, and the others are checked. `--json` gives `verdicts`, each page's
+errors and warnings, and the headline counts the pages with errors.
 
 ### Next steps and deploy notes — Decided (2026-12-06)
 
@@ -5187,8 +5195,9 @@ each host several libraries; C libraries build alongside them (section 10).
    - ~~*Verbatim regions and link tagging*~~: Decided with the owner and built 2026-12-19: a
      `{% raw %}` region between elements ships byte for byte; `linkParams` tags links before the
      checks (section 4).
-   - *Folder checks*: the 512-file fetch limit also refuses a local folder (Lab has 579 pages); no
-     sitemap or URL list input; no per-URL verdict.
+   - ~~*Folder checks*~~: Decided with the owner and built 2026-12-19: no page-count limit (the
+     32 MiB total bounds a read), a sitemap URL is its pages, `--json` has a verdict per page
+     (section 7).
    - *Rule groups for `lfm check`* (copy, seo, design), for consumers who check foreign HTML.
    - *Mixed sites*: foreign routes or mounted folders in the sitemap and link graph; `_shared/`
      components rendered for HTML lfm did not build.

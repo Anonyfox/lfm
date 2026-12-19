@@ -131,7 +131,9 @@ only in what their config and copy say.
 The whole site builds into `_output/`: every page at its path, shared files under `_assets/`, the
 sitemap and robots.txt generated from the page graph, each page dated by its own `updated` (only a
 page's `lfm.json` sets it, so a shared footer edit dates nothing). Deploy `_output/` as it is, once
-lfm reports 0 errors and 0 warnings and its next step says deploy.
+lfm reports 0 errors and 0 warnings and its next step says deploy. After deploying,
+`lfm check https://<site>/sitemap.xml` checks every live page it lists as one site; its `--json`
+gives each page's errors and warnings under `verdicts`.
 
 A second build of the same source, such as a preview with a test checkout and `noindex`, is a
 profile: `lfm compile --profile preview` merges `lfm-root.preview.json` and each page's

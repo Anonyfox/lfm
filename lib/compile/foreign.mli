@@ -22,10 +22,12 @@ type site = {
   sitemap : string option;
 }
 
-type limits = { per_file : int; total : int; files : int }
+type limits = { per_file : int; total : int; references : int }
 
 val limits : limits
-(** Section 7's fetch limits, for folders too: 8 MiB a file, 32 MiB of pages, 512 pages. *)
+(** Section 7's fetch limits, for folders and sitemaps too: 8 MiB a file, 32 MiB of pages, and 512
+    files loaded by one page. A site's number of pages is no limit: the bytes bound what a read
+    holds. *)
 
 val folder : ?origin:string -> string -> (site, Lfm_base.Diagnostic.t list) result
 (** Every [.html] file under a folder, each served at the origin plus its path ([a/index.html] at

@@ -83,7 +83,8 @@ page's research waits until there is a page to make. The steps, in order:
 - `lfm compile --strict-warnings` exits non-zero while any warning remains or a page has not been
   through research, design and implementation: the release gate.
 - `lfm check <url>` checks any page, built with lfm or not, with the same rules; `--source <folder>`
-  pairs a URL with its project.
+  pairs a URL with its project. A sitemap URL checks every page it lists as one site, and `--json`
+  gives each page's verdict.
 
 ## Rules
 
