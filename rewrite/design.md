@@ -1819,9 +1819,9 @@ spreadsheets stay `workbook.json`.
 4. **An independent second opinion for each claim:**
    - **Formulas**: **Formualizer** (Rust, MIT/Apache) recalculates our `.xlsx` bytes with its own parser
      and must agree with our evaluator cell by cell. It replaces the LibreOffice CSV pass.
-   - **Fit**: **harfrust** and the **ICU4X segmenter** shape text with the embedded font and lay it out
-     with PowerPoint's and Word's insets and line-height rules. This generalises today's 2.2 ms deck check
-     to every box in docx and pptx.
+   - **Fit**: the print's layout by Blitz (Parley, harfrust, the ICU4X segmenter) with the embedded
+     faces, every box measured against its height with PowerPoint's and Word's line-height rules
+     (deck.md 5). This replaced Go's width arithmetic for every box in docx and pptx.
    - **docx**: **rdocx** reads our files as an outside parser would and lays them out; it must accept
      them.
    - **Google Sheets**: an allowlist lint over each formula's syntax tree, dated in the repository.
@@ -1887,13 +1887,16 @@ Measured 2026-12-06 in `spike/office-probe` on the 22 `.xlsx` files Go lfm built
   it).
 - **Formualizer recalculation: mean 19 ms a workbook, worst 62 ms** (files with the dimension fixed),
   reading the package from disk. All formulas evaluate without errors; in 19 workbooks every cached value
-  lfm wrote agrees. In three example workbooks 7–8 cached values differ: either lfm's evaluator or
-  Formualizer is wrong there, to be settled cell by cell before the port.
+  lfm wrote agrees. In three example workbooks 7–8 cached values differ. Settled cell by cell
+  (spreadsheet.md 2): all are `PMT` and the cells reading it, apart in the 13th to 14th significant
+  digit, so the comparison is at a relative 1e-12.
 - **Against the budget** (an Office file with all four layers ≤ 20 ms, C1): the mean fits the
   recalculation alone, the worst does not. Recalculation runs only for changed workbooks (6.6, Budgets) and
   in parallel; handing Formualizer the in-memory parts instead of the file, and profiling the worst
   workbook, are the next steps.
-- **Not yet measured:** the layout fit layer.
+- **The fit layer**, measured when it was built: Blitz lays out the print itself (Parley, with
+  harfrust shaping and ICU4X line breaking under it), so the fit check and the print cannot disagree
+  (deck.md 5, document.md); it costs no pass of its own beyond the print's layout.
 
 #### One spine for every deliverable — Built (2026-12-13)
 

@@ -16,12 +16,11 @@
   (glob_files ../../bench/*.ml)
   (glob_files_rec ../../lib/*.html)
   (glob_files_rec ../../lib/*.tmpl)
-  (glob_files_rec ../../testdata/lfm.json)
   (glob_files ../e2e/*.sh)
-  (glob_files_rec ../../testdata/*.tmpl)
-  (glob_files_rec ../../testdata/*.html)
-  (glob_files_rec ../../internal/*.tmpl)
-  (glob_files_rec ../../internal/*.html))
+  ; Go lfm's own templates and configs, kept as parser inputs after its tree left the repository.
+  (glob_files_rec go-lfm/lfm.json)
+  (glob_files_rec go-lfm/*.tmpl)
+  (glob_files_rec go-lfm/*.html))
  (action
   (with-stdout-to
    %{target}
