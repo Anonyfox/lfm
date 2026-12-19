@@ -106,8 +106,8 @@ let check_read =
     ~help:
       "Errors when lfm check cannot read its target: a folder or file that does not exist or \
        cannot be opened, a URL that does not answer, or more than its limits (8 MiB a file, 32 MiB \
-       of pages, 512 pages). Nothing else was checked. Point lfm check at the built page or the \
-       site's output folder."
+       of pages in all). Nothing else was checked. Point lfm check at the built page or the site's \
+       output folder."
 
 let engine =
   Rule.define "build.engine" "lfm's linked engines answer every request."

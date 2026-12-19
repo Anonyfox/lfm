@@ -5,8 +5,8 @@ let input =
   Rule.define "tools.input" "A tool's input is one it can read."
     ~help:
       "Errors when the file, folder, URL or stdin a tool was given cannot be read, is not the kind \
-       of input the tool takes, or exceeds lfm's limits (8 MiB a file, 32 MiB in all, 512 pages). \
-       Nothing was done. The message says which and why."
+       of input the tool takes, or exceeds lfm's limits (8 MiB a file, 32 MiB in all). Nothing was \
+       done. The message says which and why."
 
 let output =
   Rule.define "tools.output" "A tool writes where it is told to."
