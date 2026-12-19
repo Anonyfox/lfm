@@ -31,6 +31,10 @@ val doc : string -> string option
 (** What a dotted key means: its own line when it has one (a kind's [sell], [path], [offer], the
     bundle's keys), else its top-level key's; [None] for a key lfm does not know. *)
 
+val nested : (string * string) list
+(** Nested keys with a line of their own ([deliverables.*.sell], the bundle's keys), as dotted
+    patterns where [*] is any one segment, with that line. *)
+
 val describe : string -> (string * (string * string) list) option
 (** A dotted key the schema knows, set or not: its top key's documentation and what it takes, as
     [(field, shape)] for an object, or one [("", shape)] for a value. [None] for a key lfm does not

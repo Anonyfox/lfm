@@ -24,6 +24,8 @@
   (backend fennec_hunt_runner)
   (deps
    (glob_files ../paper/testdata/*.json)
-   (glob_files ../paper/testdata/*.xml)))
+   (glob_files ../paper/testdata/*.xml)
+   ../../docs/config.md
+   ../../docs/rules.md))
  (preprocess
   (pps fennec_hunt_ppx)))

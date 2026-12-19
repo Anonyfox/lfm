@@ -18,7 +18,7 @@ let split_first (loc : loc) body =
 
 let banned =
   [
-    ("macro", "Make it a component: a folder in _shared/ (section 5.3).");
+    ("macro", "Make it a component: a folder in _shared/ that templates call by its name.");
     ("include", "Make it a component and call it.");
     ("import", "Components are in scope everywhere; remove the import.");
     ("from", "Components are in scope everywhere; remove the import.");

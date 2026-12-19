@@ -183,7 +183,8 @@ let spec =
       "Bundling: dynamic (default), compact (one file per page) or efficient (no inlining)." );
     ( "intensity",
       One_of (List.map Intensity.to_string Intensity.all),
-      "How rich every section must be (section 14); pages only raise it." );
+      "How rich every section of the page must be: restrained, balanced or immersive; pages only \
+       raise it." );
     ( "offers",
       Map_of offer,
       "Named offers: sku, name, checkout URL, price {amountMinor, currency}, Stripe snapshot." );
@@ -194,7 +195,10 @@ let spec =
     ( "seller",
       Object_k [ ("name", String_k); ("imprint", String_k) ],
       "Who sells: printed in deliverables and download pages." );
-    ("jsonld", Any, "Structured data emitted into <head>; its strings are templates (5.7).");
+    ( "jsonld",
+      Any,
+      "Structured data emitted into <head>; its strings are templates, so a value can read page \
+       and site." );
     ( Key.mounts,
       Path_map (Object_k [ ("folder", String_k); ("sitemap", String_k) ]),
       "Paths of the host lfm does not build: {\"/docs/\": {\"folder\": \"../docs/dist\"}} ships a \
