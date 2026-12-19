@@ -191,7 +191,7 @@ Notable changes per release. Older releases: https://github.com/Anonyfox/lfm/rel
   duplicate sentences and uniform rhythm; leaked generation instructions and
   workspace paths are errors. `copy.tells` keeps its stock phrases; direct reveals
   use `copy.reveal`. `build.validation.copyAllow` needs a reason; HTML
-  `data-slop-skip` exempts verbatim text. See [copy rules](docs/copy-rules.md).
+  `data-slop-skip` exempts verbatim text. See the copy rules in [docs/rules.md](docs/rules.md).
 - Copy sentence checks exclude unterminated source labels and data rows, and
   preserve numbers when comparing repeated sentences.
 - LibreOffice conversion uses Linux’s built-in Unicode locale so sheet names

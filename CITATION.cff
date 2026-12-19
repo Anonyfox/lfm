@@ -2,7 +2,7 @@ cff-version: 1.2.0
 message: If you use lfm in your work, please cite it as below.
 type: software
 title: "lfm: landing pages your coding agent researches, builds and ships checked"
-abstract: "Agent-first landing page compiler: one Go binary plus skills that make coding agents research real buyers and ship one checked, fast static page."
+abstract: "Agent-first compiler for landing pages, sites and the digital products they sell: one binary plus skills that make coding agents research real buyers and ship checked, fast static pages."
 authors:
   - family-names: Stroh
     given-names: Maximilian

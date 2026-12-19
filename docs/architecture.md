@@ -1,85 +1,106 @@
 # Architecture
 
-`lfm` is one Go binary. `cmd/lfm` only wires signals and exit codes; everything else lives in `internal/`,
-one package per responsibility, each testable on its own.
+lfm is one binary: OCaml 5 for the compiler, the checks and every command, linked with two native
+engines, Rust (layout, painting, CSS, images, PDF, TLS) and Go (esbuild). The design and its decisions
+are in [spec/design.md](../spec/design.md); each product has a spec of its own in `spec/`. This page is
+the map.
 
-## Packages
+```
+bin/            main.ml: argv to Lfm_cli; startup.c routes the agent hook before OCaml starts
+lib/<name>/     one library per responsibility (lfm_<name>), each with .mli files and inline tests
+native/rust/    the engine crate (lfm-native) and the crates it vendors (Stylo, in vendor/)
+native/go/      esbuild behind the same request frames
+native/ensure.sh  builds or fetches the engine archives once per version key, outside _build
+test/           end-to-end runs of the built binary (e2e) and the template corpus (tmpl)
+bench/          product budgets, run on the release build (dune build @bench)
+train/          how copy.machine's models and the reader data were fitted
+release/        release builds, archives and publishing; notices/ writes THIRD_PARTY_NOTICES.txt
+spec/           the design and the product specs
+```
 
-| Package | Responsibility |
+## Libraries
+
+Dependencies point one way. Each row uses only rows above it; a row's libraries build independently.
+
+```
+lfm_testkit, lfm_tty
+lfm_base
+lfm_html, lfm_palette, lfm_par, lfm_research, lfm_vocab
+lfm_concept, lfm_native, lfm_tmpl
+lfm_lang, lfm_site
+lfm_check, lfm_office
+lfm_deliver
+lfm_book, lfm_bundle, lfm_deck, lfm_document, lfm_paper, lfm_printable, lfm_spreadsheet
+lfm_compile, lfm_skills
+lfm_agent, lfm_migrate, lfm_tools
+lfm_dev
+lfm_cli
+```
+
+| Library | Holds |
 | --- | --- |
-| `cli` | Commands, flag parsing, help texts and how results read in a terminal. |
-| `term` | Color detection, wrapping, padding and human units. No knowledge of lfm. |
-| `project` | The fixed layout, the source boundary every read goes through, and `lfm.json` loading. |
-| `scaffold` | The embedded starter project written by `lfm init`. |
-| `skills` | Agent Skills embedded in the binary, rendered with its facts, stamped, installed and found on disk. |
-| `slop` | Shared embedded DE/EN copy patterns, language selection, editorial thresholds and justified exceptions; used by page checks and standalone text/Markdown checks. |
-| `aitext` | The AI-text estimate: language-agnostic features (burstiness, punctuation, lexical diversity, compression against model-written text, repetition) plus the habits and fillers of eight western languages, scored by models fitted on labelled human and generated text in those languages. Used by `copy.machine` and the book's prose checks. |
-| `deliver` | What every deliverable shares: the unlisted download path, file names, prices, the download page. |
-| `pdfx` | Reads and stamps the PDFs Chrome prints: page counts, outline targets, transparency, the input key that lets a compile reuse a print. |
-| `printable` | The printable deliverable: its concept, the page template and generators (calendar, bingo, word search, sudoku, maze), page checks per edition, listing images and the store guides. |
-| `formula` | The spreadsheet formula language: placeholders, parsing, printing to the stored syntax, the portable functions and an evaluator with Excel semantics. |
-| `spreadsheet` | The spreadsheet deliverable: its concept and workbook, layout per edition, computing and checking every formula, the Excel files, previews, the LibreOffice check, the start PDF, listing images and store guides. |
-| `deck` | The slide deck deliverable: the concept, Markdown decks per language, the slide model and its font-measured fit check, the .pptx writer with master, layouts, notes and embedded fonts, the Chrome prints of slides, notes and quiz sheets, previews, start guides, listing images and store guides. |
-| `typeface`, `theme`, `markup` | What the editable deliverables share: font files read, measured and embedded (ODTTF, EOT); the Look a concept decides on a typesetting base, color checks and the Office theme part; the Markdown source model with its directives and typography. |
-| `document` | The editable document deliverable: the concept and its Look, Markdown sources per language, font inspection and embedding, the .docx writer, previews, the print check, start guides, listing images and store guides. |
-| `office` | Runs LibreOffice headless (finds it, converts a batch in one run) and, on a Mac, drives Microsoft Word and Excel to open, print and recalculate files, catching repair prompts in their logs. |
-| `ooxml` | Puts every Office Open XML part into the order the schemas require, which Word and Excel enforce, and runs Microsoft's Open XML SDK validator in tests. |
-| `bundle` | Two or more deliverables sold together: its config and units, listing, download page, hero image and shop packages. |
-| `book` | The book deliverable: its concept, chapter, prose and listing checks, the EPUB, the print documents, the cover wrap and the download page, and the store packages per channel. |
-| `compile` | The compile lifecycle and the assemble stage: bundling with esbuild, packing, images, fonts, hints. |
-| `research` | Parses, checks and summarizes the two research files. |
-| `concept` | Parses `concept.md`, the design handover, and checks it against the research. |
-| `color`, `stock` | Color parsing, OKLab distance and WCAG contrast; the stock values of generated pages. |
-| `templatecheck` | Static analysis of templates against the actual config values, then rendering. |
-| `urlcheck` | URL syntax, the named-URL registry and destination matching across config, template and output. |
-| `commercecheck` | The optional offer and Stripe checkout contract in config. |
-| `jsonldcheck` | Offline JSON-LD expansion with a bundled Schema.org context. |
-| `pageread` | Reads a built URL or confined local page and its resources for [page checks](check.md). |
-| `check` | Every check on the final document: one parse, many rules, one report. |
-| `fontcheck`, `imaging` | Bounded inspection of font containers and image headers, without decoding. |
-| `htmlcompact` | Syntax-only HTML compaction, proven by comparing parsed trees. |
-| `dataurl` | Data URL encoding and decoding. |
-| `zipx` | The one ZIP writer behind every EPUB, Office file and download: sizes in every header, no data descriptors or extra fields, flagged UTF-8 names, a fixed time, and the input-key stamp in the comment. |
-| `paper` | The paper sizes editable files print on, and which a language prints on by default. |
-| `buildid` | The identity of the running lfm build, part of every built file's key, so an upgrade rebuilds files but keeps prints. |
-| `htmlx`, `jsonsrc`, `diagnostic` | Shared node helpers, JSON source locations, and the finding format. |
-| `cache`, `scratch` | Bounded persistent artifacts and owned temporary working directories. |
-| `release` | Headless Chrome for critical CSS, the runtime probe and the frame-by-frame layout audit, and Lighthouse. |
-| `serve` | The preview server, the polling watcher and live reload. |
-| `golden`, `testtmp`, `testproject` | For tests only: manifests of whole outputs held to `testdata/golden` (`LFM_UPDATE_GOLDEN=1` rewrites them), a temp directory of their own for browser-backed tests, and a project per deliverable for the compile and report tests. |
+| `lfm_base` | Diagnostics, rules and their IDs, JSON with source positions, UTF-8, language tags, files through `Fs`, ZIP and deflate, reports |
+| `lfm_par` | The pool of domains every per-page and per-file stage runs on |
+| `lfm_tty` | Terminal capabilities, colour, width and hyperlinks |
+| `lfm_native` | The bridge to the engines: style and layout (Blitz), HTML5, CSS, images, print and PDF, math, citations, XSD, regex, watch and HTTP with TLS |
+| `lfm_html` | The typed tree of the pages lfm builds, and its one serialiser |
+| `lfm_tmpl` | The Jinja subset: lexer, parser, input inference, formatter, renderer |
+| `lfm_lang`, `lfm_vocab` | Language data, the copy engine, copy.machine (the AI-text estimate), typography and Markdown |
+| `lfm_research`, `lfm_concept` | The research files and `concept.md`: their grammar, checks and summaries |
+| `lfm_site` | Discovery, the config schema, inheritance with origins, the page graph |
+| `lfm_palette` | Colour maths (OKLCH, contrast) and the stock values of generated pages |
+| `lfm_check` | The rule catalogue over pages: facts once per page, one walk for every element rule, Lighthouse, site rules |
+| `lfm_office` | What documents, decks and papers share: faces, themes, papers, the OOXML package check |
+| `lfm_deliver` | What every deliverable shares: settings, listings, shops, the download page and archive |
+| `lfm_book` … `lfm_spreadsheet` | One library per product; `lfm_bundle` packages several |
+| `lfm_compile` | The pipeline, assets, verify, publish, the `.lfm/` cache and lock, `lfm check`'s reader |
+| `lfm_agent`, `lfm_dev`, `lfm_skills`, `lfm_tools`, `lfm_migrate` | The agent hook, the dev server, the skills, `lfm tools`, `lfm migrate` |
+| `lfm_cli` | Commands, arguments, reports and exit codes: the only place that knows argv |
+| `lfm_testkit` | Helpers only tests use; release builds do not link it |
 
-Dependencies point one way, in layers: `cli` drives `pageread`, `serve`, `compile`, `scaffold` and `skills`; `pageread` builds inputs for `check` and `release`; `compile`
-drives the checkers, `research`, `concept` and `release`; everything may use the shared base (`project`, `diagnostic`,
-`htmlx`, `jsonsrc`, `term`). Checkers never import `compile`, and nothing imports `cli`.
+Three rules keep the libraries honest:
+
+- **Reads go through `Fs`**, so a stage knows every file it read and a compile can publish only if none
+  changed meanwhile. The engines receive bytes in request frames, never paths to open.
+- **Writes and other effects belong to the commands.** Core libraries never open files, processes or
+  sockets themselves; the test framework's ppx rejects it at build time.
+- **Rules read typed facts.** `Ctx.Fact.v` declares a fact once; `Ctx.Fact.get` computes it on first use
+  and shares it for the rest of that page.
 
 ## The lifecycle
 
-`compile.Compile` runs load, prepare, assemble, optimize, finalize, verify, deliver, audit and publish in that order
-(see [compiling](compiling.md)). Two rules keep it predictable:
+`Lfm_compile` runs discover, load, analyse, render, bundle, assemble, check, deliver and publish (see
+[compiling](compiling.md)). Everything reports through `Diagnostic.t`: a rule ID, one severity,
+a location, a message and a fix, so a user sees one kind of report whatever went wrong. Output stays in
+memory until the checks pass; publish builds it aside and exchanges it with the live folder.
 
-- **Everything reports through `diagnostic.Diagnostic`.** A finding has a rule ID, severity, location,
-  message and a hint saying how to fix it. Operational failures become the required `build.failed` rule, so
-  a user sees one consistent report whatever went wrong.
-- **Nothing touches the project before verify passes.** Emitted files are kept in memory; publish writes
-  them next to `output/` and swaps them in with renames.
+The page lfm renders is a typed tree, not a string. The assemble repairs and every check work on that
+tree, and it is serialised once, so the bytes checked are the bytes shipped. `lfm check` reads foreign
+pages with html5ever into the same facts.
 
 ## Adding a check
 
-1. Pick the stage that has the facts: config and template problems belong in `templatecheck`,
-   `urlcheck` or `commercecheck`; everything visible in the final HTML belongs in `check`.
-2. Register the rule with an ID (`family.name`), a one-line summary and help that explains what triggers
-   it, why it matters and how to resolve it. `TestCatalogRulesHaveStandardHelp` enforces the format.
-3. Every diagnostic carries a message stating the observed problem and a hint with the concrete fix.
-4. Test the rule on the smallest HTML or template that triggers it, and on the nearest legitimate case
-   that must stay quiet.
+1. Find the family: each is one module in `lib/check/` (`seo_rules.ml`, `a11y_rules.ml` …) with a static
+   list of checks, all listed in `Catalogue.checks`.
+2. Define the rule with `Rule.define "family.name" ~severity` (one severity per rule), a one-line
+   summary and help that says what triggers it, why it matters and how to fix it.
+3. Add the check with `Check.elements`, `Check.each` or `Check.page`, saying where it holds
+   (`Both`, `Screen why` or `Paper`). Each finding states what was observed and the concrete fix.
+4. Test the smallest page that triggers it and the nearest legitimate page that must stay quiet.
 
-Rules report; they never rewrite the page. Automatic repairs (image sizes, social image dimensions,
-favicons, resource hints) belong in the assemble stage, where they are visible in the compile report.
+Catalogue invariants (unique IDs, standard help, every reported ID registered, every family's checks
+listed) are inline tests. Rules report; they never rewrite the page. Automatic repairs (image sizes,
+favicons, resource hints) belong to the assemble stage, where the compile report lists them.
+
+After a change to rules or config keys, `LFM_UPDATE_DOCS=1 dune test lib/cli` rewrites
+[rules.md](rules.md) and [config.md](config.md); the tests fail while they are stale.
 
 ## Testing
 
-`go test ./...` runs everything; browser-backed tests skip when Chrome is missing, and `-short` skips them
-explicitly. Parsers and analyzers that read untrusted input have fuzz targets (`go test -list Fuzz ./...`).
-Golden manifests pin every deliverable's output byte for byte, and an allocation budget in `compile` holds
-an ordinary compile to its memory. `BenchmarkCompile` in `compile` tracks compile speed, optionally on any
-project via `LFM_BENCH_DIR`.
+Tests sit beside the code as `let%test` and `let%prop` (property tests over generated input) and run with
+`dune test`. Each has a budget of 50 ms; a slower one names its budget and why
+(`[budget 150ms: seventeen pages styled]`), so slow tests are deliberate. Parsers and analysers of
+author or LLM input carry property tests that feed them arbitrary text. `test/e2e` runs the built
+binary in fresh processes; `bench/` holds product budgets (compile, check, deliverables, idle CPU) run
+on the release build. Where an output is easier to review than to assert (charts, workbooks), a golden
+file pins it byte for byte; `LFM_UPDATE_GOLDEN=1` rewrites it for review.

@@ -20,7 +20,7 @@ body:
     id: version
     attributes:
       label: Version
-      description: Output of `lfm --version`.
+      description: The first two lines of `lfm version`.
     validations:
       required: true
   - type: input

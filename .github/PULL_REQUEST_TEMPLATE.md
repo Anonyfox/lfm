@@ -4,6 +4,6 @@
 
 ## Checklist
 
-- [ ] The checks in [CONTRIBUTING.md](../CONTRIBUTING.md) pass locally (gofmt, vet, staticcheck, `go test -race ./...`)
+- [ ] The checks in [CONTRIBUTING.md](../CONTRIBUTING.md) pass locally (`dune build @fmt`, `dune build`, `dune test`, and the engines' tests when they changed)
 - [ ] Tests cover the change
 - [ ] Docs and help texts match the new behaviour

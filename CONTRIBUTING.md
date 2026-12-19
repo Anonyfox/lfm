@@ -1,35 +1,49 @@
 # Contributing
 
-Go 1.26 or newer. Chrome or Chromium is optional; browser-backed tests skip without it.
-Compiler and CLI tests use a local Lighthouse fixture; release commands require an installed Lighthouse.
+You need OCaml 5.4 with opam, plus the toolchains the engines pin: Rust 1.95
+(`native/rust/rust-toolchain.toml`) and Go 1.26.9 (`native/go/go.mod`). No browser is needed for
+anything.
 
 ```sh
-go build ./cmd/lfm          # the binary
-go test ./...               # everything, including browser tests
-go test -short ./...        # without browser tests
-go vet ./... && go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
+opam install . --deps-only --with-test     # OCaml libraries
+opam install ocamlformat.0.29.0            # the formatter dune fmt runs
+dune build                                 # the engines build once per version key, then lfm
+dune test                                  # every test
+dune fmt                                   # format; CI runs dune build @fmt
 ```
 
-[Architecture](docs/architecture.md) maps the packages and explains how to add a check. CI runs lint,
-race-enabled tests on Linux and macOS, every fuzz target briefly, cross-compiles and a release check.
-Tags `vX.Y.Z` publish binaries for macOS and Linux through GoReleaser.
+The first `dune build` runs `native/ensure.sh`, which fetches the engine archives for the current
+version key from the repository's releases, or builds them with cargo and go (a few minutes). They
+live in `native/_prebuilt/`, outside `_build`, so `dune clean` keeps them.
 
-## Fuzzing
-
-Every parser and analyzer that reads author or LLM input has native Go fuzz
-targets (`FuzzXxx` in `*_test.go`). Their seed corpora and every minimized
-crash under `testdata/fuzz/` run as ordinary tests with `go test ./...`.
-
-To fuzz every target briefly, as CI does:
+Before you open a pull request:
 
 ```sh
-for pkg in $(go list ./internal/...); do
-  for name in $(go test -list '^Fuzz' "$pkg" | grep '^Fuzz'); do
-    go test -run '^$' -fuzz "^$name\$" -fuzztime 5s "$pkg" || exit 1
-  done
-done
+dune build @fmt && dune build && dune test
+dune build --profile release --build-dir "$PWD/_build-release" @bench    # product budgets
+(cd native/rust && cargo test --locked && cargo clippy --locked -p lfm-native --all-targets -- -D warnings)
+(cd native/go && go vet ./... && go test ./...)
 ```
 
-Raise `-fuzztime` (e.g. `5m`) to work on one target. A failure writes its input
-to `testdata/fuzz/FuzzXxx/`: fix the root cause and commit that file as the
-regression case.
+[Architecture](docs/architecture.md) maps the libraries and explains how to add a check. CI runs the
+same steps on Linux. Tags `vX.Y.Z` publish binaries for macOS and Linux through `release/`.
+
+## Tests
+
+Tests sit beside the code (`let%test`, `let%prop`) and each must finish in 50 ms; a slower one names its
+budget and the reason in its title. Every parser and analyser of author or LLM input has property tests
+over arbitrary input. Test the smallest triggering case and the nearest legitimate case that must
+stay quiet.
+
+## Generated files
+
+- `docs/config.md` and `docs/rules.md`: `LFM_UPDATE_DOCS=1 dune test lib/cli`.
+- `THIRD_PARTY_NOTICES.txt`: `dune exec release/notices/notices.exe` after a dependency or bundled data
+  changes; a test fails while it is stale.
+- `lib/check/lighthouse_data.ml`: `scripts/lighthouse-data.mjs`, when Lighthouse is upgraded.
+
+## Dependencies
+
+A new OCaml package, crate or Go module needs a reason in its pull request: what it does that lfm
+cannot do well itself, and what it costs in binary size and build time. Every dependency's licence ends
+up in `THIRD_PARTY_NOTICES.txt`.
