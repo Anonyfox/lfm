@@ -17,6 +17,7 @@ type kind =
           deliverables, several of one kind. *)
   | Map_of of kind
   | Url_map of kind  (** A map keyed by https URL prefixes. *)
+  | Path_map of kind  (** A map keyed by folder paths of the site: [/docs/]. *)
   | List_of of kind
   | Any
 
@@ -145,6 +146,7 @@ let bundle =
 module Key = struct
   let url = "url"
   let link_params = "linkParams"
+  let mounts = "mounts"
   let trailing_slash = "trailingSlash"
   let assets = "assets"
   let pages = "pages"
@@ -188,6 +190,11 @@ let spec =
       Object_k [ ("name", String_k); ("imprint", String_k) ],
       "Who sells: printed in deliverables and download pages." );
     ("jsonld", Any, "Structured data emitted into <head>; its strings are templates (5.7).");
+    ( Key.mounts,
+      Path_map (Object_k [ ("folder", String_k); ("sitemap", String_k) ]),
+      "Paths of the host lfm does not build: {\"/docs/\": {\"folder\": \"../docs/dist\"}} ships a \
+       folder there as it is, its pages linked and in the sitemap; {\"/app/\": {\"sitemap\": \
+       \"/app/sitemap.xml\"}} is a route another server answers, its sitemap in robots.txt." );
     ( Key.link_params,
       Url_map (Map_of String_k),
       "Query parameters added to every link that starts with a URL prefix, before the checks: \
@@ -252,6 +259,7 @@ let rec shape = function
   | Object_k fields | Products fields -> "{ " ^ String.concat ", " (List.map fst fields) ^ " }"
   | Map_of k -> "names to " ^ shape k
   | Url_map k -> "https URL prefixes to " ^ shape k
+  | Path_map k -> "folder paths such as /docs/ to " ^ shape k
   | List_of k -> "a list of " ^ shape k
   | Any -> "any JSON"
 
@@ -324,7 +332,7 @@ let describe path =
                 match kind with
                 | Object_k fields -> Option.bind (List.assoc_opt part fields) (fun k -> walk k more)
                 | Products fields -> Option.bind (product_field fields part) (fun k -> walk k more)
-                | Map_of k | Url_map k -> walk k more
+                | Map_of k | Url_map k | Path_map k -> walk k more
                 | Any -> Some Any
                 | _ -> None)
           in
@@ -337,7 +345,7 @@ let describe path =
             (walk kind rest))
 
 (* Keys that hold for the whole site, so in a site only lfm-root.json sets them. *)
-let site_wide = [ Key.url; Key.trailing_slash; Key.assets ]
+let site_wide = [ Key.url; Key.trailing_slash; Key.assets; Key.mounts ]
 
 (* Keys that describe one page: in a site, lfm-root.json would give every page the same value. *)
 let page_only = [ Key.updated; Key.translation_key ]
@@ -546,6 +554,29 @@ let rec check path kind (c : Config.t) =
             { value = String k; origin = m.key_origin }
           @ check (path ^ "." ^ k) kd m.v)
         l
+  | Path_map kd, Object l ->
+      List.concat_map
+        (fun (k, (m : Config.member)) ->
+          let ok =
+            String.length k > 2
+            && k.[0] = '/'
+            && k.[String.length k - 1] = '/'
+            && (not (String.contains k '?'))
+            && (not (String.contains k '#'))
+            && (not (List.mem ".." (String.split_on_char '/' k)))
+            && not (String.starts_with ~prefix:"/_assets/" k)
+          in
+          (if ok then []
+           else
+             [
+               Rule.report Base_rules.config_invalid ~at:(Config.location m.key_origin)
+                 (Printf.sprintf "%s key %s must be a folder path of the site, such as /docs/." path
+                    (Text.quote k))
+                 ~fix:"Write it with a slash at each end, below the root and outside /_assets/.";
+             ])
+          @ check (path ^ "." ^ k) kd m.v)
+        l
+  | Path_map _, _ -> bad "an object of folder paths" "Write it as {\"/docs/\": { … }}."
   | Url_map _, _ ->
       bad "an object of URL prefixes" "Write it as {\"https://shop.example/\": { … }}."
   | List_of kd, Array l -> List.concat_map (check (path ^ "[]") kd) l

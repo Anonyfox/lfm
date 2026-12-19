@@ -135,6 +135,12 @@ lfm reports 0 errors and 0 warnings and its next step says deploy. After deployi
 `lfm check https://<site>/sitemap.xml` checks every live page it lists as one site; its `--json`
 gives each page's errors and warnings under `verdicts`.
 
+Parts of the host lfm does not build are `mounts` in `lfm-root.json`, keyed by their path:
+`{"/docs/": {"folder": "../docs/dist"}}` ships that folder at `/docs/` as it is (never checked or
+rewritten), its pages valid link targets and in the sitemap; `{"/app/": {"sitemap":
+"/app/sitemap.xml"}}` is a route another server answers, links under it pass and its sitemap joins
+robots.txt. A page lfm builds inside a mount is an error. Build the mounted folder before compiling.
+
 A second build of the same source, such as a preview with a test checkout and `noindex`, is a
 profile: `lfm compile --profile preview` merges `lfm-root.preview.json` and each page's
 `lfm.preview.json` over the config beside them (keys replace, `null` removes) and writes

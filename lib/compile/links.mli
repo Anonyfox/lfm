@@ -12,6 +12,7 @@ val check :
   ?base:Lfm_site.Url.base ->
   ?unread:string list ->
   ?free:(string -> bool) ->
+  ?mounted:(string -> bool option) ->
   slash:bool ->
   declared:(string -> bool) ->
   page list ->
@@ -20,15 +21,24 @@ val check :
     site's config; an external URL must be one of them. [unread]: where pages are served that exist
     but did not render (their own error says why): links to them are not unknown, and their
     fragments go unchecked. [base]: the site's base URL. Links to its origin are root paths; a root
-    path outside its path is another site on the same host, as external as any other. *)
+    path outside its path is another site on the same host, as external as any other. [mounted]:
+    whether a root path under a mount ({!Mounts}) leads somewhere; [None] outside every mount. *)
 
 val sitemap :
-  ?lastmod:(string -> string option) -> base:Lfm_site.Url.base option -> page list -> string option
-(** The sitemap of every indexable page, each with the day [lastmod] gives its path, if any; [None]
-    without a base URL. *)
+  ?lastmod:(string -> string option) ->
+  ?mounted:string list ->
+  base:Lfm_site.Url.base option ->
+  page list ->
+  string option
+(** The sitemap of every indexable page, each with the day [lastmod] gives its path, if any, and the
+    [mounted] folders' indexable pages (served paths); [None] without a base URL. *)
 
-val robots : base:Lfm_site.Url.base option -> string option
-(** [robots.txt] with the sitemap line, only when the site sits at its host's root. *)
+val robots : ?sitemaps:string list -> base:Lfm_site.Url.base option -> unit -> string option
+(** [robots.txt] with the sitemap line, and one for each of [sitemaps] (a mounted route's, a path or
+    an https URL), only when the site sits at its host's root. *)
+
+val noindex : Lfm_html.Html.node list -> bool
+(** The page asks search engines not to index it ([<meta name="robots" content="noindex">]). *)
 
 val scheme : string -> string option
 (** A URL's scheme, lowercased: [Some "https"], [Some "mailto"]; [None] for paths. *)

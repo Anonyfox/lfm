@@ -3,7 +3,7 @@ open Lfm_site
 
 (* Links against the page graph. Orphans are a whole-site question; a targeted run reports only
    its own pages' links. *)
-let check_links ~par ~base_url ~slash ~declared ~in_scope ~whole_site ~free pages rendered
+let check_links ~par ~base_url ~slash ~declared ~in_scope ~whole_site ~free ~mounted pages rendered
     link_pages =
   let template = Discover.template in
   let scope_files = Hashtbl.create 64 in
@@ -22,7 +22,7 @@ let check_links ~par ~base_url ~slash ~declared ~in_scope ~whole_site ~free page
         if Hashtbl.mem ok p.path then None else Some (Model.served ~base_url ~slash p.path))
       pages
   in
-  Links.check ~par ?base:base_url ~slash ~declared ~unread ~free link_pages
+  Links.check ~par ?base:base_url ~slash ~declared ~unread ~free ~mounted link_pages
   |> List.filter (fun (d : Diagnostic.t) ->
       match d.location with
       | Some l ->

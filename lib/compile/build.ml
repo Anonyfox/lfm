@@ -43,6 +43,7 @@ type result = {
   findings : Diagnostic.t list;
   partial : bool;
   configs : (string * config) list;
+  mounted : string list;
   briefs : Brief.page list;
   dated : (string * Updated.entry option) list;
   verified : int;
@@ -89,7 +90,7 @@ let public_folders : Discover.project -> (string * string) list = function
 (* Every file that ships besides the pages: [generated] (sitemap, robots, assets) and public/ and
    _public/ verbatim (a file there may replace a generated default; any other collision is an
    error). Pages are known by their paths here; their bytes come from verify. *)
-let other_files project ~slash (pages : Discover.page list) generated =
+let other_files project ~mounts ~slash (pages : Discover.page list) generated =
   let paths = Hashtbl.create 64 in
   List.iter
     (fun (p : Discover.page) -> Hashtbl.replace paths (Model.output_file ~slash p.path) ())
@@ -98,7 +99,7 @@ let other_files project ~slash (pages : Discover.page list) generated =
     Public.collect
       ~root:
         (match (project : Discover.project) with Standalone p -> p.dir | Site { root; _ } -> root)
-      ~folders:(public_folders project)
+      ~folders:(public_folders project @ Mounts.folders mounts)
       (List.map
          (fun path -> { Output.path; body = Bytes "" })
          (List.of_seq (Hashtbl.to_seq_keys paths))
@@ -168,6 +169,13 @@ let pipeline ?schedule ?preview ?profile ~par ~today (project : Discover.project
   in
   let template = Discover.template in
   let site_cfg = model.settings and slash = model.slash and base_url = model.base_url in
+  (* Paths of the host lfm does not build: mounted folders ship as they are, routes are answered
+     elsewhere. *)
+  let mounts = Mounts.of_config site_cfg in
+  let mount_findings =
+    Mounts.check ~pages:(List.map (fun (p : Discover.page) -> p.path) pages) mounts
+  in
+  let under_base path = Url.path base_url ^ path in
   (* ── Dates: each page's own updated is its sitemap lastmod; pages in scope get the reminder ── *)
   let days = Hashtbl.create 16 in
   Hashtbl.iter
@@ -357,6 +365,13 @@ let pipeline ?schedule ?preview ?profile ~par ~today (project : Discover.project
   let link_findings =
     Prof.stage "links" (fun () ->
         check_links ~par ~base_url ~slash ~declared ~in_scope:selected ~whole_site
+          ~mounted:(fun path ->
+            let pre = Url.path base_url in
+            if pre = "" then Mounts.target mounts path
+            else if String.starts_with ~prefix:(pre ^ "/") path then
+              Mounts.target mounts
+                (String.sub path (String.length pre) (String.length path - String.length pre))
+            else None)
           ~free:(fun path ->
             List.exists
               (fun (t : Lfm_deliver.Product.t) ->
@@ -368,8 +383,11 @@ let pipeline ?schedule ?preview ?profile ~par ~today (project : Discover.project
     List.filter_map
       (fun (path, body) -> Option.map (fun s -> { Output.path; body = Bytes s }) body)
       [
-        ("sitemap.xml", Links.sitemap ~lastmod:(Hashtbl.find_opt days) ~base:base_url link_pages);
-        ("robots.txt", Links.robots ~base:base_url);
+        ( "sitemap.xml",
+          Links.sitemap ~lastmod:(Hashtbl.find_opt days)
+            ~mounted:(List.map under_base (Mounts.pages mounts))
+            ~base:base_url link_pages );
+        ("robots.txt", Links.robots ~sitemaps:(Mounts.sitemaps mounts) ~base:base_url ());
       ]
   in
   (* ── The schema: types and required keys, limits that only tighten, keys nothing reads ── *)
@@ -428,8 +446,8 @@ let pipeline ?schedule ?preview ?profile ~par ~today (project : Discover.project
         | _ -> project
       in
       let pages = List.map (fun ((p : Discover.page), _, _) -> p) shipped in
-      Stage.get public "" (project, slash, pages, generated, assets.files) @@ fun () ->
-      other_files project ~slash pages (generated @ assets.files)
+      Stage.get public "" (project, mounts, slash, pages, generated, assets.files) @@ fun () ->
+      other_files project ~mounts ~slash pages (generated @ assets.files)
   in
   (* ── Verify: each page as a browser reads it, styled, and checked at its config's levels ── *)
   let served =
@@ -455,6 +473,7 @@ let pipeline ?schedule ?preview ?profile ~par ~today (project : Discover.project
           comp_errs;
           cfg_errs;
           model.findings;
+          mount_findings;
           schema;
           updated_findings;
           translation_findings;
@@ -604,6 +623,7 @@ let pipeline ?schedule ?preview ?profile ~par ~today (project : Discover.project
           comp_errs;
           cfg_errs;
           model.findings;
+          mount_findings;
           schema;
           updated_findings;
           translation_findings;
@@ -633,6 +653,10 @@ let pipeline ?schedule ?preview ?profile ~par ~today (project : Discover.project
     dated;
     partial = not whole_site;
     configs;
+    mounted =
+      List.concat_map
+        (fun (dir, prefix) -> List.map (fun (rel, _) -> prefix ^ rel) (Public.listing dir))
+        (Mounts.folders mounts);
     verified = fresh;
     images = assets.images;
     hinted = List.fold_left (fun n (_, (v : Verified.t)) -> n + v.hinted) 0 verified;

@@ -2136,6 +2136,16 @@ that could not be read never passes as having nothing selected, and each family 
 left out is listed under skipped. `lfm compile` has no such flag: its levels come from config and
 only tighten.
 
+`mounts` (decided 2026-12-19) names paths of the host lfm does not build, in `lfm-root.json` (or a
+standalone page's `lfm.json`), keyed by folder path. `{"folder": "../docs/dist"}` ships that folder
+under the path through the `_public/` copier: byte for byte, unchecked, symlinks kept inside it.
+Its HTML files are link targets (a link under the mount to a file it lacks is `links.unknown`) and
+its pages that are not `noindex` join the sitemap. `{"sitemap": "/app/sitemap.xml"}` (the sitemap
+optional) is a route another server answers: every link under it passes, and robots.txt lists its
+sitemap after lfm's. A page lfm builds inside a mount, a folder that is not one, and a folder with a
+sitemap are `config.invalid`. `lfm check` paired with the source leaves mounted pages out and names
+them under skipped.
+
 ### Next steps and deploy notes — Decided (2026-12-06)
 
 Carry over: the deliverable sequence in the next-step logic, the Google master step, `listing.md` steps,
@@ -5207,7 +5217,8 @@ each host several libraries; C libraries build alongside them (section 10).
      (section 7).
    - ~~*Rule groups for `lfm check`*~~: Decided with the owner and built 2026-12-19: `--rules`
      selects rule families or IDs, `-family` leaves one out, on `lfm check` only (section 7).
-   - *Mixed sites*: foreign routes or mounted folders in the sitemap and link graph; `_shared/`
-     components rendered for HTML lfm did not build.
+   - ~~*Mixed sites*~~: Decided with the owner and built 2026-12-19: `mounts` in `lfm-root.json`
+     (section 6.2). `_shared/` components for HTML lfm did not build stay out: the other build
+     would still need its own loader, so lfm would gain an output format without removing it.
    - *`lfm migrate`*: variants of a partial that differ only in `aria-current` or URLs stay per page
      with `migrate.variant`; they could become one component with inputs.

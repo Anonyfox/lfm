@@ -122,8 +122,8 @@ let summary p =
   Stage.get summaries p.file (p.path, p.html) (fun () ->
       (ids p.html, hrefs p.html, visible_urls p.html))
 
-let check ?(par = Lfm_par.sequential) ?base ?(unread = []) ?(free = fun _ -> false) ~slash ~declared
-    pages =
+let check ?(par = Lfm_par.sequential) ?base ?(unread = []) ?(free = fun _ -> false)
+    ?(mounted = fun _ -> None) ~slash ~declared pages =
   (* Page paths are where pages are served (Model.served): under the base URL's path, if it has one.
      A root path outside it belongs to another site on the same host. *)
   let origin = Option.fold ~none:"" ~some:Url.origin base and prefix = Url.path base in
@@ -233,6 +233,13 @@ let check ?(par = Lfm_par.sequential) ?base ?(unread = []) ?(free = fun _ -> fal
                     if target.path <> p.path then mark target.path;
                     target_fragment t frag
                 | None when Hashtbl.mem unread_paths path -> if path <> p.path then mark path
+                | None when mounted path = Some true -> ()
+                | None when mounted path = Some false ->
+                    add
+                      (err Compile_rules.links_unknown p.file
+                         (Printf.sprintf "%s is under a mount, and its folder has no file there."
+                            path)
+                         "Link to a file the mounted folder holds, or build that folder first.")
                 | None ->
                     if exists (other_form path) then
                       add ~other:(other_form path)
@@ -330,7 +337,7 @@ let noindex html =
 
 let indexing = Stage.create ()
 
-let sitemap ?(lastmod = fun _ -> None) ~base pages =
+let sitemap ?(lastmod = fun _ -> None) ?(mounted = []) ~base pages =
   if base = None then None
   else
     let b = Buffer.create 4096 in
@@ -348,13 +355,26 @@ let sitemap ?(lastmod = fun _ -> None) ~base pages =
             | Some day -> "</loc><lastmod>" ^ day ^ "</lastmod></url>\n"
             | None -> "</loc></url>\n"))
       (List.sort (fun a b -> compare a.path b.path) pages);
+    List.iter
+      (fun path ->
+        Buffer.add_string b
+          ("  <url><loc>" ^ H.escape_text (Url.absolute base path) ^ "</loc></url>\n"))
+      (List.sort compare mounted);
     Buffer.add_string b "</urlset>\n";
     Some (Buffer.contents b)
 
-let robots ~base =
+let robots ?(sitemaps = []) ~base () =
   (* Only a site at its host's root owns robots.txt (sweep D). *)
   if Url.at_host_root base then
-    Some ("User-agent: *\nAllow: /\n\nSitemap: " ^ Url.absolute base "/sitemap.xml\n")
+    Some
+      (String.concat ""
+         (("User-agent: *\nAllow: /\n\nSitemap: " ^ Url.absolute base "/sitemap.xml\n")
+         :: List.map
+              (fun s ->
+                "Sitemap: "
+                ^ (if String.starts_with ~prefix:"https://" s then s else Url.absolute base s)
+                ^ "\n")
+              sitemaps))
   else None
 
 (* ── Tests ── *)
@@ -457,8 +477,8 @@ let%test
          \  <url><loc>https://x.dev/</loc><lastmod>2026-12-01</lastmod></url>\n\
          \  <url><loc>https://x.dev/b/</loc></url>\n\
           </urlset>\n"
-  && robots ~base:(Url.base "https://x.dev") <> None
-  && robots ~base:(Url.base "https://x.dev/docs") = None
+  && robots ~base:(Url.base "https://x.dev") () <> None
+  && robots ~base:(Url.base "https://x.dev/docs") () = None
   && sitemap ~base:None [] = None
 
 let%test "under a base path: page paths carry it, other paths on the host are external" =

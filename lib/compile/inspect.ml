@@ -60,6 +60,23 @@ let without_source =
     ("build.stale", "there is no source to compare with");
   ]
 
+(* The pages a mounted folder ships are someone else's, shipped as they are: a check paired with
+   the source leaves them out and says so. [output]: a page's output path. *)
+let unmounted (built : Build.result) output (site : Foreign.site) =
+  let mounted = Hashtbl.create 16 in
+  List.iter (fun p -> Hashtbl.replace mounted p ()) built.mounted;
+  let kept, left =
+    List.partition (fun (p : Foreign.page) -> not (Hashtbl.mem mounted (output p))) site.pages
+  in
+  ( { site with pages = kept },
+    match List.length left with
+    | 0 -> []
+    | n ->
+        [
+          ( Printf.sprintf "%d mounted page%s" n (if n = 1 then "" else "s"),
+            "shipped as they are from folders lfm does not build" );
+        ] )
+
 (* Output files that differ from a fresh in-memory build: changed, added or removed. *)
 let stale dir (r : Build.result) =
   let built = Hashtbl.create 64 in
@@ -502,6 +519,10 @@ let run ?(par = Lfm_par.sequential) ?origin ?source ?lang ?intensity target =
                           if p = "" || String.ends_with ~suffix:"/" p then p ^ "index.html" else p
                       | Error _ -> ""
                     in
+                    let site, skipped =
+                      unmounted built (fun (p : Foreign.page) -> output_of p.served) site
+                    in
+                    let pages = List.length site.pages in
                     let configs = Hashtbl.create 64 in
                     List.iter (fun (path, c) -> Hashtbl.replace configs path c) built.configs;
                     let served = Hashtbl.create 16 in
@@ -518,7 +539,7 @@ let run ?(par = Lfm_par.sequential) ?origin ?source ?lang ?intensity target =
                       pages;
                       source = Some src;
                       findings = unread @ findings @ brief built;
-                      skipped = [];
+                      skipped;
                       pages_seen;
                       files = files_of site unread;
                     })))
@@ -573,6 +594,7 @@ let run ?(par = Lfm_par.sequential) ?origin ?source ?lang ?intensity target =
                   match compiled ?profile:(profile_of dir) ~par project with
                   | Error ds -> { (fail ds) with source = Some src }
                   | Ok built ->
+                      let site, skipped = unmounted built (fun (p : Foreign.page) -> p.file) site in
                       let configs = Hashtbl.create 64 in
                       List.iter (fun (path, c) -> Hashtbl.replace configs path c) built.configs;
                       let findings, pages_seen =
@@ -600,7 +622,7 @@ let run ?(par = Lfm_par.sequential) ?origin ?source ?lang ?intensity target =
                         pages = List.length site.pages;
                         source = Some src;
                         findings = stale @ findings @ brief built;
-                        skipped = [];
+                        skipped;
                         pages_seen;
                         files = files_of site [];
                       })))
@@ -618,15 +640,16 @@ let%test "a text file is checked with the copy rules; its skipped rules are name
   && List.mem_assoc "copy.config" s.skipped
 
 let%test
-    "an output folder is paired with its source: its config, and what it compiles to now [budget \
-     600ms: a compile and a check]" =
+    "an output folder is paired with its source: its config, what it compiles to now, and the \
+     mounted pages it leaves out [budget 600ms: a compile and a check]" =
   Lfm_testkit.with_temp_dir "lfm-inspect" @@ fun dir ->
   let write rel s =
     Fs.mkdir_p (Filename.dirname (Filename.concat dir rel));
     Fs.write_atomic (Filename.concat dir rel) s
   in
   write "lfm.json"
-    {|{"title":"T","description":"A test page.","language":"en","url":"https://t.dev","rules":{"perf.viewport":"off"}}|};
+    {|{"title":"T","description":"A test page.","language":"en","url":"https://t.dev","rules":{"perf.viewport":"off"},"mounts":{"/docs/":{"folder":"dist"}}}|};
+  write "dist/index.html" "<p>made elsewhere";
   write "page.html"
     {|<!doctype html><html lang="en"><head><meta charset="utf-8"><title>{{ page.title }}</title><meta name="description" content="{{ page.description }}"><link rel="canonical" href="{{ page.url }}"></head><body><main><h1>T</h1><p>Hello.</p></main></body></html>|};
   match Lfm_site.Discover.discover Project.fs dir with
@@ -655,7 +678,8 @@ let%test
       in
       write "output/extra.html" "<p>old</p>";
       let s2 = run (Filename.concat dir "output") in
-      fresh && viewport_off
+      fresh && viewport_off && s.pages = 1
+      && List.assoc_opt "1 mounted page" s.skipped <> None
       && List.exists
            (fun (d : Diagnostic.t) ->
              Rule_id.to_string d.rule = "build.stale" && Text.contains d.message "extra.html")

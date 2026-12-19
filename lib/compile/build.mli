@@ -62,6 +62,8 @@ type result = {
   configs : (string * config) list;
       (** Each page's config for the checks, by its output path ([blog/post/index.html]): what
           [lfm check] applies to the same page as deployed. *)
+  mounted : string list;
+      (** Output paths of the files mounted folders ship ({!Mounts}): someone else's, unchecked. *)
   briefs : Brief.page list;
       (** Each page in scope: the research and concept it stands on, and its phase (section 12). *)
   dated : (string * Updated.entry option) list;

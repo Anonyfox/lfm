@@ -720,6 +720,56 @@ let%test
          Rule_id.to_string d.rule = "config.invalid" && Text.contains d.message "linkParams key")
        bad.findings
 
+let%test
+    "mounts ship a folder as it is, its pages linked and in the sitemap; a route's links pass and \
+     its sitemap joins robots.txt; a page inside a mount is refused [budget 600ms: three compiles]"
+    =
+  site_with [ "a" ] @@ fun root ->
+  Lfm_testkit.with_temp_dir "lfm-mount" @@ fun dist ->
+  let w rel s = Fs.write_atomic (Filename.concat root rel) s in
+  let guide = {|<!doctype html><title>Guide</title><p>made elsewhere|} in
+  Fs.write_atomic (Filename.concat dist "guide/index.html") guide;
+  Fs.write_atomic (Filename.concat dist "draft.html") {|<meta name="robots" content="noindex">|};
+  Fs.write_atomic (Filename.concat dist "app.js") "x";
+  let root_config mounts =
+    w "lfm-root.json"
+      (Printf.sprintf
+         {|{"url":"https://c.dev","language":"en","description":"A test site.","mounts":%s}|} mounts)
+  in
+  root_config
+    (Printf.sprintf {|{"/docs/":{"folder":%S},"/app/":{"sitemap":"/app/sitemap.xml"}}|} dist);
+  let page links =
+    w "a/page.html"
+      ({|<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>T</title><meta name="description" content="{{ page.description }}"><link rel="canonical" href="{{ page.url }}"></head><body><main><h1>T</h1><p><a href="/docs/guide/">Guide</a> <a href="/app/login">App</a> |}
+     ^ links ^ {|</p></main></body></html>|})
+  in
+  page "";
+  let clean = targets [ root ] in
+  page {|<a href="/docs/gone/">Gone</a>|};
+  let s = targets [ root ] in
+  let out rel = Fs.read (Filename.concat root ("_output/" ^ rel)) in
+  let sitemap = Option.value ~default:"" (out "sitemap.xml") in
+  let robots = Option.value ~default:"" (out "robots.txt") in
+  let unknown =
+    List.filter_map
+      (fun (d : Diagnostic.t) ->
+        if Rule_id.to_string d.rule = "links.unknown" then Some d.message else None)
+      s.findings
+  in
+  root_config (Printf.sprintf {|{"/a/":{"folder":%S}}|} dist);
+  let inside = targets [ root ] in
+  List.for_all (fun (d : Diagnostic.t) -> d.severity <> Severity.Error) clean.findings
+  && unknown = [ "/docs/gone/ is under a mount, and its folder has no file there." ]
+  && out "docs/guide/index.html" = Some guide
+  && out "docs/app.js" = Some "x"
+  && Text.contains sitemap "<loc>https://c.dev/docs/guide/</loc>"
+  && (not (Text.contains sitemap "draft"))
+  && Text.contains robots "Sitemap: https://c.dev/app/sitemap.xml"
+  && List.exists
+       (fun (d : Diagnostic.t) ->
+         Rule_id.to_string d.rule = "config.invalid" && Text.contains d.message "inside the mount")
+       inside.findings
+
 let%test "a symlink into lfm's output is refused like a path into it [budget 400ms: a compile]" =
   site_with [ "a" ] @@ fun root ->
   Fs.write_atomic (Filename.concat root "_output/_assets/x.png") "x";

@@ -29,8 +29,18 @@ let files ~real_root dir =
 
 (* [folders]: (source folder, output prefix) pairs, e.g. ("site/_public", "") and
    ("site/about/public", "about/"). [root]: nothing may lead outside it through a symlink. *)
+(* The files of a folder outside the site (a mount): symlinks may not lead out of the folder. *)
+let listing dir = files ~real_root:(try Fs.realpath dir with Unix.Unix_error _ -> dir) dir
+
 let collect ~root ~folders (outputs : Output.t list) =
   let real_root = try Fs.realpath root with Unix.Unix_error _ -> root in
+  (* A folder outside the site (a mount the config names) keeps its symlinks inside itself. *)
+  let root_of dir =
+    match Fs.realpath dir with
+    | real when Fs.is_under ~dir:real_root real -> real_root
+    | real -> real
+    | exception Unix.Unix_error _ -> real_root
+  in
   (* Paths compare without case: on a case-insensitive file system (macOS, Windows) Robots.txt and
      robots.txt are one file, and which one survives would depend on the order of the writes. *)
   let key = String.lowercase_ascii in
@@ -45,7 +55,7 @@ let collect ~root ~folders (outputs : Output.t list) =
           let path = prefix ^ rel in
           let shown = Filename.concat (Filename.basename dir) rel in
           match Fs.realpath full with
-          | real when not (Fs.is_under ~dir:real_root real) ->
+          | real when not (Fs.is_under ~dir:(root_of dir) real) ->
               findings :=
                 finding Compile_rules.public_outside full
                   (Printf.sprintf "%s is a symlink to %s, outside the site." shown real)
@@ -86,7 +96,7 @@ let collect ~root ~folders (outputs : Output.t list) =
                              favicon.ico may be replaced, under exactly those names."
                           :: !findings
                   | None -> add := { Output.path; body = Copy (Output.file full) } :: !add)))
-        (files ~real_root dir))
+        (files ~real_root:(root_of dir) dir))
     folders;
   let outputs = List.filter (fun (o : Output.t) -> not (Hashtbl.mem replaced o.path)) outputs in
   (outputs @ List.rev !add, List.rev !findings)
