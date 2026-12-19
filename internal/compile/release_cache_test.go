@@ -3,6 +3,7 @@ package compile
 import (
 	"bytes"
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -116,5 +117,18 @@ func TestReleaseCompileReusesAudit(t *testing.T) {
 	}
 	if !reflect.DeepEqual(first.Artifact, second.Artifact) {
 		t.Fatal("reused optimization changed artifact")
+	}
+}
+
+func TestCachedOnlyMiss(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("XDG_CACHE_HOME", dir)
+	r, err := Compile(t.Context(), fixture(t), Options{Release: true, CachedOnly: true, Publish: true})
+	if !errors.Is(err, ErrCacheMiss) || r.Published {
+		t.Fatalf("published=%v, error=%v", r.Published, err)
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil || len(entries) != 0 {
+		t.Fatalf("cache entries=%v, error=%v", entries, err)
 	}
 }

@@ -46,6 +46,10 @@ Notable changes per release. Older releases: https://github.com/Anonyfox/lfm/rel
 
 - `lfm dev` synchronises unnamed checks with the watcher and rescans when events are unreliable. Its banner and `lfm agent status` show the site's watch mode.
 
+## 0.2.12 (2026-12-15)
+
+- Fixed `lfm check --project` reporting `build.stale` after `lfm compile --release` while the release cache entry exists. The comparison never starts a browser.
+
 ## 0.2.11 (2026-12-05)
 
 - `lfm check` and `lfm compile` accept `--strict-warnings` to exit 1 on warnings. Compile still writes `output/` when only warnings remain.

@@ -27,7 +27,7 @@ func bookImages(r *book.Report, st *stock, at func(diagnostic.Severity, string, 
 		doc := []byte(fmt.Sprintf(`<html><style>html,body{margin:0;background:white}img{width:1600px;height:%dpx;display:block}</style><img src="image.svg"></html>`, height))
 		key := printKey("book-svg-1600", doc, map[string][]byte{"image.svg": data})
 		var png []byte
-		if release.ReadCache(key, &png).IsZero() {
+		if release.ReadCache(key, &png, st.cachedOnly).IsZero() {
 			printer, e := st.printerFor()
 			if e == nil {
 				png, e = printer.Picture(doc, map[string][]byte{"image.svg": data}, 1600, height, 1, false, 0)

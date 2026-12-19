@@ -70,8 +70,9 @@ var checkCommand = command{
 from any framework or host: HTML, links, SEO, sharing, accessibility, forms,
 performance, design defaults and copy. Rules that need an lfm project are
 listed as skipped unless --project <dir> supplies their project context.
-With --project and no target, check that project's output/ and compare it with
-an in-memory compile of the current source to report stale files.
+With --project and no target, output/ is current if it matches either
+lfm compile or lfm compile --release from the current source while its release
+cache entry exists. This comparison never starts a browser.
 
 An http(s) URL fetches the page and its embedded resources, including from
 localhost. A folder means index.html; a .html file uses its containing folder.
@@ -227,13 +228,27 @@ func runCheck(ctx context.Context, env Env, p parsed) (resultErr error) {
 		}
 	}
 	if noTarget && readErr == nil {
-		built, err := compile.Compile(ctx, projectDir, compile.Options{})
+		built, err := compile.Compile(ctx, projectDir, compile.Options{CachedOnly: true})
+		if errors.Is(err, compile.ErrCacheMiss) {
+			// A plain build can still need Chrome-made pictures (social cards,
+			// book images) that are not cached yet; fall back to a plain compile.
+			built, err = compile.Compile(ctx, projectDir, compile.Options{})
+		}
 		if err != nil {
 			return fmt.Errorf("compare current source: %w", err)
 		}
-		different, err := staleFiles(filepath.Join(projectDir, "output"), built.Artifact)
+		output := filepath.Join(projectDir, "output")
+		different, err := staleFiles(output, built.Artifact)
 		if err != nil {
 			return err
+		}
+		if len(different) > 0 {
+			if optimized, err := compile.Compile(ctx, projectDir, compile.Options{Release: true, CachedOnly: true}); err == nil {
+				releaseDiff, err := staleFiles(output, optimized.Artifact)
+				if err == nil && len(releaseDiff) < len(different) {
+					different = releaseDiff
+				}
+			}
 		}
 		if len(different) > 0 {
 			issues = append(issues, diagnostic.Diagnostic{Rule: "build.stale", Severity: diagnostic.Warning, Location: diagnostic.Location{File: "output/", Line: 1, Column: 1}, Message: "output/ is stale against the current source: " + strings.Join(different, ", "), Hint: "Run lfm compile to rebuild output/ from the current source."})

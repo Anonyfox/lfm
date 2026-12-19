@@ -26,10 +26,12 @@ Use `lfm check http://localhost:8080/path/ --origin https://example.org` when a 
 Without `--project`, the five page rules needing project facts are listed in
 `skipped`: links.declared, jsonld.block, commerce.discovery,
 commerce.structured-data and concept.fidelity. With `--project` and no target, the
-target is `<dir>/output/`. An in-memory non-release compile compares the full
-output tree against the current source and reports one build.stale warning naming
-added, changed or removed files. No stamp files are written. Release-specific
-optimizations can also produce differences from this non-release baseline.
+target is `<dir>/output/`. Check compares the full tree with a plain compile
+of the current source. Output from `lfm compile --release` also counts as current
+while its release cache entry exists. This comparison never starts a browser.
+A `build.stale` warning names the added, changed or removed files from the closer
+match. If cached release bytes are unavailable, check uses the plain comparison,
+so unchanged release output can be reported as stale.
 Static mode also lists release.* and lighthouse.* as skipped.
 
 The reader follows at most five redirects and fetches embedded resources across

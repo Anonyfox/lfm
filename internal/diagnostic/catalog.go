@@ -8,7 +8,7 @@ func OperationalRules() []RuleInfo {
 	return []RuleInfo{
 		{ID: "release.validate", Summary: "Browser validation has run for these bytes", Help: "Since 0.2.1 this rule is no longer emitted. The ID remains valid for existing configuration overrides. Run lfm compile --validate for browser audits and layout checks."},
 		{ID: "release.pending", Summary: "Every Chrome-made deliverable file is available", Help: "Since 0.2.1 this rule is no longer emitted. Releases render missing prints automatically. Run lfm compile --release to build shippable deliverables.", Required: true},
-		{ID: "build.stale", Summary: "Built output matches the current source", Help: "With lfm check --project and no target, an in-memory compile differs from output/. A stale baseline can hide recent source changes. Run lfm compile to rebuild the named files and check again."},
+		{ID: "build.stale", Summary: "Built output matches the current source", Help: "With lfm check --project and no target, output/ is current if it matches either lfm compile or lfm compile --release from the current source while its release cache entry exists. This comparison never starts a browser. A stale baseline can hide recent source changes. Run lfm compile to rebuild the named files and check again."},
 		{
 			ID:       "build.failed",
 			Summary:  "Reading inputs, bundling assets or writing output completed without an error",
