@@ -29,9 +29,9 @@ val live :
     failed. The digest identifies this live run. [preview] receives the in-memory files even when
     errors prevent a swap. *)
 
-val scoped : par:Lfm_par.t -> root:string -> string list -> Rpc.answer
+val scoped : ?manifest:bool -> par:Lfm_par.t -> root:string -> string list -> Rpc.answer
 (** A targeted compile in dev's exclusive worker slot. *)
 
-val remote : ?targets:string list -> string -> Lfm_compile.Compile.summary option
+val remote : ?targets:string list -> ?manifest:bool -> string -> Lfm_compile.Compile.summary option
 (** The running dev’s verdict for the requested targets for [lfm compile]. [None] if no server
     answered. *)

@@ -13,6 +13,9 @@ type brief = {
 }
 (** A page’s part of the report. The parsed concept and research stay in the compiler. *)
 
+type file = { name : string; bytes : int; sha256 : string }
+(** A file of a published output: its path inside the output folder, its size and its SHA-256. *)
+
 type summary = {
   pages : int;  (** Pages compiled: the ones in scope. *)
   deliverables : Build.deliverable list;
@@ -27,6 +30,9 @@ type summary = {
   briefs : brief list;  (** Each page's research, concept and phase (section 12). *)
   pages_seen : Lfm_check.Site.page list;  (** Each page's Lighthouse scores (6.5). *)
   scored : Build.scored list;  (** Each page by its path, with its intensity and scores. *)
+  files : (string * file list) list;
+      (** Asked for with [manifest]: the output folder written, with every file in it as published
+          (the deployment manifest). *)
 }
 
 type next = {
@@ -55,11 +61,12 @@ val progress : summary -> string
 (** Where the research of the first page in the research phase stands against its minimums, or [""]:
     ["research 42/60 voices · 4/5 platforms · 8/12 peers"]. *)
 
-val scoped : par:Lfm_par.t -> root:string -> string list -> summary
+val scoped : ?manifest:bool -> par:Lfm_par.t -> root:string -> string list -> summary
 (** Compile targets under dev's existing lock on [root]. *)
 
 val targets :
   ?par:Lfm_par.t ->
+  ?manifest:bool ->
   ?on_wait:(unit -> unit) ->
   ?around:(Lfm_site.Discover.project -> (unit -> summary) -> summary) ->
   string list ->
@@ -75,6 +82,7 @@ val no_work : summary
 
 val held :
   ?publish:bool ->
+  ?manifest:bool ->
   ?schedule:Schedule.t ->
   ?preview:(Build.preview -> unit) ->
   par:Lfm_par.t ->
@@ -82,7 +90,12 @@ val held :
   summary
 (** One project compiled, published when it has no errors, for a caller that already holds the
     project's {!Lock}. [publish=false] checks without replacing a running preview. [preview]
-    receives the in-memory build before publication. [schedule] orders work in dev. *)
+    receives the in-memory build before publication. [schedule] orders work in dev. [manifest] lists
+    the published output's files in {!summary.files}. *)
+
+val files_of : par:Lfm_par.t -> string -> file list
+(** Every file of an output folder, read from it, sorted by name: for a caller that holds the folder
+    still (the site's {!Lock}, or dev between its compiles). *)
 
 val root_of : Lfm_site.Discover.project -> string
 (** The folder a project's lock, state and output belong to. *)

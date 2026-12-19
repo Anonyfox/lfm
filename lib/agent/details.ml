@@ -53,6 +53,19 @@ let encode (s : C.summary) : Json.t =
       ("products", `List (List.map product s.deliverables));
       ("briefs", `List (List.map brief s.briefs));
       ("scores", `List (List.map page s.pages_seen));
+      ( "files",
+        `List
+          (List.map
+             (fun (dir, files) ->
+               `List
+                 [
+                   str dir;
+                   `List
+                     (List.map
+                        (fun (f : C.file) -> `List [ str f.name; int f.bytes; str f.sha256 ])
+                        files);
+                 ])
+             s.files) );
     ]
 
 exception Invalid
@@ -150,6 +163,19 @@ let decode (v : Verdict.t) (json : Json.t) =
         briefs = list brief (field "briefs");
         pages_seen = list page (field "scores");
         scored = [];
+        files =
+          list
+            (function
+              | `List [ dir; files ] ->
+                  ( str dir,
+                    list
+                      (function
+                        | `List [ name; bytes; sha256 ] ->
+                            { C.name = str name; bytes = int bytes; sha256 = str sha256 }
+                        | _ -> raise Invalid)
+                      files )
+              | _ -> raise Invalid)
+            (field "files");
       }
   with Invalid | Not_found -> None
 
@@ -181,7 +207,13 @@ let%test "peer product kinds round-trip by exact wire name, never by folder ID" 
       unfinished = "";
     }
   in
-  let summary = { C.no_work with deliverables = List.map product Lfm_deliver.Kind.all } in
+  let summary =
+    {
+      C.no_work with
+      deliverables = List.map product Lfm_deliver.Kind.all;
+      files = [ ("/s/_output", [ { C.name = "index.html"; bytes = 3; sha256 = "ab" } ]) ];
+    }
+  in
   let json = encode summary in
   decode v json = Some summary
   &&

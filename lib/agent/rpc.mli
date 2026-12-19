@@ -13,6 +13,7 @@ type request = {
   files : string list;  (** Absolute targets for Compile, changed files for Hook. *)
   printed : bool;
   starter : bool;
+  manifest : bool;  (** Compile: list the published output's files (the deployment manifest). *)
 }
 
 type watch_mode = Events | Rescan | Unknown
@@ -43,6 +44,7 @@ val request :
   ?call:string ->
   ?files:string list ->
   ?printed:bool ->
+  ?manifest:bool ->
   action ->
   request
 (** A request from this build. A lease identifies an open harness session. *)

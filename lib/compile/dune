@@ -20,6 +20,7 @@
   lfm_research
   lfm_concept
   lfm_par
+  digestif
   unix
   lfm_testkit)
  (foreign_stubs

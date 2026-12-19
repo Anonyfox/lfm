@@ -15,6 +15,7 @@ type request = {
   files : string list;
   printed : bool;
   starter : bool;
+  manifest : bool;
 }
 
 type watch_mode = Events | Rescan | Unknown
@@ -39,8 +40,19 @@ type response =
   | Local
   | Failed of string
 
-let request ?lease ?session ?(call = "") ?(files = []) ?(printed = false) action =
-  { build = Stage.build_id; action; lease; session; call; files; printed; starter = false }
+let request ?lease ?session ?(call = "") ?(files = []) ?(printed = false) ?(manifest = false) action
+    =
+  {
+    build = Stage.build_id;
+    action;
+    lease;
+    session;
+    call;
+    files;
+    printed;
+    starter = false;
+    manifest;
+  }
 
 let string s = `String s
 let opt = function Some s -> string s | None -> `Null
@@ -59,36 +71,38 @@ let actions =
     ("end", End);
   ]
 
+(* A field added later is sent only when set: a running dev of another build still reads the line,
+   and can always compile. *)
 let line r =
   let name = fst (List.find (fun (_, a) -> a = r.action) actions) in
   Json.to_string
     (`List
-       [
-         string r.build;
-         string name;
-         opt r.lease;
-         opt r.session;
-         string r.call;
-         `List (List.map string r.files);
-         `Bool r.printed;
-         `Bool r.starter;
-       ])
+       ([
+          string r.build;
+          string name;
+          opt r.lease;
+          opt r.session;
+          string r.call;
+          `List (List.map string r.files);
+          `Bool r.printed;
+          `Bool r.starter;
+        ]
+       @ if r.manifest then [ `Bool true ] else []))
   ^ "\n"
 
 let parse s =
   match Json.of_string s with
   | Ok
       (`List
-         [
-           `String build;
-           `String op;
-           lease;
-           session;
-           `String call;
-           `List files;
-           `Bool printed;
-           `Bool starter;
-         ]) ->
+         (`String build
+         :: `String op
+         :: lease :: session
+         :: `String call
+         :: `List files
+         :: `Bool printed
+         :: `Bool starter
+         :: (([] | [ `Bool _ ]) as later))) ->
+      let manifest = later = [ `Bool true ] in
       Option.map
         (fun action ->
           {
@@ -100,6 +114,7 @@ let parse s =
             files = List.filter_map optional files;
             printed;
             starter;
+            manifest;
           })
         (List.assoc_opt op actions)
   | _ -> None
@@ -365,7 +380,8 @@ let%test "dev status keeps the watch mode across the local socket" =
 
 let%test "the local protocol requires a build and preserves the file and session" =
   let r = request ~lease:"a" ~files:[ "a\nb" ] ~session:"s" ~call:"c" (Check Hook) in
-  parse (line r) = Some r && parse "[]" = None && parse "bad" = None
+  let m = request ~files:[ "/s" ] ~manifest:true (Check Compile) in
+  parse (line r) = Some r && parse (line m) = Some m && parse "[]" = None && parse "bad" = None
 
 let%test "a long checkout has a private socket, with the same user on both ends" =
   Lfm_testkit.with_temp_dir "socket" @@ fun d ->

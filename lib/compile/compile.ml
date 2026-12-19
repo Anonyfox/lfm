@@ -15,6 +15,8 @@ type brief = {
 }
 (** A page’s part of the report. The parsed concept and research stay in the compiler. *)
 
+type file = { name : string; bytes : int; sha256 : string }
+
 type summary = {
   pages : int;
   deliverables : Build.deliverable list;
@@ -28,6 +30,7 @@ type summary = {
   briefs : brief list;
   pages_seen : Lfm_check.Site.page list;
   scored : Build.scored list;
+  files : (string * file list) list;
 }
 
 let no_work =
@@ -44,6 +47,7 @@ let no_work =
     briefs = [];
     pages_seen = [];
     scored = [];
+    files = [];
   }
 
 let add a b =
@@ -60,6 +64,7 @@ let add a b =
     briefs = a.briefs @ b.briefs;
     pages_seen = a.pages_seen @ b.pages_seen;
     scored = a.scored @ b.scored;
+    files = a.files @ b.files;
   }
 
 (* Two targets in one site would compile it twice: each site, or standalone page, runs once, with the
@@ -147,7 +152,17 @@ let brief (b : Brief.page) =
   }
 
 (* The compile itself, for a caller that holds the site's lock. *)
-let held ?(publish = true) ?schedule ?preview ~par project =
+(* Every file of a published output folder with its size and SHA-256, read from the folder itself:
+   what deploys, whichever compile wrote it. Its caller holds the folder still (the site's lock, or
+   dev between its compiles). *)
+let files_of ~par dir =
+  Lfm_par.map ~light:true par
+    (fun name ->
+      let bytes = Option.value ~default:"" (Fs.read (Filename.concat dir name)) in
+      { name; bytes = String.length bytes; sha256 = Digestif.SHA256.(to_hex (digest_string bytes)) })
+    (Fs.files_under dir)
+
+let held ?(publish = true) ?(manifest = false) ?schedule ?preview ~par project =
   let root = root_of project in
   (* Listing images are kept beside the page images, by their content (design 6.6). *)
   let r, listing =
@@ -170,8 +185,10 @@ let held ?(publish = true) ?schedule ?preview ~par project =
       briefs = List.map brief r.briefs;
       pages_seen = r.pages_seen;
       scored = r.scored;
+      files = [];
     }
   in
+  let listed dir = if manifest then [ (dir, files_of ~par dir) ] else [] in
   if (not publish) || List.exists (fun (d : Diagnostic.t) -> d.severity = Severity.Error) r.findings
   then summary
   else
@@ -182,7 +199,7 @@ let held ?(publish = true) ?schedule ?preview ~par project =
     | Some published ->
         (* A live swap hit certifies an unchanged, fully published generation. *)
         Listing_cache.sweep listing;
-        { summary with published }
+        { summary with published; files = listed dir }
     | None -> (
         match
           Prof.stage "publish" (fun () ->
@@ -225,6 +242,7 @@ let held ?(publish = true) ?schedule ?preview ~par project =
             {
               summary with
               published;
+              files = listed dir;
               findings =
                 summary.findings
                 @ List.map
@@ -257,15 +275,15 @@ let locked_out failure =
   in
   { no_work with findings = [ Rule.report Compile_rules.failed message ~fix ] }
 
-let one ~par ~on_wait project =
-  match Lock.with_lock ~root:(root_of project) ~on_wait (fun () -> held ~par project) with
+let one ?manifest ~par ~on_wait project =
+  match Lock.with_lock ~root:(root_of project) ~on_wait (fun () -> held ?manifest ~par project) with
   | Ok s -> s
   | Error failure -> locked_out failure
 
 (* Dev owns the lock. Refuse to publish through it for any other root. *)
-let scoped ~par ~root targets =
+let scoped ?manifest ~par ~root targets =
   match projects targets with
-  | [ Ok project ] when root_of project = root -> held ~par project
+  | [ Ok project ] when root_of project = root -> held ?manifest ~par project
   | [ Error findings ] -> { no_work with findings }
   | _ ->
       {
@@ -495,13 +513,13 @@ let next_json n =
     @ (match n.skill with Some s -> [ ("skill", `String s) ] | None -> [])
     @ if n.pages = [] then [] else [ ("pages", `List (List.map (fun p -> `String p) n.pages)) ])
 
-let targets ?(par = Lfm_par.sequential) ?(on_wait = ignore) ?(around = fun _ run -> run ()) targets
-    =
+let targets ?(par = Lfm_par.sequential) ?manifest ?(on_wait = ignore)
+    ?(around = fun _ run -> run ()) targets =
   List.fold_left
     (fun acc p ->
       add acc
         (match p with
-        | Ok project -> around project (fun () -> one ~par ~on_wait project)
+        | Ok project -> around project (fun () -> one ?manifest ~par ~on_wait project)
         | Error ds -> { no_work with findings = ds }))
     no_work (projects targets)
 
@@ -546,6 +564,24 @@ let%test "a compile publishes a clean site [budget 400ms: a whole compile]" =
   && (not (List.exists (fun (d : Diagnostic.t) -> d.severity = Severity.Error) s.findings))
   && List.length s.published = 1
   && Sys.file_exists (Filename.concat (List.hd s.published) "a/index.html")
+
+let%test
+    "the deployment manifest: every published file with its size and SHA-256, only when asked \
+     [budget 400ms: two compiles]" =
+  site_with [ "a" ] @@ fun root ->
+  let plain = targets [ root ] and listed = targets ~manifest:true [ root ] in
+  match listed.files with
+  | [ (dir, files) ] ->
+      plain.files = []
+      && dir = List.hd listed.published
+      && List.map (fun (f : file) -> f.name) files = Fs.files_under dir
+      && List.mem "a/index.html" (List.map (fun (f : file) -> f.name) files)
+      && List.for_all
+           (fun (f : file) ->
+             let b = Fs.read_exn (Filename.concat dir f.name) in
+             f.bytes = String.length b && f.sha256 = Digestif.SHA256.(to_hex (digest_string b)))
+           files
+  | _ -> false
 
 let%test "a symlink into lfm's output is refused like a path into it [budget 400ms: a compile]" =
   site_with [ "a" ] @@ fun root ->

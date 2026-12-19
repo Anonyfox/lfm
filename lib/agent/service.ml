@@ -149,13 +149,13 @@ let live ?trace ?schedule ~par ~snapshot ~preview root =
 (* A shared config can report errors for several products at the same location.
    Project the live inputs through the scoped stages, never by message or filename.
    A scoped answer does not replace the site's installed or recorded verdict. *)
-let scoped ~par ~root targets =
+let scoped ?manifest ~par ~root targets =
   let start = Unix.gettimeofday () in
-  let s = C.scoped ~par ~root targets in
+  let s = C.scoped ?manifest ~par ~root targets in
   let digest = Printf.sprintf "%s-scoped-%h" Stage.build_id start in
   Rpc.Report (summary ~digest ~ms:((Unix.gettimeofday () -. start) *. 1000.) s, Details.encode s)
 
-let remote ?(targets = []) root =
+let remote ?(targets = []) ?manifest root =
   let rec rooted path =
     if path = root || Filename.dirname path = path then path
     else if Fs.identity path = Fs.identity root then root
@@ -172,7 +172,8 @@ let remote ?(targets = []) root =
   let deadline = Unix.gettimeofday () +. 3. in
   let rec ask () =
     match
-      Rpc.call ~timeout:60. root (Rpc.request ~files ?session:(Tool.environment ()) (Check Compile))
+      Rpc.call ~timeout:60. root
+        (Rpc.request ~files ?session:(Tool.environment ()) ?manifest (Check Compile))
     with
     | Some (Answer (_, Report (v, details))) -> Details.decode v details
     | None

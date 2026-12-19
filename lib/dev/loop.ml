@@ -230,7 +230,8 @@ let start ~share ~par ~root ~sessions ~control ~sw ~clock ~skip ~compiling ~brow
            validating staged reads on disk even if a refresh is still pending. *)
         exclusive @@ fun () ->
         Eio_unix.run_in_systhread (fun () ->
-            Share.run share ~waiting:true @@ fun () -> Lfm_agent.Service.scoped ~par ~root r.files)
+            Share.run share ~waiting:true @@ fun () ->
+            Lfm_agent.Service.scoped ~manifest:r.manifest ~par ~root r.files)
     | Check query ->
         if query = Hook then (
           List.iter named r.files;
@@ -246,6 +247,13 @@ let start ~share ~par ~root ~sessions ~control ~sw ~clock ~skip ~compiling ~brow
           | Compile ->
               S.compiled sessions r.session;
               if r.session <> None then ignore (answer true);
+              (* No compile runs until this answer is made: the output stays as it was published. *)
+              let s =
+                match s.published with
+                | dir :: _ when r.manifest ->
+                    { s with files = [ (dir, Lfm_compile.Compile.files_of ~par dir) ] }
+                | _ -> s
+              in
               R.Report (v, Lfm_agent.Details.encode s)
           | Wait -> R.Report (v, `Null)
           | Pre -> assert false

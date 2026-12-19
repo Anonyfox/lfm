@@ -12,6 +12,8 @@ Notable changes per release. Older releases: https://github.com/Anonyfox/lfm/rel
 
 - `lfm check <url>`, URL inputs of `lfm tools` and `lfm paper cite` fetch through rustls in lfm's Rust engine. Trust roots and proxies are found as before (`SSL_CERT_FILE`, the macOS keychains or the distribution's bundle; `HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY`), and the messages for bad certificates, timeouts and limits read the same. The macOS binary links only the system again (no GMP), and every command, each agent hook included, starts about 1.5 ms sooner.
 
+- `lfm compile --json` lists every file of the published output again, as Go lfm did: `files` with `output`, `name`, `bytes` and `sha256`, read from the folder after it is published, so a deploy can verify exactly what was checked. The human report and the dev loop do not compute it.
+
 - `lfm compile <page>/deliverables/<id>` now checks and publishes just that product. Cold and live reports follow the requested targets.
 
 - Incremental builds now track CSS imports, linked SVG images, image fonts and book assets read during rendering.

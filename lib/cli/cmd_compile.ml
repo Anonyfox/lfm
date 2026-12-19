@@ -23,7 +23,7 @@ let editions_text (kind : Kind.t) editions =
 
 (* Look for a running site before discovery. A live site answers once, even
    when several of its pages were named. Cold targets still merge their scopes. *)
-let compile ~par ~on_wait targets =
+let compile ~par ~manifest ~on_wait targets =
   let module C = Lfm_compile.Compile in
   let module A = Lfm_agent in
   let groups = Hashtbl.create 4 in
@@ -46,9 +46,9 @@ let compile ~par ~on_wait targets =
   List.fold_left
     (fun acc (root, group) ->
       C.add acc
-        (match Option.bind root (A.Service.remote ~targets:(List.rev !group)) with
+        (match Option.bind root (A.Service.remote ~targets:(List.rev !group) ~manifest) with
         | Some s -> s
-        | None -> C.targets ~par ~on_wait ~around:A.Service.around (List.rev !group)))
+        | None -> C.targets ~par ~manifest ~on_wait ~around:A.Service.around (List.rev !group)))
     C.no_work entries
 
 (* lfm compile [target…]: every page under the targets, rendered in memory; published only when clean. *)
@@ -64,7 +64,8 @@ let run ~json (p : Args.parsed) =
   (* People see the wait as it happens; JSON says so in the one report. *)
   let waited = ref false in
   let s =
-    compile ~par
+    (* The deployment manifest is read only for JSON: the human report and the dev loop never pay. *)
+    compile ~par ~manifest:json
       ~on_wait:(fun () ->
         waited := true;
         if not json then
@@ -130,6 +131,21 @@ let run ~json (p : Args.parsed) =
             ("critical", `Int s.critical);
             ("lighthouse", Lfm_compile.Compile.lighthouse_json s.pages_seen);
             ("reasons", Lfm_compile.Compile.reasons_json s.pages_seen);
+            ( "files",
+              `List
+                (List.concat_map
+                   (fun (dir, files) ->
+                     List.map
+                       (fun (f : Lfm_compile.Compile.file) ->
+                         `Assoc
+                           [
+                             ("output", `String (Render.relative dir));
+                             ("name", `String f.name);
+                             ("bytes", `Int f.bytes);
+                             ("sha256", `String f.sha256);
+                           ])
+                       files)
+                   s.files) );
           ]
         @
         if s.briefs = [] then []
