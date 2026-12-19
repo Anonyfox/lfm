@@ -25,6 +25,9 @@
    (>= 1.3))
   (eio_main
    (>= 1.3))
+  ; SHA-256: the compile manifest, skill digests, agent registry, embedded fonts and citations.
+  (digestif
+   (>= 1.3))
   ; The test ppx preprocesses every library (tests are stripped in release builds), so these are
   ; build dependencies, not test-only ones.
   (ppxlib
