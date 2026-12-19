@@ -21,13 +21,32 @@ type summary = {
 
 let is_url t = Text.contains t "://"
 
-(* The source beside an output folder: a standalone page's output/, a site's _output/. *)
+(* The profile an output folder was built under, by its name: _output-preview/, output-preview/. *)
+let profile_of dir =
+  let name = Filename.basename (Fs.absolute dir) in
+  List.find_map
+    (fun prefix ->
+      if String.starts_with ~prefix name then
+        let p =
+          String.sub name (String.length prefix) (String.length name - String.length prefix)
+        in
+        if Lfm_site.Discover.profile_name p then Some p else None
+      else None)
+    [ "_output-"; "output-" ]
+
+(* The source beside an output folder: a standalone page's output/, a site's _output/, or a
+   profile's of either. *)
 let beside dir =
   let dir = Fs.absolute dir in
   let parent = Filename.dirname dir in
-  match Filename.basename dir with
-  | "output" when Sys.file_exists (Filename.concat parent "lfm.json") -> Some parent
-  | "_output" when Sys.file_exists (Filename.concat parent "lfm-root.json") -> Some parent
+  let site = String.starts_with ~prefix:"_" (Filename.basename dir) in
+  match (Filename.basename dir, profile_of dir) with
+  | ("output", _ | _, Some _) when (not site) && Sys.file_exists (Filename.concat parent "lfm.json")
+    ->
+      Some parent
+  | ("_output", _ | _, Some _) when site && Sys.file_exists (Filename.concat parent "lfm-root.json")
+    ->
+      Some parent
   | _ -> None
 
 (* What needs a source's config, and does not run without one. *)
@@ -232,11 +251,11 @@ let url_site ?origin ?bytes target =
    every page rule do not apply. *)
 (* A source compiled as lfm compile compiles it, under the site's lock: a compile beside it cannot
    sweep the image cache this one's output links to, or write the index it reads. *)
-let compiled ~par project =
+let compiled ?profile ~par project =
   let root =
     match project with Lfm_site.Discover.Standalone p -> p.dir | Site { root; _ } -> root
   in
-  match Lock.with_lock ~root (fun () -> Build.compile ~par project) with
+  match Lock.with_lock ~root (fun () -> Build.compile ?profile ~par project) with
   | Ok built -> Ok built
   | Error (Lock.Busy m | Cannot_open m) ->
       Error
@@ -386,7 +405,7 @@ let run ?(par = Lfm_par.sequential) ?origin ?source ?lang ?intensity target =
               match Lfm_site.Discover.discover Project.fs src with
               | Error ds -> { (fail ds) with source = Some src }
               | Ok project -> (
-                  match compiled ~par project with
+                  match compiled ?profile:(profile_of dir) ~par project with
                   | Error ds -> { (fail ds) with source = Some src }
                   | Ok built ->
                       let configs = Hashtbl.create 64 in
@@ -477,3 +496,59 @@ let%test
            s2.findings
       && (run (Filename.concat dir "output/index.html")).pages = 1
       && (run ~source:dir (Filename.concat dir "nope")).pages = 0
+
+let%test
+    "a profile builds beside the site's own output from overlays, and lfm check pairs its folder \
+     with that profile [budget 900ms: three compiles and a check]" =
+  Lfm_testkit.with_temp_dir "lfm-profile" @@ fun root ->
+  let w rel s = Fs.write_atomic (Filename.concat root rel) s in
+  w "lfm-root.json"
+    {|{"url":"https://c.dev","language":"en","description":"A test site.","shop":"https://buy.live/x"}|};
+  w "lfm-root.preview.json"
+    {|{"shop":"https://buy.test/x","indexing":false,"rules":{"seo.indexability":"off"}}|};
+  w "a/lfm.json" {|{"title":"A","updated":"2026-01-02"}|};
+  w "a/page.html"
+    {|<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{{ page.title }}</title><meta name="description" content="{{ page.description }}"><link rel="canonical" href="{{ page.url }}">{% if site.indexing is defined %}<meta name="robots" content="noindex">{% endif %}</head><body><main><h1>T</h1><p><a href="{{ site.shop }}">Buy</a></p></main></body></html>|};
+  let errors (s : Compile.summary) =
+    List.filter (fun (d : Diagnostic.t) -> d.severity = Severity.Error) s.findings
+  in
+  let plain = Compile.targets [ root ] in
+  let read rel = Fs.read_exn (Filename.concat root rel) in
+  let own = read "_output/a/index.html" and record = read ".lfm/updated" in
+  w "a/page.html" (Text.replace_all (read "a/page.html") ~sub:"<p><a" ~by:"<p>New words. <a");
+  let preview = Compile.targets ~profile:"preview" [ root ] in
+  let shown = read "_output-preview/a/index.html" in
+  let unknown = Compile.targets ~profile:"prevew" [ root ] in
+  let checked = run (Filename.concat root "_output-preview") in
+  errors plain = []
+  && errors preview = []
+  && Text.contains shown "noindex" && Text.contains shown "buy.test"
+  && (not (Text.contains own "noindex"))
+  && Text.contains own "buy.live"
+  && read "_output/a/index.html" = own
+  && read ".lfm/updated" = record
+  && (not
+        (List.exists
+           (fun (d : Diagnostic.t) -> Rule_id.to_string d.rule = "seo.updated")
+           preview.findings))
+  && List.exists
+       (fun (d : Diagnostic.t) ->
+         Text.contains d.message "No config of this project has a \"prevew\" profile.")
+       unknown.findings
+  && List.exists
+       (fun (d : Diagnostic.t) ->
+         Rule_id.to_string d.rule = "fmt.unformatted"
+         &&
+         match d.location with
+         | Some l -> Filename.basename l.file = "lfm-root.preview.json"
+         | None -> false)
+       preview.findings
+  && (match Lfm_site.Discover.discover Project.fs root with
+    | Ok p -> List.mem (Filename.concat root "lfm-root.preview.json") (Fmt.run p).changed
+    | Error _ -> false)
+  && checked.source = Some root
+  && not
+       (List.exists
+          (fun (d : Diagnostic.t) ->
+            List.mem (Rule_id.to_string d.rule) [ "build.stale"; "seo.indexability" ])
+          checked.findings)

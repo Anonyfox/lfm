@@ -51,8 +51,31 @@ let candidates ?(compile = false) (project : D.project) =
        else [])
       @ List.concat_map of_page (List.filter (fun (p : D.page) -> List.mem p.path scope) pages)
 
+(* A config file's profile overlays beside it: lfm.preview.json for lfm.json. *)
+let overlays file =
+  let stem = Filename.remove_extension (Filename.basename file) ^ "." in
+  match Fs.list (Filename.dirname file) with
+  | None -> []
+  | Some entries ->
+      List.filter_map
+        (fun (e : Fs.entry) ->
+          let n = e.name in
+          if
+            e.kind <> Fs.Dir
+            && String.length n > String.length stem + 5
+            && String.starts_with ~prefix:stem n && Filename.check_suffix n ".json"
+            && Lfm_site.Discover.profile_name
+                 (String.sub n (String.length stem) (String.length n - String.length stem - 5))
+          then Some (Filename.concat (Filename.dirname file) n)
+          else None)
+        entries
+      |> List.sort compare
+
 let files project =
-  List.filter (fun f -> Sys.file_exists f && not (Sys.is_directory f)) (candidates project)
+  List.concat_map
+    (fun f -> if Filename.check_suffix f ".json" then f :: overlays f else [ f ])
+    (candidates project)
+  |> List.filter (fun f -> Sys.file_exists f && not (Sys.is_directory f))
 
 let json f = Filename.check_suffix f ".json"
 
@@ -130,8 +153,19 @@ let run ?only project =
 let known = Stage.create ()
 let lists = Stage.create ()
 
-let unformatted ?(par = Lfm_par.sequential) project =
-  let files = Stage.get lists "" project (fun () -> candidates ~compile:true project) in
+let unformatted ?(par = Lfm_par.sequential) ?profile project =
+  (* The configs this compile read: a profile's overlays with them. *)
+  let files =
+    Stage.get lists "" (project, profile) (fun () ->
+        let l = candidates ~compile:true project in
+        match profile with
+        | None -> l
+        | Some profile ->
+            l
+            @ List.filter_map
+                (fun f -> if json f then Some (Project.overlay_file ~profile f) else None)
+                l)
+  in
   let checks = List.map (fun file -> (file, Stage.find known file ())) files in
   (* Only a batch of misses pays for waking the worker domains. *)
   let missing = List.fold_left (fun n (_, v) -> if Option.is_none v then n + 1 else n) 0 checks in

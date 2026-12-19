@@ -661,6 +661,15 @@ rest of the page.
   `page.updated` too, for a visible date and `"dateModified": "{{ page.updated }}"` in `jsonld`; a
   dateModified on another day is `seo.lastmod`, a day after today `config.invalid`. "Missing from the
   sitemap" cannot happen.
+- A build profile is a second artifact from one source (decided 2026-12-19): `lfm compile --profile
+  preview` merges each config file's overlay beside it (`lfm-root.preview.json`, `lfm.preview.json`)
+  over it with the page merge's rules (keys replace, `null` removes), before inheritance, so findings
+  point into the overlay. It writes `_output-preview/` and `_distribution-preview/`, never `_output/`;
+  the image and listing caches are shared and swept only by the plain build, and the `updated` record
+  moves only with it. Stage caches split by profile (the ambient key). A name no overlay uses is
+  `config.invalid`. `lfm check` pairs a folder named `_output-NAME/` with that profile, `lfm config
+  --profile` shows the merged values, `lfm fmt` formats overlays and a profile's compile reports them
+  unformatted. A running `lfm dev` serves the plain build, so a profile compile never goes through it.
 - Language versions are pages that share a `translationKey` (page-only, like `updated`). lfm writes into
   each one's head a `<link rel="alternate" hreflang>` for every version, the page itself included, and
   `x-default` for the version in the root's `language`; `page.translations` lists the versions in path
@@ -5160,7 +5169,8 @@ each host several libraries; C libraries build alongside them (section 10).
      page-only name each language version shares; lfm writes the `hreflang` links and `x-default`,
      and `page.translations` lists the versions. `seo.hreflang` checks the links of sites lfm did not
      build. Versions on separate hosts stay out of scope until a project needs them.
-   - *Build profiles*: preview (noindex, test checkout) and production from one source, each verified.
+   - ~~*Build profiles*~~: Decided with the owner and built 2026-12-19: overlay files per profile,
+     `lfm compile --profile NAME` into `_output-NAME/` (section 4).
    - *Verbatim regions and link tagging*: compaction changes a byte-exact third-party embed; buy-click
      and source tags are added after verification.
    - *Folder checks*: the 512-file fetch limit also refuses a local folder (Lab has 579 pages); no

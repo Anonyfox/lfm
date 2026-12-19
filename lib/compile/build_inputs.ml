@@ -36,11 +36,11 @@ let config_strings (loaded : Model.page_in list) =
    its effective config, and what each page's lfm.json says itself, by path (limits are judged on
    it). Without its root no page has an effective config: each reports only its own file's errors,
    and the root's are reported once. *)
-let load_configs ~selected ~par ~root_errs ~root_cfg pages =
+let load_configs ?profile ~selected ~par ~root_errs ~root_cfg pages =
   let configs =
     Lfm_par.map par
       (fun p ->
-        match (root_errs, Project.page_config ~root:root_cfg p) with
+        match (root_errs, Project.page_config ?profile ~root:root_cfg p) with
         | [], r -> (p, r)
         | _, Ok _ -> (p, Error [])
         | _, (Error _ as e) -> (p, e))

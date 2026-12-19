@@ -210,7 +210,8 @@ browser at phone width (390 px) and desktop width:
    adds substance, not decoration. Then a final full review.
 
 The page is done when lfm reports 0 errors and 0 warnings, the review left nothing above detail level,
-and lfm's next step says deploy. After deploying, `lfm check <url>` checks the live page.
+and lfm's next step says deploy. After deploying, `lfm check <url>` checks the live page. A preview
+build (test checkout, `noindex`) is a profile, never an edited `lfm.json`: `lfm skills site` explains.
 
 ## Detail failure modes
 

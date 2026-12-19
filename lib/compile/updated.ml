@@ -89,19 +89,27 @@ let digest ~template (own : Config.t) =
 
 type page = { path : string; template : string; own : Config.t }
 
-let assess ~root ~today pages =
+let assess ?(remind = true) ~root ~today pages =
   let record = lazy (read root) and today_s = Day.to_string today in
   List.fold_left
     (fun (findings, changes) p ->
       match day p.own with
-      | None -> (findings, (p.path, None) :: changes)
+      | None -> (findings, if remind then (p.path, None) :: changes else changes)
       | Some d ->
           let at =
             Option.map
               (fun (c : Config.t) -> Config.location c.origin)
               (Config.get p.own [ Schema.Key.updated ])
           in
-          if d > today_s then
+          if not remind then
+            if d > today_s then
+              ( Rule.report Base_rules.config_invalid ?at
+                  (Printf.sprintf "updated is %s, after today (%s)." d today_s)
+                  ~fix:"Set it to the day the page's content last changed: today at the latest."
+                :: findings,
+                changes )
+            else (findings, changes)
+          else if d > today_s then
             ( Rule.report Base_rules.config_invalid ?at
                 (Printf.sprintf "updated is %s, after today (%s)." d today_s)
                 ~fix:"Set it to the day the page's content last changed: today at the latest."

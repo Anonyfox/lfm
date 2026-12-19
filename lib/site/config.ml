@@ -39,7 +39,15 @@ let rec of_source ~source ~file (s : J.t) =
 
 (* A config file's text: one JSON object, the site's root config when the file is lfm-root.json. *)
 let parse ~file text =
-  let source = if Filename.basename file = "lfm-root.json" then Root else Page in
+  (* A profile's overlay of the root config (lfm-root.preview.json) speaks for the root too. *)
+  let source =
+    let b = Filename.basename file in
+    if
+      b = "lfm-root.json"
+      || (String.starts_with ~prefix:"lfm-root." b && Filename.check_suffix b ".json")
+    then Root
+    else Page
+  in
   match J.parse ~file text with
   | Error ds -> Error ds
   | Ok ({ value = Object _; _ } as v) -> Ok (of_source ~source ~file v)

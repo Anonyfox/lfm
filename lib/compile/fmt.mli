@@ -12,5 +12,7 @@ val run : ?only:string -> Lfm_site.Discover.project -> result
     project, reported when it is none of its templates or config. A template that does not parse, or
     config that is not valid JSON, is left as it is and reported. *)
 
-val unformatted : ?par:Lfm_par.t -> Lfm_site.Discover.project -> Lfm_base.Diagnostic.t list
-(** One [fmt.unformatted] warning for each file lfm fmt would change. *)
+val unformatted :
+  ?par:Lfm_par.t -> ?profile:string -> Lfm_site.Discover.project -> Lfm_base.Diagnostic.t list
+(** One [fmt.unformatted] warning for each file lfm fmt would change, a profile's overlays among
+    them when the compile reads them. *)

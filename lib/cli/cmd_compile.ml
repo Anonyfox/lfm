@@ -23,7 +23,7 @@ let editions_text (kind : Kind.t) editions =
 
 (* Look for a running site before discovery. A live site answers once, even
    when several of its pages were named. Cold targets still merge their scopes. *)
-let compile ~par ~manifest ~on_wait targets =
+let compile ?profile ~par ~manifest ~on_wait targets =
   let module C = Lfm_compile.Compile in
   let module A = Lfm_agent in
   let groups = Hashtbl.create 4 in
@@ -46,9 +46,14 @@ let compile ~par ~manifest ~on_wait targets =
   List.fold_left
     (fun acc (root, group) ->
       C.add acc
-        (match Option.bind root (A.Service.remote ~targets:(List.rev !group) ~manifest) with
+        (* A running dev serves the plain build: a profile always compiles here. *)
+        (match
+           if profile <> None then None
+           else Option.bind root (A.Service.remote ~targets:(List.rev !group) ~manifest)
+         with
         | Some s -> s
-        | None -> C.targets ~par ~manifest ~on_wait ~around:A.Service.around (List.rev !group)))
+        | None ->
+            C.targets ~par ~manifest ?profile ~on_wait ~around:A.Service.around (List.rev !group)))
     C.no_work entries
 
 (* lfm compile [target…]: every page under the targets, rendered in memory; published only when clean. *)
@@ -63,14 +68,17 @@ let run ~json (p : Args.parsed) =
   in
   (* People see the wait as it happens; JSON says so in the one report. *)
   let waited = ref false in
+  let profile, bad_profile = Output.profile p in
   let s =
-    (* The deployment manifest is read only for JSON: the human report and the dev loop never pay. *)
-    compile ~par ~manifest:json
-      ~on_wait:(fun () ->
-        waited := true;
-        if not json then
-          quietly (fun () -> prerr_endline "waiting for another compile of this site…"))
-      targets
+    if bad_profile <> [] then { Lfm_compile.Compile.no_work with findings = bad_profile }
+    else
+      (* The deployment manifest is read only for JSON: the human report and the dev loop never pay. *)
+      compile ?profile ~par ~manifest:json
+        ~on_wait:(fun () ->
+          waited := true;
+          if not json then
+            quietly (fun () -> prerr_endline "waiting for another compile of this site…"))
+        targets
   in
   let r =
     Report.make "compile" ~findings:s.findings

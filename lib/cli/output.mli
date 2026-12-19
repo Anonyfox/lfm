@@ -25,5 +25,8 @@ val print_report :
 val failed : string -> Lfm_base.Diagnostic.t list -> string -> Lfm_base.Report.t
 (** [failed command findings next]: a report of findings alone. *)
 
+val profile : Args.parsed -> string option * Lfm_base.Diagnostic.t list
+(** [--profile NAME], or the usage finding for a name that cannot be a profile's. *)
+
 val lines : string list -> Lfm_tty.Tty.caps -> string
 (** A body of indented lines. *)

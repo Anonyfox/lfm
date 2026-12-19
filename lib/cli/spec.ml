@@ -64,6 +64,10 @@ let stop = flag "stop" "the end of the agent's turn, not a tool"
 let source = flag ~value:"DIR" "source" "pair a URL with the site or page that built it"
 let lang = flag ~value:"TAG" "lang" "the language of a text file (BCP 47)"
 
+let profile =
+  flag ~value:"NAME" "profile"
+    "use each config's NAME overlay (lfm.NAME.json beside lfm.json); output goes to _output-NAME/"
+
 let intensity =
   flag ~value:"LEVEL" "intensity"
     "judge pages at restrained, balanced or immersive (default: their source's, else none)"
@@ -184,15 +188,20 @@ let commands =
           pos ~many:true "target"
             "a site, group, page or deliverable folder (default: the whole project)";
         ]
-      ~flags:[ strict ]
+      ~flags:[ profile; strict ]
       ~doc:
         "Every check and every artifact, every time; nothing is written until verification passes. \
-         There is no release mode: one compile does everything within its budget."
+         There is no release mode: one compile does everything within its budget. A profile (a \
+         preview with test checkouts and noindex, say) is a second, fully checked build from the \
+         same source."
       (Some Compile);
     cmd "check" ~summary:"Check any built page or site, however it was made"
       ~positionals:[ pos ~optional:false "target" "a URL, a folder or a file (.html, .txt, .md)" ]
       ~flags:[ origin; source; lang; intensity; strict ]
-      ~doc:"A path inside a site's output is paired with its source automatically." (Some Check);
+      ~doc:
+        "A path inside a site's output is paired with its source automatically; a profile's output \
+         (_output-NAME/) with that profile's config."
+      (Some Check);
     cmd "dev" ~summary:"Serve a live preview of every page, rebuilt on every save"
       ~positionals:[ pos "path" "the site or page to serve (default: here)" ]
       ~flags:[ port; open_; flag "stop" "stop the running preview for this site" ]
@@ -214,7 +223,9 @@ let commands =
         [
           pos ~optional:false "page" "the page folder"; pos "key" "one key, with its documentation";
         ]
-      ~doc:"Values inherited from lfm-root.json show their origin." (Some Config);
+      ~flags:[ profile ]
+      ~doc:"Values inherited from lfm-root.json show their origin, a profile's from its overlay."
+      (Some Config);
     cmd "rules" ~summary:"List every check, or explain one"
       ~positionals:[ pos "rule" "a rule ID or family, such as design.eyebrows or design" ]
       ~doc:"Levels are set in lfm.json; limits only tighten in a site." (Some Rules);
@@ -490,7 +501,7 @@ let retired =
 
 let%test "usage is generated from the spec" =
   match find "compile" with
-  | Some c -> usage c = "lfm compile [target…] [--strict-warnings] [--json]"
+  | Some c -> usage c = "lfm compile [target…] [--profile NAME] [--strict-warnings] [--json]"
   | None -> false
 
 let%test "an action with arguments is its own form of the command" =

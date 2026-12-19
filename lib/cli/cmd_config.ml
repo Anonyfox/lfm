@@ -12,11 +12,13 @@ let run ~json (p : Args.parsed) =
     | [] -> invalid_arg "config: the parser lets no call without its page through"
   in
   let fail findings next = print_report ~json ~strict:false (failed "config" findings next) in
+  let profile, bad_profile = Output.profile p in
   (* A key is dotted parts, none of them empty: "", ".url" and "a." name nothing. *)
   let malformed =
     Option.fold ~none:false ~some:(fun k -> k = "" || List.mem "" (String.split_on_char '.' k)) key
   in
-  if malformed then
+  if bad_profile <> [] then fail bad_profile "run lfm config again with a profile's name"
+  else if malformed then
     print_report ~json ~strict:false
       (Report.make "config"
          ~findings:
@@ -49,7 +51,7 @@ let run ~json (p : Args.parsed) =
               ]
               "run lfm config with a page folder"
         | Some pg -> (
-            match Lfm_compile.Project.config project pg with
+            match Lfm_compile.Project.config ?profile project pg with
             | Error ds -> fail ds "fix the config above, then run lfm config again"
             | Ok cfg -> (
                 (* One resolution for both outputs: the key's value, and its leaves under the key. *)

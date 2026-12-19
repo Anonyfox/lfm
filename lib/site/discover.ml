@@ -61,6 +61,22 @@ let base path =
   | Some i -> String.sub path (i + 1) (String.length path - i - 1)
   | None -> path
 
+(* A build profile's name (lfm compile --profile): a slug, as in lfm.preview.json. *)
+let profile_name name = is_slug name
+
+(* After [prefix] and before [suffix], a profile's name. *)
+let profiled ~prefix ~suffix name =
+  let n = String.length name and a = String.length prefix and b = String.length suffix in
+  n > a + b
+  && String.starts_with ~prefix name && String.ends_with ~suffix name
+  && profile_name (String.sub name a (n - a - b))
+
+let profile_root_file = profiled ~prefix:"lfm-root." ~suffix:".json"
+
+(* A profile's output and store packages beside the site's own. *)
+let profile_folder name =
+  profiled ~prefix:"_output-" ~suffix:"" name || profiled ~prefix:"_distribution-" ~suffix:"" name
+
 (* What one entry of a root or group folder is. *)
 type kind =
   | Skip  (** hidden, an agent file at the root, a known `_` folder, node_modules *)
@@ -79,7 +95,7 @@ let underscore fs ~at_root p name =
          "Move it to the root.")
   else if name = "_shared" then
     Shared (List.map (fun c -> c.name) (subdirs (Option.value (fs.list p) ~default:[])))
-  else if List.mem name known_underscore then Skip
+  else if List.mem name known_underscore || profile_folder name then Skip
   else
     let known = String.concat ", " known_underscore in
     Violation
@@ -168,7 +184,7 @@ let classify fs ~url ~dir ~at_root e =
   let p = join dir e.name in
   if hidden e.name then Skip
   else if not e.is_dir then
-    if at_root && List.mem e.name root_files then Skip
+    if at_root && (List.mem e.name root_files || profile_root_file e.name) then Skip
     else
       Violation
         (finding Site_rules.structure p
@@ -358,6 +374,20 @@ let%fixture site () =
       "blog/beating-the-average/lfm.json";
       "blog/beating-the-average/research/x.md";
     ]
+
+let%test "a profile's root overlay and output folders are the site's own, other names still not" =
+  let ok paths = match discover (mem paths) "/s" with Ok (Site _) -> true | _ -> false in
+  ok
+    [
+      "lfm-root.json";
+      "lfm-root.preview.json";
+      "_output-preview/index.html";
+      "_distribution-preview/x";
+      "a/lfm.json";
+      "a/lfm.preview.json";
+    ]
+  && (not (ok [ "lfm-root.json"; "lfm-root.Pre view.json"; "a/lfm.json" ]))
+  && not (ok [ "lfm-root.json"; "_output-/x"; "a/lfm.json" ])
 
 let%test "a root finds every page with its URL path" =
   let site = site () in

@@ -5,8 +5,11 @@ val fs : Lfm_site.Discover.fs
 (** Directory listings from the disk. *)
 
 val root_config :
-  Lfm_site.Discover.project -> (Lfm_site.Config.t option, Lfm_base.Diagnostic.t list) result
-(** The site's [lfm-root.json]; [None] for a standalone page. *)
+  ?profile:string ->
+  Lfm_site.Discover.project ->
+  (Lfm_site.Config.t option, Lfm_base.Diagnostic.t list) result
+(** The site's [lfm-root.json], with [profile]'s overlay ([lfm-root.<profile>.json]) merged over it
+    when there is one; [None] for a standalone page. *)
 
 type loaded = {
   own : Lfm_site.Config.t;
@@ -15,12 +18,21 @@ type loaded = {
 }
 
 val page_config :
+  ?profile:string ->
   root:Lfm_site.Config.t option ->
   Lfm_site.Discover.page ->
   (loaded, Lfm_base.Diagnostic.t list) result
-(** A page's config, given the site's root config already loaded ([None] for a standalone page). *)
+(** A page's config, given the site's root config already loaded ([None] for a standalone page),
+    with [profile]'s overlay ([lfm.<profile>.json]) merged over its [lfm.json] first. *)
+
+val overlay_file : profile:string -> string -> string
+(** A config file's overlay in a profile: [lfm.preview.json] beside [lfm.json]. *)
+
+val has_profile : profile:string -> Lfm_site.Discover.project -> bool
+(** Whether any config file of the project has an overlay for [profile]. *)
 
 val config :
+  ?profile:string ->
   Lfm_site.Discover.project ->
   Lfm_site.Discover.page ->
   (Lfm_site.Config.t, Lfm_base.Diagnostic.t list) result

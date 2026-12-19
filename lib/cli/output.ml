@@ -29,6 +29,18 @@ let print_report ?body ~json ~strict (r : Report.t) =
   exit_code ~strict r
 
 let failed command findings next = Report.make command ~findings ~next
+
+let profile (p : Args.parsed) =
+  match Args.value p Spec.profile with
+  | Some name when not (Lfm_site.Discover.profile_name name) ->
+      ( None,
+        [
+          Lfm_base.Rule.report Cli_rules.usage
+            (Printf.sprintf "%s is not a profile's name." (Lfm_base.Text.quote name))
+            ~fix:"Name it like a slug, as its files are: --profile preview reads lfm.preview.json.";
+        ] )
+  | v -> (v, [])
+
 let lines ls _ = String.concat "" (List.map (fun l -> "  " ^ l ^ "\n") ls)
 
 let%test "a command-line mistake exits 2, whichever command reports it" =

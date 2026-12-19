@@ -133,6 +133,14 @@ sitemap and robots.txt generated from the page graph, each page dated by its own
 page's `lfm.json` sets it, so a shared footer edit dates nothing). Deploy `_output/` as it is, once
 lfm reports 0 errors and 0 warnings and its next step says deploy.
 
+A second build of the same source, such as a preview with a test checkout and `noindex`, is a
+profile: `lfm compile --profile preview` merges `lfm-root.preview.json` and each page's
+`lfm.preview.json` over the config beside them (keys replace, `null` removes) and writes
+`_output-preview/`, checked as fully as `_output/`, which it never touches. Put only what differs in
+the overlay, and let templates read it (`{% if site.indexing is defined %}…{% endif %}`). Never edit
+`lfm.json` for a deploy and restore it afterwards. `lfm config <page> --profile preview` shows the
+merged values, and `lfm check _output-preview/` pairs that folder with the profile.
+
 ## Gotchas
 
 - Moving a page folder changes its URL; update the links lfm reports, nothing inside the page changes.

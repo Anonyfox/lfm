@@ -162,12 +162,12 @@ let files_of ~par dir =
       { name; bytes = String.length bytes; sha256 = Digestif.SHA256.(to_hex (digest_string bytes)) })
     (Fs.files_under dir)
 
-let held ?(publish = true) ?(manifest = false) ?schedule ?preview ~par project =
+let held ?(publish = true) ?(manifest = false) ?schedule ?preview ?profile ~par project =
   let root = root_of project in
   (* Listing images are kept beside the page images, by their content (design 6.6). *)
   let r, listing =
     Listing_cache.at (Filename.concat root ".lfm/listing") (fun () ->
-        Build.compile ?schedule ?preview ~par project)
+        Build.compile ?schedule ?preview ?profile ~par project)
   in
   Option.iter Schedule.check schedule;
   Prof.count "files probed or hashed" r.images.read;
@@ -192,7 +192,10 @@ let held ?(publish = true) ?(manifest = false) ?schedule ?preview ~par project =
   if (not publish) || List.exists (fun (d : Diagnostic.t) -> d.severity = Severity.Error) r.findings
   then summary
   else
-    let dir = Build.output_dir project in
+    let dir = Build.output_dir ?profile project in
+    (* A profile's build is one artifact beside the site's own: it keeps what the plain build keeps
+       (image and listing caches, the updated record) as the plain build left them. *)
+    let own = profile = None in
     let live = Option.is_some preview && not r.partial in
     let files = (r.outputs, r.distribution, r.previews) in
     match if live then Stage.find ~equal:same_files swaps dir files else None with
@@ -204,17 +207,17 @@ let held ?(publish = true) ?(manifest = false) ?schedule ?preview ~par project =
         match
           Prof.stage "publish" (fun () ->
               Publish.publish ~par ~keep_rest:r.partial
-                ~spare:(Filename.concat root ".lfm/output")
+                ~spare:(Filename.concat root (Build.named ?profile ".lfm/output"))
                 ~dir r.outputs)
         with
         | Ok warnings ->
             (* The reminder's record moves only with what was published. *)
-            Updated.save root r.dated;
+            if own then Updated.save root r.dated;
             (* After a full build, the cache keeps only what this site uses (6.3). *)
-            if not r.partial then Media.sweep ~cache:r.images.cache ~used:r.images.used;
+            if own && not r.partial then Media.sweep ~cache:r.images.cache ~used:r.images.used;
             (* Store packages (6.6), published the same way beside the output; a folder left from an
            earlier build is brought up to date too, emptied when nothing sells in shops now. *)
-            let shelf = Build.distribution_dir project in
+            let shelf = Build.distribution_dir ?profile project in
             let shelf_published, shelf_warnings =
               if r.distribution = [] && not (Sys.file_exists shelf) then ([], [])
               else
@@ -224,7 +227,7 @@ let held ?(publish = true) ?(manifest = false) ?schedule ?preview ~par project =
                     ([], [ Printf.sprintf "The store packages were not written: %s." f ])
             in
             (* Previews for lfm dev, in the project's own state folder: never deployed. *)
-            let previews = Build.preview_dir project in
+            let previews = Build.preview_dir ?profile project in
             let preview_warnings =
               if r.previews = [] && not (Sys.file_exists previews) then []
               else
@@ -234,7 +237,7 @@ let held ?(publish = true) ?(manifest = false) ?schedule ?preview ~par project =
                     [ Printf.sprintf "The previews were not written: %s." f ]
             in
             let warnings = warnings @ shelf_warnings @ preview_warnings in
-            if (not r.partial) && warnings = [] then Listing_cache.sweep listing;
+            if own && (not r.partial) && warnings = [] then Listing_cache.sweep listing;
             let published = dir :: shelf_published in
             if live && warnings = [] then
               ignore
@@ -277,8 +280,10 @@ let locked_out failure =
   in
   { no_work with findings = [ Rule.report Compile_rules.failed message ~fix ] }
 
-let one ?manifest ~par ~on_wait project =
-  match Lock.with_lock ~root:(root_of project) ~on_wait (fun () -> held ?manifest ~par project) with
+let one ?manifest ?profile ~par ~on_wait project =
+  match
+    Lock.with_lock ~root:(root_of project) ~on_wait (fun () -> held ?manifest ?profile ~par project)
+  with
   | Ok s -> s
   | Error failure -> locked_out failure
 
@@ -515,13 +520,13 @@ let next_json n =
     @ (match n.skill with Some s -> [ ("skill", `String s) ] | None -> [])
     @ if n.pages = [] then [] else [ ("pages", `List (List.map (fun p -> `String p) n.pages)) ])
 
-let targets ?(par = Lfm_par.sequential) ?manifest ?(on_wait = ignore)
+let targets ?(par = Lfm_par.sequential) ?manifest ?profile ?(on_wait = ignore)
     ?(around = fun _ run -> run ()) targets =
   List.fold_left
     (fun acc p ->
       add acc
         (match p with
-        | Ok project -> around project (fun () -> one ?manifest ~par ~on_wait project)
+        | Ok project -> around project (fun () -> one ?manifest ?profile ~par ~on_wait project)
         | Error ds -> { no_work with findings = ds }))
     no_work (projects targets)
 

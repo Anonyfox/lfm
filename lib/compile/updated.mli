@@ -17,6 +17,7 @@ type page = {
 }
 
 val assess :
+  ?remind:bool ->
   root:string ->
   today:Lfm_base.Day.t ->
   page list ->

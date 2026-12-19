@@ -67,12 +67,14 @@ val scoped : ?manifest:bool -> par:Lfm_par.t -> root:string -> string list -> su
 val targets :
   ?par:Lfm_par.t ->
   ?manifest:bool ->
+  ?profile:string ->
   ?on_wait:(unit -> unit) ->
   ?around:(Lfm_site.Discover.project -> (unit -> summary) -> summary) ->
   string list ->
   summary
 (** [on_wait] is called once when another compile holds a site's lock; [around] wraps each project's
-    compile (the agent service records its verdict there). *)
+    compile (the agent service records its verdict there). [profile] builds that profile into its
+    own folders ({!Build.output_dir}). *)
 
 val add : summary -> summary -> summary
 (** Combine independent projects in command-line order. *)
@@ -85,6 +87,7 @@ val held :
   ?manifest:bool ->
   ?schedule:Schedule.t ->
   ?preview:(Build.preview -> unit) ->
+  ?profile:string ->
   par:Lfm_par.t ->
   Lfm_site.Discover.project ->
   summary

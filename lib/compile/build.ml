@@ -56,17 +56,20 @@ type result = {
 
 let frame_dir path = if path = "/" then "index" else String.sub path 1 (String.length path - 1)
 
-let output_dir : Discover.project -> string = function
-  | Standalone p -> Filename.concat p.dir "output"
-  | Site { root; _ } -> Filename.concat root "_output"
+(* A profile's folders sit beside the plain build's, its name appended: _output-preview/. *)
+let named ?profile base = match profile with None -> base | Some p -> base ^ "-" ^ p
 
-let distribution_dir : Discover.project -> string = function
-  | Standalone p -> Filename.concat p.dir "distribution"
-  | Site { root; _ } -> Filename.concat root "_distribution"
+let output_dir ?profile : Discover.project -> string = function
+  | Standalone p -> Filename.concat p.dir (named ?profile "output")
+  | Site { root; _ } -> Filename.concat root (named ?profile "_output")
 
-let preview_dir : Discover.project -> string = function
-  | Standalone p -> Filename.concat p.dir ".lfm/preview"
-  | Site { root; _ } -> Filename.concat root ".lfm/preview"
+let distribution_dir ?profile : Discover.project -> string = function
+  | Standalone p -> Filename.concat p.dir (named ?profile "distribution")
+  | Site { root; _ } -> Filename.concat root (named ?profile "_distribution")
+
+let preview_dir ?profile : Discover.project -> string = function
+  | Standalone p -> Filename.concat p.dir (named ?profile ".lfm/preview")
+  | Site { root; _ } -> Filename.concat root (named ?profile ".lfm/preview")
 
 open Build_inputs
 open Build_graph
@@ -106,9 +109,11 @@ let schema_stage = Stage.create ()
 let public = Stage.create ()
 let model_stage = Stage.create ()
 let serialization = Stage.create ()
-let ambient today = Stage.ambient ~date:(Lfm_base.Day.to_string today) ~options:[]
 
-let pipeline ?schedule ?preview ~par ~today (project : Discover.project) =
+let ambient ?profile today =
+  Stage.ambient ~date:(Lfm_base.Day.to_string today) ~options:(Option.to_list profile)
+
+let pipeline ?schedule ?preview ?profile ~par ~today (project : Discover.project) =
   let pages, comp_names, root, scope =
     match project with
     | Standalone p -> ([ p ], [], None, [ p.path ])
@@ -128,11 +133,29 @@ let pipeline ?schedule ?preview ~par ~today (project : Discover.project) =
   in
   let comps = List.map Rendering.definition components in
   let root_cfg, root_errs =
-    match Project.root_config project with Ok c -> (c, []) | Error ds -> (None, ds)
+    match Project.root_config ?profile project with
+    | Error ds -> (None, ds)
+    | Ok c -> (
+        match profile with
+        | Some p when not (Project.has_profile ~profile:p project) ->
+            ( c,
+              [
+                Rule.at Base_rules.config_invalid
+                  (match project with
+                  | Standalone p -> Filename.concat p.dir "lfm.json"
+                  | Site { root; _ } -> Filename.concat root "lfm-root.json")
+                  (Printf.sprintf "No config of this project has a %s profile." (Text.quote p))
+                  ~fix:
+                    (Printf.sprintf
+                       "Add lfm-root.%s.json or a page's lfm.%s.json with what differs, or check \
+                        the name."
+                       p p);
+              ] )
+        | _ -> (c, []))
   in
   (* ── Config and the page model: every page's, in scope or not (site.pages and links need all) ── *)
   let cfg_errs, loaded, own =
-    Prof.stage "configs" (fun () -> load_configs ~selected ~par ~root_errs ~root_cfg pages)
+    Prof.stage "configs" (fun () -> load_configs ?profile ~selected ~par ~root_errs ~root_cfg pages)
   in
   let model, site_shape, settings, settings_findings, config_dirs, declared =
     Prof.stage "model" (fun () ->
@@ -153,7 +176,7 @@ let pipeline ?schedule ?preview ~par ~today (project : Discover.project) =
   let translation_findings = Alternates.check ~report:in_scope loaded in
   let updated_findings, dated =
     Prof.stage "updated" (fun () ->
-        Updated.assess
+        Updated.assess ~remind:(profile = None)
           ~root:(match project with Standalone p -> p.dir | Site { root; _ } -> root)
           ~today
           (List.filter_map
@@ -259,7 +282,8 @@ let pipeline ?schedule ?preview ~par ~today (project : Discover.project) =
     else
       Prof.stage "assets" (fun () ->
           Assets.assemble ~par ~mode:(Bundling.of_config site_cfg) ~root
-            ~outdir:(output_dir project) ~base:base_url ~site:model.site ~site_shape ~read:note
+            ~outdir:(output_dir ?profile project) ~base:base_url ~site:model.site ~site_shape
+            ~read:note
             (List.filter_map
                (fun (r : Rendering.page) ->
                  (* Other pages supply link destinations and anchors. Their scripts,
@@ -543,8 +567,9 @@ let pipeline ?schedule ?preview ~par ~today (project : Discover.project) =
             page = t.page;
             editions = t.editions;
             folder =
-              Lfm_deliver.Product.folder ~output:(output_dir project)
-                ~distribution:(distribution_dir project) t;
+              Lfm_deliver.Product.folder ~output:(output_dir ?profile project)
+                ~distribution:(distribution_dir ?profile project)
+                t;
             public = Option.map (fun (p : Lfm_deliver.Product.public) -> p.address) t.public;
             step = t.step;
             stores = t.stores;
@@ -584,7 +609,7 @@ let pipeline ?schedule ?preview ~par ~today (project : Discover.project) =
           leaks;
           assets.findings;
           public_findings;
-          Prof.stage "formatting" (fun () -> Fmt.unformatted ~par project);
+          Prof.stage "formatting" (fun () -> Fmt.unformatted ~par ?profile project);
           brief_findings;
         ];
     briefs;
@@ -608,12 +633,12 @@ let pipeline ?schedule ?preview ~par ~today (project : Discover.project) =
         shipped verified;
   }
 
-let compile ?schedule ?preview ?(par = Lfm_par.sequential) ?(today = Lfm_base.Day.today ())
+let compile ?schedule ?preview ?profile ?(par = Lfm_par.sequential) ?(today = Lfm_base.Day.today ())
     (project : Discover.project) =
   (* One day for the whole compile: research dates and every page's key agree on it. *)
   let scope = match project with Standalone p -> p.dir | Site { root; _ } -> root in
-  Stage.run ~scope ~ambient:(ambient today) @@ fun () ->
-  pipeline ?schedule ?preview ~par ~today project
+  Stage.run ~scope ~ambient:(ambient ?profile today) @@ fun () ->
+  pipeline ?schedule ?preview ?profile ~par ~today project
 
 (* ── The result never depends on scheduling ── *)
 

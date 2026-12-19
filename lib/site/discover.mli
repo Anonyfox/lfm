@@ -43,5 +43,9 @@ val discover : fs -> string -> (project, Lfm_base.Diagnostic.t list) result
 val is_slug : string -> bool
 (** [[a-z0-9]+(-[a-z0-9]+)*]. *)
 
+val profile_name : string -> bool
+(** A build profile's name ([lfm compile --profile preview]): a slug. Its files are
+    [lfm-root.<name>.json] and [lfm.<name>.json], its output [_output-<name>/]. *)
+
 val slugify : string -> string
 (** The slug spelling of a folder name, for the fix: [Blog_Posts] → [blog-posts]. *)

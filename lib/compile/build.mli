@@ -86,12 +86,13 @@ type result = {
           encode work (6.4). *)
 }
 
-val ambient : Lfm_base.Day.t -> Digest.t
-(** The non-file inputs shared by discovery and the compile for this day. *)
+val ambient : ?profile:string -> Lfm_base.Day.t -> Digest.t
+(** The non-file inputs shared by discovery and the compile for this day and profile. *)
 
 val compile :
   ?schedule:Schedule.t ->
   ?preview:(preview -> unit) ->
+  ?profile:string ->
   ?par:Lfm_par.t ->
   ?today:Lfm_base.Day.t ->
   Lfm_site.Discover.project ->
@@ -105,11 +106,16 @@ val frame_dir : string -> string
 val public_folders : Lfm_site.Discover.project -> (string * string) list
 (** The page and site public directories paired with their output prefixes. *)
 
-val output_dir : Lfm_site.Discover.project -> string
-(** [output/] of a standalone page, [_output/] of a site's root. *)
+val named : ?profile:string -> string -> string
+(** A folder's name in a profile: [named ~profile:"preview" "_output"] is ["_output-preview"]. *)
 
-val distribution_dir : Lfm_site.Discover.project -> string
-(** [distribution/] of a standalone page, [_distribution/] of a site's root. *)
+val output_dir : ?profile:string -> Lfm_site.Discover.project -> string
+(** [output/] of a standalone page, [_output/] of a site's root; a profile's ends in its name:
+    [_output-preview/]. *)
 
-val preview_dir : Lfm_site.Discover.project -> string
+val distribution_dir : ?profile:string -> Lfm_site.Discover.project -> string
+(** [distribution/] of a standalone page, [_distribution/] of a site's root, a profile's name
+    appended. *)
+
+val preview_dir : ?profile:string -> Lfm_site.Discover.project -> string
 (** [.lfm/preview/] of the project: what lfm dev serves at /_dev/preview/. *)
