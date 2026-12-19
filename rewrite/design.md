@@ -2146,6 +2146,15 @@ sitemap after lfm's. A page lfm builds inside a mount, a folder that is not one,
 sitemap are `config.invalid`. `lfm check` paired with the source leaves mounted pages out and names
 them under skipped.
 
+Feeds (decided 2026-12-19): a collection's index lists its pages from `page.children`, sorted in the
+template. `"feed": true` in a page's own `lfm.json` (page-only, like `updated`) writes Atom at
+`feed.xml` in the page's folder: one entry per child with its title, description as summary, URL as
+id and link, and `updated` at midnight UTC, newest first; the feed's own updated is its newest
+entry's. Assemble adds `<link rel="alternate" type="application/atom+xml">` to the page's head
+unless the template links a feed itself, and the compile report counts the feeds. A feed without a
+base URL or without children is `config.invalid` at its key, a child without `updated` at its
+`lfm.json`. Atom only: every reader takes it, and it requires the ids and dates RSS leaves loose.
+
 ### Next steps and deploy notes — Decided (2026-12-06)
 
 Carry over: the deliverable sequence in the next-step logic, the Google master step, `listing.md` steps,
@@ -5217,6 +5226,8 @@ each host several libraries; C libraries build alongside them (section 10).
      (section 7).
    - ~~*Rule groups for `lfm check`*~~: Decided with the owner and built 2026-12-19: `--rules`
      selects rule families or IDs, `-family` leaves one out, on `lfm check` only (section 7).
+   - ~~*Collections and feeds*~~: Decided with the owner and built 2026-12-19: listings are
+     `page.children` with `sort`; `feed: true` writes an Atom feed of a page's children (section 4).
    - ~~*Mixed sites*~~: Decided with the owner and built 2026-12-19: `mounts` in `lfm-root.json`
      (section 6.2). `_shared/` components for HTML lfm did not build stay out: the other build
      would still need its own loader, so lfm would gain an output format without removing it.

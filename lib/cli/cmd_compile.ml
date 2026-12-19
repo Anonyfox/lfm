@@ -99,7 +99,8 @@ let run ~json (p : Args.parsed) =
     ^ (if s.sized = 0 then "" else Printf.sprintf " · sized %s" (plural s.sized "image"))
     ^ (if s.critical = 0 then ""
        else Printf.sprintf " · critical CSS for %s" (plural s.critical "page"))
-    ^ if s.tagged = 0 then "" else Printf.sprintf " · tagged %s" (plural s.tagged "link")
+    ^ (if s.tagged = 0 then "" else Printf.sprintf " · tagged %s" (plural s.tagged "link"))
+    ^ if s.feeds = 0 then "" else Printf.sprintf " · %s" (plural s.feeds "feed")
   in
   let step = Lfm_compile.Compile.next s in
   let next = step.text in
@@ -138,6 +139,7 @@ let run ~json (p : Args.parsed) =
             ("sized", `Int s.sized);
             ("critical", `Int s.critical);
             ("tagged", `Int s.tagged);
+            ("feeds", `Int s.feeds);
             ("lighthouse", Lfm_compile.Compile.lighthouse_json s.pages_seen);
             ("reasons", Lfm_compile.Compile.reasons_json s.pages_seen);
             ( "files",

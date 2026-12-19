@@ -51,6 +51,7 @@ type result = {
   sized : int;
   critical : int;
   tagged : int;
+  feeds : int;
   pages_seen : Lfm_check.Site.page list;
   scored : scored list;
   images : Media.stats;
@@ -182,7 +183,10 @@ let pipeline ?schedule ?preview ?profile ~par ~today (project : Discover.project
     (fun path c ->
       Option.iter (Hashtbl.replace days (Model.served ~base_url ~slash path)) (Updated.day c))
     own;
-  let translation_findings = Alternates.check ~report:in_scope loaded in
+  let translation_findings =
+    Alternates.check ~report:in_scope loaded
+    @ Feed.check ~base:base_url ~report:in_scope ~loaded model.pages
+  in
   let updated_findings, dated =
     Prof.stage "updated" (fun () ->
         Updated.assess ~remind:(profile = None)
@@ -389,6 +393,9 @@ let pipeline ?schedule ?preview ?profile ~par ~today (project : Discover.project
             ~base:base_url link_pages );
         ("robots.txt", Links.robots ~sitemaps:(Mounts.sitemaps mounts) ~base:base_url ());
       ]
+    @ List.map
+        (fun (path, xml) -> { Output.path; body = Bytes xml })
+        (Feed.files ~base:base_url model.pages)
   in
   (* ── The schema: types and required keys, limits that only tighten, keys nothing reads ── *)
   let schema =
@@ -663,6 +670,10 @@ let pipeline ?schedule ?preview ?profile ~par ~today (project : Discover.project
     sized = List.fold_left (fun n (_, (v : Verified.t)) -> n + v.sized) 0 verified;
     critical = List.length (List.filter (fun (_, (v : Verified.t)) -> v.critical) verified);
     tagged;
+    feeds =
+      List.length
+        (List.filter (fun ((p : Discover.page), v) -> in_scope p && Feed.wanted v) model.pages)
+      * Bool.to_int (base_url <> None);
     pages_seen = List.map (fun (_, (v : Verified.t)) -> Lfm_check.Site.page v.summary) verified;
     scored =
       List.map2

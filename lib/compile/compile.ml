@@ -28,6 +28,7 @@ type summary = {
   sized : int;
   critical : int;
   tagged : int;
+  feeds : int;
   briefs : brief list;
   pages_seen : Lfm_check.Site.page list;
   scored : Build.scored list;
@@ -46,6 +47,7 @@ let no_work =
     sized = 0;
     critical = 0;
     tagged = 0;
+    feeds = 0;
     briefs = [];
     pages_seen = [];
     scored = [];
@@ -64,6 +66,7 @@ let add a b =
     sized = a.sized + b.sized;
     critical = a.critical + b.critical;
     tagged = a.tagged + b.tagged;
+    feeds = a.feeds + b.feeds;
     briefs = a.briefs @ b.briefs;
     pages_seen = a.pages_seen @ b.pages_seen;
     scored = a.scored @ b.scored;
@@ -186,6 +189,7 @@ let held ?(publish = true) ?(manifest = false) ?schedule ?preview ?profile ~par 
       sized = r.sized;
       critical = r.critical;
       tagged = r.tagged;
+      feeds = r.feeds;
       briefs = List.map brief r.briefs;
       pages_seen = r.pages_seen;
       scored = r.scored;
@@ -769,6 +773,32 @@ let%test
        (fun (d : Diagnostic.t) ->
          Rule_id.to_string d.rule = "config.invalid" && Text.contains d.message "inside the mount")
        inside.findings
+
+let%test
+    "feed writes an Atom feed of the page's children and links it from its head; a child without \
+     updated is refused [budget 600ms: two compiles]" =
+  site_with [ "blog/index"; "blog/a"; "blog/b" ] @@ fun root ->
+  let w rel s = Fs.write_atomic (Filename.concat root rel) s in
+  w "blog/index/lfm.json" {|{"title":"Blog","feed":true}|};
+  w "blog/a/lfm.json" {|{"title":"First","updated":"2026-01-02"}|};
+  w "blog/b/lfm.json" {|{"title":"Second","description":"The second post.","updated":"2026-02-03"}|};
+  let s = targets [ root ] in
+  let out rel = Option.value ~default:"" (Fs.read (Filename.concat root ("_output/" ^ rel))) in
+  let feed = out "blog/feed.xml" and page = out "blog/index.html" in
+  w "blog/b/lfm.json" {|{"title":"Second"}|};
+  let bad = targets [ root ] in
+  List.for_all (fun (d : Diagnostic.t) -> d.severity <> Severity.Error) s.findings
+  && s.feeds = 1
+  && Text.contains page {|type=application/atom+xml title=Blog href=https://c.dev/blog/feed.xml>|}
+  && Text.contains feed "<summary>The second post.</summary>"
+  && (match (Text.find feed "/blog/b/", Text.find feed "/blog/a/") with
+    | Some b, Some a -> b < a
+    | _ -> false)
+  && List.exists
+       (fun (d : Diagnostic.t) ->
+         Rule_id.to_string d.rule = "config.invalid"
+         && Text.contains d.message "in the feed of /blog/")
+       bad.findings
 
 let%test "a symlink into lfm's output is refused like a path into it [budget 400ms: a compile]" =
   site_with [ "a" ] @@ fun root ->

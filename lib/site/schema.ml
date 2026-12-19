@@ -147,6 +147,7 @@ module Key = struct
   let url = "url"
   let link_params = "linkParams"
   let mounts = "mounts"
+  let feed = "feed"
   let trailing_slash = "trailingSlash"
   let assets = "assets"
   let pages = "pages"
@@ -166,6 +167,10 @@ let spec =
       Day_k,
       "The day the page's content last changed for its readers (YYYY-MM-DD): its sitemap lastmod \
        and page.updated. Only a page's own lfm.json sets it." );
+    ( Key.feed,
+      Bool_k,
+      "true writes an Atom feed of this page's child pages, newest updated first, at feed.xml \
+       beside it, and links it from the page's head. Every child needs updated." );
     ( Key.translation_key,
       String_k,
       "The same name on each language version of one page: lfm links them for search engines \
@@ -348,7 +353,7 @@ let describe path =
 let site_wide = [ Key.url; Key.trailing_slash; Key.assets; Key.mounts ]
 
 (* Keys that describe one page: in a site, lfm-root.json would give every page the same value. *)
-let page_only = [ Key.updated; Key.translation_key ]
+let page_only = [ Key.updated; Key.translation_key; Key.feed ]
 
 (* What lfm derives for every page from the folders: no config may set these. *)
 let derived = [ "path"; "parent"; "children"; "ancestors"; "translations" ]

@@ -502,6 +502,7 @@ let place pl p =
     Option.value ~default:p.html (Hashtbl.find_opt pl.media_html p.page.path)
     |> Share.fill ~page:p.value
     |> Alternates.fill ~site:pl.site ~page:p.value
+    |> Feed.fill ~page:p.value
   in
   (* While the document is above its target, the largest inlined items move out. *)
   let rec settle size inlined =

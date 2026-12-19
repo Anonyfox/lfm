@@ -141,6 +141,11 @@ rewritten), its pages valid link targets and in the sitemap; `{"/app/": {"sitema
 "/app/sitemap.xml"}}` is a route another server answers, links under it pass and its sitemap joins
 robots.txt. A page lfm builds inside a mount is an error. Build the mounted folder before compiling.
 
+A section's index page lists its pages from `page.children` (`sort(attribute="updated",
+reverse=true)` for newest first). `"feed": true` in that page's `lfm.json` also writes an Atom feed of
+them at `feed.xml` in its folder, from each child's title, description, URL and `updated`, and links
+it from the page's head. Every child then needs `updated`.
+
 A second build of the same source, such as a preview with a test checkout and `noindex`, is a
 profile: `lfm compile --profile preview` merges `lfm-root.preview.json` and each page's
 `lfm.preview.json` over the config beside them (keys replace, `null` removes) and writes

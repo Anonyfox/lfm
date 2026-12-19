@@ -51,6 +51,7 @@ let encode (s : C.summary) : Json.t =
       ("sized", int s.sized);
       ("critical", int s.critical);
       ("tagged", int s.tagged);
+      ("feeds", int s.feeds);
       ("products", `List (List.map product s.deliverables));
       ("briefs", `List (List.map brief s.briefs));
       ("scores", `List (List.map page s.pages_seen));
@@ -161,6 +162,7 @@ let decode (v : Verdict.t) (json : Json.t) =
         sized = int (field "sized");
         critical = int (field "critical");
         tagged = int (field "tagged");
+        feeds = int (field "feeds");
         deliverables = list product (field "products");
         briefs = list brief (field "briefs");
         pages_seen = list page (field "scores");

@@ -12,6 +12,7 @@ module Key : sig
   val translation_key : string
   val link_params : string
   val mounts : string
+  val feed : string
 end
 
 type key = {
