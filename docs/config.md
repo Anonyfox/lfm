@@ -38,8 +38,8 @@ A page's `lfm.json` and the site's `lfm-root.json` take the same keys; a page's 
 | `deliverables.bundle.units` | The deliverables it holds, in the order buyers see them: a kind of this page ("deck") or of another page ("/guides/sourdough/book"); every deliverable of the page without it. |
 | `deliverables.bundle.name` | Its name as buyers see it: what it is and what it holds. |
 | `deliverables.bundle.sell` | page (an unlisted download page behind the checkout, the default), shops (one package with every unit's files, listed in deliverables/bundle/listing.md) or free (a public page). |
-| `deliverables.*.sell` | How buyers get it: page (an unlisted download page behind the checkout; the default, except a book's, which is shops), shops (a package for each shop), free (a public, indexed page anyone downloads from, linked from the page) or bundle (only inside deliverables.bundle). |
-| `deliverables.*.path` | Its folder in the site: at least 16 lowercase letters and digits, unguessable, when it sells on the page; a short readable name such as "sourdough-checklist" when it is free. |
+| `deliverables.*.sell` | How buyers get it: page (an unlisted download page behind the checkout; the default, except a book's, which is shops), shops (a package for each shop), free (a public, indexed page anyone downloads from, linked from the page) or bundle (only inside deliverables.bundle); a paper has no shops. |
+| `deliverables.*.path` | Its folder in the site: at least 16 lowercase letters, digits and single hyphens, unguessable, when it sells on the page; a short readable name such as "sourdough-checklist" when it is free. |
 | `deliverables.*.offer` | The offer in offers that sells it, whose price its listing states; a free product has none. |
 | `deliverables.*.language` | Its language, when it is not the page's. |
 | `deliverables.*.name` | Only a printable and a bundle are named here; every other product takes its name from its own source: a spreadsheet's and a document set's or deck's concept.md, a book's concept, a paper's title in paper.md. |

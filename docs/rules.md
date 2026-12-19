@@ -1890,7 +1890,7 @@ Warns for abbreviations used before they are defined, statistics not written as 
 
 What a phone downloads, and the DOM, stay within the page's budgets.
 
-Warns when what a phone downloads for the page exceeds its budget. The defaults follow the page's intensity: at balanced CSS 20 KiB and JavaScript 50 KiB (inline and files), images 3,000 KiB, video 8,000 KiB, and 400 KiB of images and video for the first screen; restrained allows 30 KiB of JavaScript, 1,500 KiB of images, 4,000 KiB of video and 300 KiB for the first screen; immersive 40 KiB of CSS, 150 KiB of JavaScript, 6,000 KiB of images, 20,000 KiB of video and 1,000 KiB for the first screen. Or when the page has more than 1,500 elements or nests deeper than 32 levels. Images count as the srcset candidate a 390 px phone picks for each image's laid-out width; each file counts once, and files on other origins are not known. Each byte and element costs download, parse and layout time on the phones many visitors use. Remove what the page does without, compress and resize media; a page with a reason to be larger raises its own in budgets (cssKiB, jsKiB, imageKiB, videoKiB, firstScreenKiB, elements, depth) in lfm.json.
+Warns when what a phone downloads for the page exceeds its budget. The defaults follow the page's intensity: at balanced CSS 20 KiB and JavaScript 50 KiB (inline and files), images 3,000 KiB, video 8,000 KiB, and 400 KiB of images and video for the first screen; restrained allows 30 KiB of JavaScript, 1,500 KiB of images, 4,000 KiB of video and 300 KiB for the first screen; immersive 40 KiB of CSS, 150 KiB of JavaScript, 6,000 KiB of images, 20,000 KiB of video and 1,000 KiB for the first screen. Or when the page has more than 1,500 elements or nests deeper than 32 levels. Images count as the srcset candidate a 390 px phone picks for each image's laid-out width; each file counts once, and files on other origins are not known. Each byte and element costs download, parse and layout time on the phones many visitors use. Remove what the page does without, compress and resize media; a page with a reason to be larger raises its own in budgets (cssKiB, jsKiB, imageKiB, videoKiB, firstScreenKiB, elements, depth) in lfm.json; in a site, only up to lfm-root.json's.
 
 ### `perf.font-assets` (warn)
 
@@ -2134,13 +2134,13 @@ Errors when a page uses CSS lfm's layout engine does not lay out yet: multi-colu
 
 Every public file ships under a name of its own.
 
-Errors when a file from public/ would ship to the same address as another output, including names that differ only in case, or into _assets/, which lfm names by content. One of them would be lost. Rename or move the file.
+Errors when a file from public/ (_public/ in a site) would ship to the same address as another output, including names that differ only in case, or into _assets/, which lfm names by content. One of them would be lost. Rename or move the file.
 
 ### `public.outside` (error)
 
 Public files are inside the site.
 
-Errors when a file in public/ is a symlink to something outside the site, which would publish a file the site does not hold. Copy the file in instead of linking to it.
+Errors when a file in public/ (_public/ in a site) is a symlink to something outside the site, which would publish a file the site does not hold. Copy the file in instead of linking to it.
 
 ## research
 

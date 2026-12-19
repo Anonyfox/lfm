@@ -38,7 +38,7 @@ stop: a page made without lfm is not this skill.
 ## 3. Install the process skills
 
 Run `lfm skills install` in the project. It installs `lfm-research`, `lfm-design`, `lfm-implementation`
-and `lfm-site`, and `lfm-printable`, `lfm-book`, `lfm-spreadsheet`, `lfm-document`, `lfm-deck` and `lfm-paper` for a page that sells one, where your agent
+and `lfm-site`, and `lfm-printable`, `lfm-book`, `lfm-spreadsheet`, `lfm-document`, `lfm-deck` and `lfm-paper` for when a page sells one, where your agent
 loads skills, says where, and hooks the agent you run in. If they do not appear in this session, read each one when
 its phase starts with `lfm skills research`, `lfm skills design`, `lfm skills implementation`,
 `lfm skills site`, `lfm skills printable`, `lfm skills book`, `lfm skills spreadsheet`, `lfm skills document`, `lfm skills deck` and `lfm skills paper`: they match the installed

@@ -238,15 +238,16 @@ let social_fonts =
 let public_collision =
   Rule.define "public.collision" "Every public file ships under a name of its own."
     ~help:
-      "Errors when a file from public/ would ship to the same address as another output, including \
-       names that differ only in case, or into _assets/, which lfm names by content. One of them \
-       would be lost. Rename or move the file."
+      "Errors when a file from public/ (_public/ in a site) would ship to the same address as \
+       another output, including names that differ only in case, or into _assets/, which lfm names \
+       by content. One of them would be lost. Rename or move the file."
 
 let public_outside =
   Rule.define "public.outside" "Public files are inside the site."
     ~help:
-      "Errors when a file in public/ is a symlink to something outside the site, which would \
-       publish a file the site does not hold. Copy the file in instead of linking to it."
+      "Errors when a file in public/ (_public/ in a site) is a symlink to something outside the \
+       site, which would publish a file the site does not hold. Copy the file in instead of \
+       linking to it."
 
 (* Links *)
 let links_declared =

@@ -289,10 +289,12 @@ let nested =
     ( "deliverables.*.sell",
       "How buyers get it: page (an unlisted download page behind the checkout; the default, except \
        a book's, which is shops), shops (a package for each shop), free (a public, indexed page \
-       anyone downloads from, linked from the page) or bundle (only inside deliverables.bundle)." );
+       anyone downloads from, linked from the page) or bundle (only inside deliverables.bundle); a \
+       paper has no shops." );
     ( "deliverables.*.path",
-      "Its folder in the site: at least 16 lowercase letters and digits, unguessable, when it \
-       sells on the page; a short readable name such as \"sourdough-checklist\" when it is free." );
+      "Its folder in the site: at least 16 lowercase letters, digits and single hyphens, \
+       unguessable, when it sells on the page; a short readable name such as \
+       \"sourdough-checklist\" when it is free." );
     ( "deliverables.*.offer",
       "The offer in offers that sells it, whose price its listing states; a free product has none."
     );
@@ -824,8 +826,10 @@ let retired (c : Config.t) =
           | "urls" ->
               [
                 report m k
-                  "each URL is written where a template links it, a page of the site as its path"
-                  "write each URL into the href that used it and remove the key";
+                  "external URLs live under a key of your own (lfm migrate uses externalLinks) and \
+                   print from there; a page of the site is written as its path"
+                  "move the external URLs to a key of your own, print them from page.<key>, write \
+                   links to the site's pages as paths, and remove urls";
               ]
           | "links" ->
               [
@@ -979,8 +983,8 @@ let%test "each Go key is config.retired at its key, saying where it went; never 
      = [
          "schemaVersion is Go lfm's config: lfm's config has no version.";
          "data is Go lfm's config: each data.<key> is a top-level <key>, read as page.<key>.";
-         "urls is Go lfm's config: each URL is written where a template links it, a page of the \
-          site as its path.";
+         "urls is Go lfm's config: external URLs live under a key of your own (lfm migrate uses \
+          externalLinks) and print from there; a page of the site is written as its path.";
          "links is Go lfm's config: links are plain hrefs, checked against the site's pages.";
          "footer is Go lfm's config: the built-in footer is retired; a footer is a component in \
           _shared/.";

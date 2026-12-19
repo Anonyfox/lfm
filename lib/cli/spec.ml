@@ -70,7 +70,8 @@ let rules =
 
 let profile =
   flag ~value:"NAME" "profile"
-    "use each config's NAME overlay (lfm.NAME.json beside lfm.json); output goes to _output-NAME/"
+    "merge each config's NAME overlay (lfm.NAME.json, lfm-root.NAME.json) over it; output goes to \
+     output-NAME/ (_output-NAME/ in a site)"
 
 let intensity =
   flag ~value:"LEVEL" "intensity"
@@ -183,7 +184,8 @@ let commands =
       ~positionals:[ pos "path" "folder to create the page in (default: the current one)" ]
       ~flags:[ site ]
       ~doc:
-        "Inside a site the page's lfm.json starts empty and inherits everything from lfm-root.json."
+        "Inside a site the page's lfm.json holds only its title and description; everything else \
+         comes from lfm-root.json."
       (Some Init);
     cmd "compile"
       ~summary:"Check and build everything under the targets: a site, a page or a deliverable"
@@ -204,7 +206,7 @@ let commands =
       ~flags:[ origin; source; lang; intensity; rules; strict ]
       ~doc:
         "A path inside a site's output is paired with its source automatically; a profile's output \
-         (_output-NAME/) with that profile's config."
+         (output-NAME/ or _output-NAME/) with that profile's config."
       (Some Check);
     cmd "dev" ~summary:"Serve a live preview of every page, rebuilt on every save"
       ~positionals:[ pos "path" "the site or page to serve (default: here)" ]

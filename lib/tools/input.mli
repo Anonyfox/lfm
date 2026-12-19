@@ -10,7 +10,7 @@ val pages :
   string ->
   (Lfm_compile.Foreign.site * string list, Lfm_base.Diagnostic.t list) result
 (** The pages an input names, with what they load, and notes for the summary (pages a sitemap listed
-    that could not be read, or past the 512 read).
+    that could not be read).
     - An [.html] file: that page with only what it loads ({!Lfm_compile.Foreign.page_file}).
     - A folder: every page in it.
     - A URL: that page, fetched with what it loads. A sitemap URL or file ([.xml] with [<urlset>] or

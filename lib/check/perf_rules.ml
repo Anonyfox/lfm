@@ -62,7 +62,8 @@ let budgets =
        origins are not known. Each byte and element costs download, parse and layout time on the \
        phones many visitors use. Remove what the page does without, compress and resize media; a \
        page with a reason to be larger raises its own in budgets (cssKiB, jsKiB, imageKiB, \
-       videoKiB, firstScreenKiB, elements, depth) in lfm.json."
+       videoKiB, firstScreenKiB, elements, depth) in lfm.json; in a site, only up to \
+       lfm-root.json's."
 
 let image_assets =
   Rule.define "perf.image-assets" ~severity:Severity.Warning
