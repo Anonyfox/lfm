@@ -352,6 +352,23 @@ pub trait LayoutGridContainer: LayoutPartialTree {
     fn set_detailed_grid_info(&mut self, _node_id: NodeId, _detailed_grid_info: DetailedGridInfo<Self::CustomIdent>) {
         debug_log!("LayoutGridContainer::set_detailed_grid_info called");
     }
+
+    /// lfm: the tracks of its grid parent that the subgrid `node_id` spans, as the parent last
+    /// handed them down with [`Self::lfm_set_subgrid_tracks`]. Without them a subgrid lays out as a
+    /// grid with no template in the subgridded axes, as one without a grid parent does.
+    fn lfm_subgrid_tracks(&self, _node_id: NodeId) -> Option<crate::compute::grid::SubgridTracks> {
+        None
+    }
+
+    /// lfm: hand the subgrid `node_id` the tracks of this grid it spans. A tree that caches layouts
+    /// drops the node's cached layouts when they change.
+    fn lfm_set_subgrid_tracks(&mut self, _node_id: NodeId, _tracks: crate::compute::grid::SubgridTracks) {}
+
+    /// lfm: the layout last computed for `node_id`, unrounded, to read how a subgrid laid its
+    /// items out across the axis it does not subgrid
+    fn lfm_unrounded_layout(&self, _node_id: NodeId) -> Option<Layout> {
+        None
+    }
 }
 
 #[cfg(feature = "block_layout")]

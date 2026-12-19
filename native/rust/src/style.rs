@@ -1866,6 +1866,8 @@ pub fn compute(frame: &Frame) -> Result<Vec<u8>, String> {
 
 #[cfg(test)]
 mod columns;
+#[cfg(test)]
+mod subgrid;
 
 #[cfg(test)]
 mod tests {

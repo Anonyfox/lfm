@@ -33,14 +33,10 @@ let wide c v =
   else begin
     let width = ref vw and culprits = ref [] in
     let i = ref 0 and inside_culprit = ref (-1) in
-    let m = Frames.make c v in
     while !i < n do
       let k = !i in
-      if
-        (not (Styles.rendered c v k))
-        || Styles.get c v k Styles.Position = "fixed"
-        || not (settled m k)
-      then i := Dom.last d k + 1
+      if (not (Styles.rendered c v k)) || Styles.get c v k Styles.Position = "fixed" then
+        i := Dom.last d k + 1
       else begin
         let x, _, w, _ = Styles.box c v k in
         let right = x +. w in
@@ -107,17 +103,14 @@ let control d i =
   || Dom.attr d i "role" = Some "button"
   || Dom.attr d i "tabindex" = Some "0"
 
-(* Shown before any scrolling: a box of more than 2 px on the screen, legible. In an area lfm
-   cannot lay out yet, the element counts as shown: that area is reported as unverified, not as a
-   missing heading. *)
+(* Shown before any scrolling: a box of more than 2 px on the screen, legible. *)
 let on_first_screen m c v i =
   let vw, vh =
     let w, h = Styles.size v in
     (float_of_int w, float_of_int h)
   in
   let x, y, w, h = Styles.box c v i in
-  (not (settled m i))
-  || (w > 2. && h > 2. && x < vw && x +. w > 0. && y < vh && y +. h > 0. && legible m c v i)
+  w > 2. && h > 2. && x < vw && x +. w > 0. && y < vh && y +. h > 0. && legible m c v i
 
 let first_screen_check =
   Check.page "layout.first-screen"
@@ -190,7 +183,7 @@ let small_check =
           (fun v ->
             let m = Frames.make c v in
             for i = 0 to n - 1 do
-              if settled m i && legible m c v i && not (Ctx.Fact.get c unseen).(i) then
+              if legible m c v i && not (Ctx.Fact.get c unseen).(i) then
                 let text = own_text d i in
                 if String.length (String.trim text) >= 2 then
                   (* A box larger than 2 px: screen-reader helpers clipped to a pixel and what SVG
@@ -321,11 +314,7 @@ let split_check =
                           in
                           let el = if owner >= 0 then owner else t.root in
                           let value = Text.squash (String.sub t.text s (e - s)) in
-                          if
-                            Frames.alpha m el >= 0.15
-                            && settled m el
-                            && not (Hashtbl.mem seen (value, el))
-                          then begin
+                          if Frames.alpha m el >= 0.15 && not (Hashtbl.mem seen (value, el)) then begin
                             Hashtbl.replace seen (value, el) ();
                             found := (el, value, v) :: !found
                           end)
@@ -381,11 +370,7 @@ let broken_check =
                       in
                       let el = if owner >= 0 then owner else t.root in
                       let word = Word_break.shown t.text w in
-                      if
-                        Frames.alpha m el >= 0.15
-                        && settled m el
-                        && not (Hashtbl.mem seen (word, el))
-                      then begin
+                      if Frames.alpha m el >= 0.15 && not (Hashtbl.mem seen (word, el)) then begin
                         Hashtbl.replace seen (word, el) ();
                         found := (el, word, v) :: !found
                       end)

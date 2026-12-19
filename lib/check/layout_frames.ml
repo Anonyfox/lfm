@@ -76,8 +76,7 @@ let covered_check =
             (* What can cover: solid boxes inside a pinned layer. *)
             let coverers =
               List.filter
-                (fun i ->
-                  Frames.pinned m i >= 0 && Frames.alpha m i > 0. && settled m i && solid c v i)
+                (fun i -> Frames.pinned m i >= 0 && Frames.alpha m i > 0. && solid c v i)
                 (List.init n Fun.id)
             in
             if coverers <> [] then begin
@@ -86,9 +85,7 @@ let covered_check =
                 Hashtbl.fold
                   (fun el rs acc ->
                     if
-                      Frames.pinned m el < 0
-                      && settled m el && legible m c v el
-                      && not (Ctx.Fact.get c unseen).(el)
+                      Frames.pinned m el < 0 && legible m c v el && not (Ctx.Fact.get c unseen).(el)
                     then (el, List.rev rs) :: acc
                     else acc)
                   runs []
@@ -276,15 +273,14 @@ let empty_check =
                   let f = Frames.frame m ~scroll in
                   let faint = ref false in
                   let ok i =
-                    (not (settled m i))
-                    || (not (Frames.chrome m i))
-                       && Styles.get c v i Styles.Visibility = "visible"
-                       &&
-                       let a = Frames.alpha m i in
-                       if a >= 0.5 then true
-                       else (
-                         if a >= 0.15 then faint := true;
-                         false)
+                    (not (Frames.chrome m i))
+                    && Styles.get c v i Styles.Visibility = "visible"
+                    &&
+                    let a = Frames.alpha m i in
+                    if a >= 0.5 then true
+                    else (
+                      if a >= 0.15 then faint := true;
+                      false)
                   in
                   let legible =
                     List.exists

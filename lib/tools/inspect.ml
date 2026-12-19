@@ -111,31 +111,26 @@ let place m c v i =
   let d = Ctx.dom c in
   let vw, vh = Fr.viewport m in
   let ((x, y, w, h) as b) = S.box c v i in
-  match Fr.gap m i with
-  | Some g ->
-      Printf.sprintf "in an area lfm cannot lay out exactly yet (%s): its box is unverified"
-        g.feature
-  | None ->
-      if Fr.alpha m i < 0.5 then
-        Printf.sprintf "faded: it shows at opacity %.2f with its ancestors" (Fr.alpha m i)
-      else if S.get c v i S.Visibility <> "visible" then
-        "invisible: visibility: " ^ S.get c v i S.Visibility
-      else if Dom.closed d i then "inside a closed <details> or <dialog>"
-      else if w <= 2. || h <= 2. then "no visible size"
-      else if Fr.visible m i b = None then
-        "clipped away: an ancestor hides its overflow there, or a clip-path hides it"
-      else if x >= vw then Printf.sprintf "right of the screen, %s px past its edge" (px (x -. vw))
-      else if x +. w <= 0. then "left of the screen"
-      else if y +. h <= 0. then "above the page's top"
-      else if y >= vh then
-        Printf.sprintf "below the first screen, %s px under its bottom edge" (px (y -. vh))
-      else if y +. h > vh then
-        Printf.sprintf "on the first screen, cut by its bottom edge: %s of %s px show"
-          (px (vh -. y))
-          (px h)
-      else if x +. w > vw +. 1. then
-        Printf.sprintf "on the first screen, running %s px past its right edge" (px (x +. w -. vw))
-      else "on the first screen"
+  if Fr.alpha m i < 0.5 then
+    Printf.sprintf "faded: it shows at opacity %.2f with its ancestors" (Fr.alpha m i)
+  else if S.get c v i S.Visibility <> "visible" then
+    "invisible: visibility: " ^ S.get c v i S.Visibility
+  else if Dom.closed d i then "inside a closed <details> or <dialog>"
+  else if w <= 2. || h <= 2. then "no visible size"
+  else if Fr.visible m i b = None then
+    "clipped away: an ancestor hides its overflow there, or a clip-path hides it"
+  else if x >= vw then Printf.sprintf "right of the screen, %s px past its edge" (px (x -. vw))
+  else if x +. w <= 0. then "left of the screen"
+  else if y +. h <= 0. then "above the page's top"
+  else if y >= vh then
+    Printf.sprintf "below the first screen, %s px under its bottom edge" (px (y -. vh))
+  else if y +. h > vh then
+    Printf.sprintf "on the first screen, cut by its bottom edge: %s of %s px show"
+      (px (vh -. y))
+      (px h)
+  else if x +. w > vw +. 1. then
+    Printf.sprintf "on the first screen, running %s px past its right edge" (px (x +. w -. vw))
+  else "on the first screen"
 
 (* lfm's key computed values, in the order a reader looks for them; what is the default is left
    out. *)
@@ -352,16 +347,8 @@ let first_screen v =
           bw >= 48. && bh >= 48.
       | _ -> L.control d i
     in
-    (* An unverified box is listed only where it stands, never assumed shown. *)
-    let shows () =
-      match Fr.gap m i with
-      | Some _ ->
-          let vw, vh = Fr.viewport m in
-          let x, y, bw, bh = S.box c vr i in
-          x < vw && x +. bw > 0. && y < vh && y +. bh > 0. && L.legible m c vr i
-      | None -> L.on_first_screen m c vr i
-    in
-    if kind && i > !inside && S.rendered c vr i && (not (unseen i)) && shows () then begin
+    if kind && i > !inside && S.rendered c vr i && (not (unseen i)) && L.on_first_screen m c vr i
+    then begin
       items := i :: !items;
       if L.control d i then inside := Dom.last d i
     end
@@ -371,10 +358,9 @@ let first_screen v =
   and action = List.exists (L.control d) items in
   let width, culprits = L.wide c vr in
   let line i =
-    Printf.sprintf "  %s%s · %s%s" (Dom.label d i)
+    Printf.sprintf "  %s%s · %s" (Dom.label d i)
       (match announced c i with "" -> "" | a -> " " ^ a)
       (box_text (S.box c vr i))
-      (match Fr.gap m i with Some g -> " (unverified: " ^ g.feature ^ ")" | None -> "")
   in
   let lines =
     (screen w ^ ", the first screen:")
@@ -754,8 +740,8 @@ let%test "an inline gradient is the ground its text is judged on, and so is a fi
        "(#333333 on an image or gradient, as dark as #ffffff in places), needs 4.5:1"
 
 let%test
-    "the first screen: a link without a name says so; an unverified box is listed only where it \
-     stands" =
+    "the first screen: a link without a name says so; a box in a subgrid is listed where it lays \
+     out" =
   let t =
     inspect ~widths:[ Phone ]
       "<!doctype html><html lang=en><title>t</title><body style=margin:0><h1>Title</h1><a \
@@ -767,7 +753,6 @@ let%test
   let body = String.concat "\n" t.body in
   Text.contains body "<a> link without a name"
   && Text.contains body "\"Near\""
-  && Text.contains body "(unverified: subgrid)"
   && not (Text.contains body "\"Far\"")
 
 let%test

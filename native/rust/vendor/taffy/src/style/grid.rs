@@ -7,7 +7,7 @@ use crate::compute::grid::{GridCoordinate, GridLine, MAX_GRID_TRACKS, OriginZero
 use crate::geometry::{AbsoluteAxis, AbstractAxis, Line, MinMax, Size};
 use crate::style::CalcHandle;
 use crate::style_helpers::*;
-use crate::sys::{DefaultCheapStr, Vec};
+use crate::sys::{DefaultCheapStr, String, Vec};
 use core::cmp::{max, min};
 use core::fmt::Debug;
 
@@ -153,6 +153,15 @@ where
     }
 }
 
+/// lfm: a `subgrid` track list in one axis
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct LfmSubgridStyle {
+    /// The names its `<line-name-list>` gives each line, from the first
+    pub names: Vec<Vec<String>>,
+    /// Its own gap in that axis; `None` for `normal`, which keeps the parent's
+    pub gap: Option<LengthPercentage>,
+}
+
 /// The set of styles required for a CSS Grid container
 pub trait GridContainerStyle: CoreStyle {
     /// The type for a `repeat()` within a grid_template_rows or grid_template_columns
@@ -221,6 +230,15 @@ pub trait GridContainerStyle: CoreStyle {
     #[inline(always)]
     fn lfm_is_table(&self) -> bool {
         false
+    }
+
+    /// lfm: the container's `subgrid` in `axis` (css-grid-2 § 9), or `None` when the axis is not
+    /// subgridded or the container cannot be a subgrid (it is no grid, or it contains its layout).
+    /// `span` expands an `auto-fill` name repetition to fill that many tracks; without one it
+    /// repeats no times.
+    #[inline(always)]
+    fn lfm_subgrid(&self, _axis: AbsoluteAxis, _span: Option<u16>) -> Option<LfmSubgridStyle> {
+        None
     }
 
     /// Controls how items get placed into the grid for auto-placed items

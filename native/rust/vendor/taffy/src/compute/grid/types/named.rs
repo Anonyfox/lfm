@@ -9,7 +9,7 @@ use core::{borrow::Borrow, cmp::Ordering, fmt::Debug};
 use super::{GridLine, MAX_GRID_TRACKS, OriginZeroLine};
 use crate::geometry::AbsoluteAxis;
 use crate::sys::DefaultCheapStr;
-use crate::sys::{Map, Vec};
+use crate::sys::{Map, String, Vec};
 use smallvec::{SmallVec, smallvec};
 
 /// Wrap an `AsRef<str>` type with a type which implements Hash by first
@@ -592,6 +592,63 @@ impl<S: CheapCloneStr> NamedLineResolver<S> {
         rows.resolver = self.row_lines;
         columns.resolver = self.column_lines;
         self.areas
+    }
+
+    /// lfm: name the lines of a subgridded axis, one set per line from the first: the names its
+    /// parent's lines carry and its own `<line-name-list>` (css-grid-2 § 9).
+    pub(crate) fn lfm_add_line_names(&mut self, axis: AbsoluteAxis, names: &[Vec<String>]) {
+        let (map, pairs, area_axis) = match axis {
+            AbsoluteAxis::Horizontal => (&mut self.column_lines, &mut self.column_line_name_pairs, GridAreaAxis::Column),
+            AbsoluteAxis::Vertical => (&mut self.row_lines, &mut self.row_line_name_pairs, GridAreaAxis::Row),
+        };
+        for (line, set) in (1u32..).zip(names) {
+            for name in set {
+                let name = S::from(name.as_str());
+                pairs.push((line, name.clone()));
+                upsert_line_name_map(map, &mut self.areas, area_axis, name, line);
+            }
+        }
+        for lines in map.values_mut() {
+            lines.sort_unstable();
+            lines.dedup();
+        }
+    }
+
+    /// lfm: the names of the explicit lines `start..=end` (origin-zero) in `axis`, one set per line,
+    /// the edges of named areas included: what a subgrid spanning them inherits (css-grid-2 § 9).
+    pub(crate) fn lfm_line_names(&self, axis: AbsoluteAxis, start: i16, end: i16) -> Vec<Vec<String>> {
+        let (map, count) = match axis {
+            AbsoluteAxis::Horizontal => (&self.column_lines, self.explicit_column_count),
+            AbsoluteAxis::Vertical => (&self.row_lines, self.explicit_row_count),
+        };
+        (start..=end)
+            .map(|oz| {
+                let mut set: Vec<String> = Vec::new();
+                if oz < 0 || oz > count as i16 {
+                    return set;
+                }
+                let line = oz as u32 + 1;
+                for (name, lines) in map.iter() {
+                    if lines.contains(&line) {
+                        set.push(String::from(name.0.as_ref()));
+                    }
+                }
+                for (name, edges) in self.areas.iter() {
+                    let (first, last) = match axis {
+                        AbsoluteAxis::Horizontal => (edges.column_start, edges.column_end),
+                        AbsoluteAxis::Vertical => (edges.row_start, edges.row_end),
+                    };
+                    for (edge, suffix) in [(first, "-start"), (last, "-end")] {
+                        let full = [name.0.as_ref(), suffix].concat();
+                        if edge == line && !set.contains(&full) {
+                            set.push(full);
+                        }
+                    }
+                }
+                set.sort_unstable();
+                set
+            })
+            .collect()
     }
 
     /// Get the number of columns defined by the grid areas

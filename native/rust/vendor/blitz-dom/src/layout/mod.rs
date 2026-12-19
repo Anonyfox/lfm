@@ -896,6 +896,33 @@ impl taffy::LayoutGridContainer for LayoutPassState<'_> {
             element.detailed_layout_info = DetailedLayoutInfo::Grid(Box::new(detailed_grid_info));
         }
     }
+
+    fn lfm_subgrid_tracks(&self, node_id: NodeId) -> Option<taffy::SubgridTracks> {
+        // Only while the node is still an in-flow item of a grid: tracks a former parent handed
+        // down mean nothing once it is not.
+        let node = self.node_from_id(node_id);
+        let tracks = node.layout_data().lfm_subgrid.as_deref()?;
+        let parent = &self.nodes[node.layout_parent.get()?];
+        let in_flow = node.primary_styles().is_some_and(|s| {
+            !matches!(
+                s.get_box().position,
+                style::computed_values::position::T::Absolute | style::computed_values::position::T::Fixed
+            )
+        });
+        (in_flow && parent.taffy_display() == taffy::Display::Grid).then(|| tracks.clone())
+    }
+
+    fn lfm_unrounded_layout(&self, node_id: NodeId) -> Option<Layout> {
+        Some(*self.node_from_id(node_id).unrounded_layout())
+    }
+
+    fn lfm_set_subgrid_tracks(&mut self, node_id: NodeId, tracks: taffy::SubgridTracks) {
+        let data = self.node_from_id_mut(node_id).layout_data_mut();
+        if data.lfm_subgrid.as_deref() != Some(&tracks) {
+            data.lfm_subgrid = Some(Box::new(tracks));
+            data.cache.clear();
+        }
+    }
 }
 
 impl RoundTree for LayoutPassState<'_> {

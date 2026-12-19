@@ -4,9 +4,8 @@
     [layout.small-text] (text under 9 px, SVG drawings scaled), [layout.split] (a value broken
     across lines), [layout.broken-words] (a word broken without a hyphen), [layout.covered] (text
     under a pinned layer), [layout.empty] (a stretch with nothing legible), [layout.contrast] (text
-    below the WCAG minimum on its real ground) and [layout.unverified] (an area the engine cannot
-    lay out yet). With scripts run: [layout.no-script] (the heading or most words appear only with
-    JavaScript). *)
+    below the WCAG minimum on its real ground). With scripts run: [layout.no-script] (the heading or
+    most words appear only with JavaScript). *)
 
 val checks : Check.t list
 
@@ -33,7 +32,7 @@ val legible : Frames.t -> Ctx.t -> Styles.variant -> int -> bool
 
 val on_first_screen : Frames.t -> Ctx.t -> Styles.variant -> int -> bool
 (** Shown before any scrolling, as [layout.first-screen] judges: a box of more than 2 px on the
-    screen, legible; or inside an area lfm cannot lay out yet. *)
+    screen, legible. *)
 
 val control : Dom.t -> int -> bool
 (** A way to act: a link, button, form field, summary, or an element made one by its role or

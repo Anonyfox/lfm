@@ -122,14 +122,6 @@ let space =
        lines to write on, larger boxes, the next part moved up; or join two thin pages into one. A \
        page-wide background does not count as filled."
 
-let unsupported =
-  Rule.define "printable.unsupported" "Every part of the printable is one lfm can lay out."
-    ~help:
-      "Errors when a page uses CSS lfm's layout engine does not lay out yet: subgrid. The PDF is \
-       laid out by that engine, so it would show the area otherwise than a browser, and the other \
-       checks leave it out. Reach the same design another way: give the nested grid tracks of its \
-       own that match its parent's."
-
 let broken_words =
   Rule.define "printable.broken-words" ~severity:Severity.Warning
     "Words break at a hyphen, or not at all."

@@ -11,7 +11,6 @@ val broken_words : Lfm_base.Rule.t
 val covered : Lfm_base.Rule.t
 val empty : Lfm_base.Rule.t
 val contrast : Lfm_base.Rule.t
-val unverified : Lfm_base.Rule.t
 val no_script : Lfm_base.Rule.t
 
 (** {1 What a first-screen finding says} *)
@@ -42,9 +41,6 @@ val names : Styles.variant list -> string
 val legible : Frames.t -> Ctx.t -> Styles.variant -> int -> bool
 (** A visitor reads it: shown at half opacity or more, visible, not inside a closed dialog or
     details. *)
-
-val settled : Frames.t -> int -> bool
-(** Boxes lfm can trust: outside every area whose layout it cannot verify yet ({!Frames.gap}). *)
 
 val unseen : bool array Ctx.Fact.t
 (** Elements markup keeps from every reader ([script], [hidden] text, [aria-hidden]…), once per

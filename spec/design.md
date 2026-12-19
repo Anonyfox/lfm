@@ -1548,9 +1548,8 @@ headless and has no JavaScript, so it shows the page without JS: the baseline ev
   - Each gap is closed, either upstream in Blitz (open source, MIT/Apache) or in our own layer.
   - Until a gap is closed, findings in an affected subtree say plainly that the area is unverified, under
     a rule that names the gap. They are never silently passed and never reported as page bugs.
-  - The open gaps are listed in step 6, slice 5 ("Named, until closed"), and in the code: `Frames.gap`
-    (`lib/check/frames.ml`) marks them and `layout.unverified`'s help (`lib/check/layout_rules.ml`)
-    names them.
+  - All are closed (2026-12-20, subgrid last; step 6, slice 5), so `layout.unverified`,
+    `printable.unsupported` and `Frames.gap` are gone: a new gap brings them back.
 
 #### Tier 3: JavaScript, in-process, in every build
 
@@ -4680,7 +4679,8 @@ These are what make immersive affordable: rich, and still fast, cool and accessi
        so `rotateX(60deg)` paints half as tall.
      - `@property`, `@scope` and `@starting-style`, which Chrome has and Stylo implements behind
        Servo preferences, are on.
-   - **Named, until closed**: **`layout.unverified`** (warning) names each element that uses
+   - **Named, until closed** (all closed by 2026-12-20; the rules went with the last, never released):
+     **`layout.unverified`** (warning) named each element that used
      subgrid (Taffy does not lay it out), a 3D perspective (projective, which an affine map cannot
      hold), multi-column layout (`columns`, named since 2026-12-11; printables err on it as
      `printable.unsupported`) or an SVG filter through `filter: url()` (parsed now, so it is seen, but

@@ -57,7 +57,7 @@ pub(crate) mod stylo {
         computed_values::grid_auto_flow::T as GridAutoFlow,
         values::{
             computed::{GridLine, GridTemplateComponent, ImplicitGridTracks},
-            generics::grid::{RepeatCount, TrackBreadth, TrackListValue, TrackSize},
+            generics::grid::{LineNameListValue, RepeatCount, TrackBreadth, TrackListValue, TrackSize},
             specified::GenericGridTemplateComponent,
         },
     };

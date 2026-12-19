@@ -168,31 +168,20 @@ let images_of ~scroll ~many ~format target painted =
             l)
     painted
 
-(* Pages taller than the format holds; and what lfm's engine does not draw exactly yet, as lfm check
-   names it. *)
-let warnings ~par ~many (site : F.site) images =
-  ( List.filter_map
-      (fun ((p : F.page), w, _, _, full) ->
-        match full with
-        | Some (x : P.full) when x.cut ->
-            Some
-              (Rule.report Tool_rules.shot
-                 (Printf.sprintf
-                    "%s at %s is taller than the format holds, and is cut at %d pixels."
-                    (if many then p.file else "The page")
-                    w.label x.height)
-                 ~fix:"Write it as .png or .jpg (65,520 pixels), or at --scale 1.")
-        | _ -> None)
-      images,
-    List.filter_map
-      (fun (d : Diagnostic.t) ->
-        if Rule_id.to_string d.rule = "layout.unverified" then
+(* Pages taller than the format holds. *)
+let cut_warnings ~many images =
+  List.filter_map
+    (fun ((p : F.page), w, _, _, full) ->
+      match full with
+      | Some (x : P.full) when x.cut ->
           Some
-            (Rule.report Tool_rules.shot ?at:d.location
-               ("Not drawn exactly yet: " ^ d.message)
-               ~fix:d.fix)
-        else None)
-      (F.check ~par site) )
+            (Rule.report Tool_rules.shot
+               (Printf.sprintf "%s at %s is taller than the format holds, and is cut at %d pixels."
+                  (if many then p.file else "The page")
+                  w.label x.height)
+               ~fix:"Write it as .png or .jpg (65,520 pixels), or at --scale 1.")
+      | _ -> None)
+    images
 
 (* The lines between the headline and the findings: each image, or each width's frame count. *)
 let summary ~scroll ~many painted images =
@@ -325,7 +314,7 @@ let pdf_pages ?(scale = 1.) ~t0 ~pipes ~fail ~out input =
                         "look at the sheets, every page together, then at the pages that need a \
                          closer look"))))
 
-let run ~par ?origin ?base ?(widths = [ phone; tablet; desktop ]) ?(scroll = false) ?(dark = false)
+let run ?origin ?base ?(widths = [ phone; tablet; desktop ]) ?(scroll = false) ?(dark = false)
     ?(reduced = false) ?(scripts = true) ?scale ?out input =
   let t0 = Unix.gettimeofday () in
   let pipes = out = Some "-" in
@@ -342,7 +331,7 @@ let run ~par ?origin ?base ?(widths = [ phone; tablet; desktop ]) ?(scroll = fal
             let format = match target with `File (_, f) | `Stdout f -> f | `Dir _ -> `Png in
             let painted = paint ~scroll ~dark ~reduced ~scripts ?scale ~format site widths in
             let images = images_of ~scroll ~many ~format target painted in
-            let failed = engine_errors painted and cut, gaps = warnings ~par ~many site images in
+            let failed = engine_errors painted and cut = cut_warnings ~many images in
             let headline =
               Printf.sprintf "%s %s in %.0f ms"
                 (if scroll then "painted the scroll of" else "painted")
@@ -356,17 +345,11 @@ let run ~par ?origin ?base ?(widths = [ phone; tablet; desktop ]) ?(scroll = fal
                    | _ -> input)
                 ((Unix.gettimeofday () -. t0) *. 1000.)
             in
-            let next =
-              if failed <> [] then "report the failure to lfm"
-              else if gaps <> [] then
-                "look at the named areas in a browser too; everything else is as browsers draw it"
-              else "look at the images"
-            in
+            let next = if failed <> [] then "report the failure to lfm" else "look at the images" in
             Tool.make ~pipes
               ~body:(summary ~scroll ~many painted images @ notes)
               ~payload:(Tool.Files (List.map (fun (_, _, path, bytes, _) -> (path, bytes)) images))
-              (Report.make "tools shot" ~headline
-                 ~findings:(failed @ cut @ gaps)
+              (Report.make "tools shot" ~headline ~findings:(failed @ cut)
                  ~data:[ ("images", `List (List.map image_json images)) ]
                  ~next))
 
@@ -391,7 +374,7 @@ let%test
              style=\"height:100vh;background:#c00\"></div><div \
              style=\"height:600px;background:#00c\"></div>");
       let out = Filename.concat dir "shots" in
-      let t = run ~par:Lfm_par.sequential ~out page in
+      let t = run ~out page in
       let size f =
         match Lfm_check.Image_head.read (Option.get (Fs.read f)) with
         | Some { size = Some (w, h); _ } -> (w, h)
@@ -404,7 +387,7 @@ let%test
           Out_channel.with_open_bin p (fun oc -> output_string oc b))
         wrote;
       let one = Filename.concat dir "d.webp" in
-      let t2 = run ~par:Lfm_par.sequential ~widths:[ desktop ] ~out:one page in
+      let t2 = run ~widths:[ desktop ] ~out:one page in
       List.map fst wrote
       = List.map (Filename.concat out) [ "phone.png"; "tablet.png"; "desktop.png" ]
       && size (Filename.concat out "phone.png") = (780, 2 * (844 + 600))
@@ -446,7 +429,7 @@ let%test
           let rules (t : Tool.t) =
             List.map (fun (d : Diagnostic.t) -> Rule_id.to_string d.rule) t.report.findings
           in
-          let folder = run ~par:Lfm_par.sequential ~out pdf in
+          let folder = run ~out pdf in
           (match folder.payload with
             | Tool.Files [ (a, pa); (b, _); (c, sheet) ] -> (
                 a = Filename.concat out "page-1.png"
@@ -461,7 +444,6 @@ let%test
                 | Some { size = Some (w, _); _ } -> w > 794 && w < 900
                 | _ -> false)
             | _ -> false)
-          && rules (run ~par:Lfm_par.sequential ~out:(Filename.concat dir "one.png") pdf)
-             = [ "tools.output" ]
-          && rules (run ~par:Lfm_par.sequential ~out junk) = [ "tools.input" ]
+          && rules (run ~out:(Filename.concat dir "one.png") pdf) = [ "tools.output" ]
+          && rules (run ~out junk) = [ "tools.input" ]
       | _ -> false)

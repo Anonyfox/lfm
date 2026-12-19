@@ -27,7 +27,6 @@ let props =
       "border-left-width"; "border-top-width"; "border-right-width"; "border-bottom-width";
       "border-left-style"; "border-left-color";
     ]
-    @ Lfm_check.Frames.unsupported_props
   in
   let names = Lfm_check.Styles.names in
   names @ List.sort_uniq compare (List.filter (fun p -> not (List.mem p names)) own)
@@ -82,10 +81,6 @@ type paper = {
   v : int -> int -> string;  (** A property of an element, as printed. *)
   shows : int -> bool;
   bleed : bool array;
-  gap : (int * string) option array;
-      (** What lfm cannot lay out yet: the element that uses it, and the feature, for its subtree.
-      *)
-  gapped : bool array;  (** By page: it holds such an element, so its geometry is unverified. *)
   faded : int -> float;  (** Each element's opacity with its ancestors'. *)
   colour : string -> C.t option;
   ground : ?except:int -> int -> float * float -> C.t;
@@ -107,25 +102,6 @@ let facts =
         bleed.(i) <-
           Dom.has dom i "data-bleed" || (Dom.parent dom i >= 0 && bleed.(Dom.parent dom i))
       done;
-      (* The element that uses what lfm cannot lay out heads its subtree. It moves everything after
-         it on its page too, so the other checks leave that page out (they would judge wrong
-         geometry), as the page checks leave the area out. *)
-      let gap = Array.make n None in
-      for i = 0 to n - 1 do
-        let p = Dom.parent dom i in
-        gap.(i) <-
-          (match if p >= 0 then gap.(p) else None with
-          | Some _ as g -> g
-          | None when S.rendered d ~variant:0 i -> (
-              match Lfm_check.Frames.unsupported (fun name -> v i (p_named name)) with
-              | Some feature -> Some (i, feature)
-              | None -> None)
-          | None -> None)
-      done;
-      let gapped = Array.make (Array.length paper.sections) false in
-      Array.iteri
-        (fun i g -> if g <> None && page_of.(i) >= 0 then gapped.(page_of.(i)) <- true)
-        gap;
       let colours = Hashtbl.create 64 in
       let colour s =
         match Hashtbl.find_opt colours s with
@@ -191,26 +167,10 @@ let facts =
       in
       let origin = Option.value ~default:"" (Ctx.page c).served in
       let file_at u = List.find_opt (fun (url, _) -> url = u) paper.files in
-      {
-        d;
-        dom;
-        n;
-        paper;
-        page_of;
-        v;
-        shows;
-        bleed;
-        gap;
-        gapped;
-        faded;
-        colour;
-        ground;
-        origin;
-        file_at;
-      })
+      { d; dom; n; paper; page_of; v; shows; bleed; faded; colour; ground; origin; file_at })
 
-(* Where a check looks: on a page whose geometry lfm can verify. *)
-let judged p i = i >= 0 && i < p.n && p.page_of.(i) >= 0 && not p.gapped.(p.page_of.(i))
+(* Where a check looks: on a page. *)
+let judged p i = i >= 0 && i < p.n && p.page_of.(i) >= 0
 let page_box p k = S.box p.d ~variant:0 p.paper.sections.(k)
 
 (* Each run of text that prints: its element, the run and its words. *)
@@ -242,25 +202,6 @@ let fill_is p i (col : C.t) =
 
 let check name rules f =
   Check.page name ~media:Check.Paper rules (fun c -> f c (Ctx.Fact.get c facts))
-
-(* ── printable.unsupported ── *)
-
-let unsupported_check =
-  check "printable.unsupported" [ R.unsupported ] (fun c p ->
-      Array.iteri
-        (fun i g ->
-          match g with
-          | Some (root, feature) when root = i && p.page_of.(i) >= 0 ->
-              Ctx.report c R.unsupported ~el:i
-                (Printf.sprintf
-                   "This uses %s, which lfm's engine does not lay out yet: the PDF would show it \
-                    otherwise than a browser."
-                   feature)
-                ~fix:
-                  "Reach the same design without it: give a nested grid tracks of its own that \
-                   match its parent's."
-          | _ -> ())
-        p.gap)
 
 (* ── printable.overflow, printable.safe-margin ── *)
 
@@ -627,7 +568,7 @@ let space_check =
       done;
       Array.iteri
         (fun k spans ->
-          if k > 0 && not p.gapped.(k) then begin
+          if k > 0 then begin
             let _, py, _, ph = page_box p k in
             let top = py +. safe_px and bottom = py +. ph -. safe_px in
             let spans = List.sort compare spans in
@@ -731,7 +672,6 @@ let art_check =
 let checks =
   [
     art_check;
-    unsupported_check;
     placement_check;
     text_check;
     lines_check;

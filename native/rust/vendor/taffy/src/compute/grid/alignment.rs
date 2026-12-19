@@ -98,6 +98,8 @@ pub(super) fn align_and_position_item(
     containing_block_size: Size<f32>,
     container_alignment_styles: InBothAbsAxis<AlignItems>,
     baseline_shim: f32,
+    // lfm: the axes the item subgrids, across which it is stretched whatever its size and alignment
+    subgrid: Size<bool>,
     direction: Direction,
     #[cfg(feature = "content_size")] padding_box_inset: Rect<f32>,
     #[cfg(feature = "content_size")] overflow_container: &ScrollableOverflowContainer,
@@ -210,6 +212,21 @@ pub(super) fn align_and_position_item(
     let grid_area_minus_item_margins_size = Size {
         width: grid_area_size.width.maybe_sub(margin.left).maybe_sub(margin.right).max(0.0),
         height: (grid_area_size.height.maybe_sub(margin.top).maybe_sub(margin.bottom) - baseline_shim).max(0.0),
+    };
+    // lfm: a subgrid fills the tracks it subgrids (css-grid-2 § 9)
+    let stretched = |on: bool, size: Option<f32>, area: f32| if on { Some(area) } else { size };
+    let unbounded = |on: bool, size: Option<f32>| if on { None } else { size };
+    let inherent_size = Size {
+        width: stretched(subgrid.width, inherent_size.width, grid_area_minus_item_margins_size.width),
+        height: stretched(subgrid.height, inherent_size.height, grid_area_minus_item_margins_size.height),
+    };
+    let min_size = Size {
+        width: unbounded(subgrid.width, min_size.width),
+        height: unbounded(subgrid.height, min_size.height),
+    };
+    let max_size = Size {
+        width: unbounded(subgrid.width, max_size.width),
+        height: unbounded(subgrid.height, max_size.height),
     };
 
     // A size that is a sizing keyword (min-content, max-content, fit-content,

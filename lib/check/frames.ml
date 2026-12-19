@@ -1,5 +1,3 @@
-type gap = { feature : string; root : int }
-
 type t = {
   c : Ctx.t;
   v : Styles.variant;
@@ -16,7 +14,6 @@ type t = {
   clip : (float * float * float * float) array;
       (** What of the page the element can show: the intersection of every box around it that clips
           (overflow other than visible, a clip-path that hides all), as x0, y0, x1, y1. *)
-  gap : gap option array;
 }
 
 let inside d outer i = i >= outer && i <= Dom.last d outer
@@ -26,27 +23,6 @@ let alpha t i = t.alpha.(i)
 let pinned t i = t.pinned.(i)
 let chrome t i = t.chrome.(i)
 let paint t i = t.paint.(i)
-let gap t i = t.gap.(i)
-
-(* What lfm cannot lay out yet, where an element uses it: findings there would be guesses, so the
-   area is reported as unverified instead (6.5). [get] reads a computed value by its CSS name. *)
-let unsupported get =
-  let starts p prefix = String.starts_with ~prefix (String.trim (get p)) in
-  if starts "grid-template-columns" "subgrid" || starts "grid-template-rows" "subgrid" then
-    Some "subgrid"
-  else None
-
-let unsupported_props = [ "grid-template-columns"; "grid-template-rows" ]
-
-(* The properties {!unsupported} reads, resolved once: their names to the style model's props. *)
-let gap_props =
-  List.filter_map
-    (fun name ->
-      Option.map (fun p -> (name, p)) (List.find_opt (fun p -> Styles.name p = name) Styles.props))
-    unsupported_props
-
-let own_gap get =
-  unsupported (fun name -> match List.assoc_opt name gap_props with Some p -> get p | None -> "")
 
 let visible t i (x, y, w, h) =
   let x0, y0, x1, y1 = t.clip.(i) in
@@ -71,10 +47,9 @@ let build c v =
   let pinned = Array.make n (-1) and chrome = Array.make n false and paint = Array.make n (-1) in
   let everything = (Float.neg_infinity, Float.neg_infinity, Float.infinity, Float.infinity) in
   let clip = Array.make n everything in
-  let gap = Array.make n None in
   let stickies = ref [] and height = ref vh in
-  (* Opacity and engine gaps by style row: elements styled alike share them. *)
-  let opacity = Hashtbl.create 16 and gaps = Hashtbl.create 16 in
+  (* Opacity by style row: elements styled alike share it. *)
+  let opacity = Hashtbl.create 16 in
   (* Parents come before children: one pass fills what each inherits. *)
   for i = 0 to n - 1 do
     let p = Dom.parent d i in
@@ -115,21 +90,6 @@ let build c v =
            (if cy then Float.max y0 by else y0),
            (if cx then Float.min x1 (bx +. bw) else x1),
            if cy then Float.min y1 (by +. bh) else y1 ));
-    gap.(i) <-
-      (match if p >= 0 then gap.(p) else None with
-      | Some g -> Some g
-      | None when rendered ->
-          let row = Styles.row c v i in
-          let own =
-            match Hashtbl.find_opt gaps row with
-            | Some g -> g
-            | None ->
-                let g = own_gap (get i) in
-                Hashtbl.replace gaps row g;
-                g
-          in
-          Option.map (fun feature -> { feature; root = i }) own
-      | None -> None);
     let own_paint = Styles.paint c v i in
     paint.(i) <- (if own_paint >= 0 || p < 0 then own_paint else paint.(p));
     if rendered && not fixed.(i) then height := Float.max !height (y +. bh)
@@ -148,7 +108,6 @@ let build c v =
     chrome;
     paint;
     clip;
-    gap;
   }
 
 (* One model per page and screen, shared by every check that reads frames. *)

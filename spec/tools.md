@@ -447,9 +447,7 @@ lfm tools inspect page.html
     background, font family, size and weight), defaults left out; or the ones `--props` names, any
     CSS property, a shorthand expanded into its longhands;
   - its text's contrast on the ground painted under it, with the colours and the minimum it needs,
-    as `layout.contrast` judges it; glyphs its font lacks, as `layout.glyphs` finds them;
-  - an area lfm cannot lay out or paint exactly yet, named, so nothing there is passed off as
-    verified.
+    as `layout.contrast` judges it; glyphs its font lacks, as `layout.glyphs` finds them.
 - **Without a selector**: what each first screen shows (headings, ways to act and images, each with
   its box; an image inside a listed link is the link's), whether an h1 and a way to act show, and
   whether the page scrolls sideways and because of which element.

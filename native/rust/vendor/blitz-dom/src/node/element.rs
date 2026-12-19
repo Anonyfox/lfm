@@ -164,6 +164,8 @@ pub struct LayoutData {
     pub lfm_fragments: Option<std::sync::Arc<[crate::layout::columns::Fragment]>>,
     /// lfm: where layout put a box in a multi-column flow, and where columns moved it.
     pub lfm_moved: Option<(taffy::Point<f32>, taffy::Point<f32>)>,
+    /// lfm: the tracks a subgrid's grid parent last handed it down.
+    pub lfm_subgrid: Option<Box<taffy::SubgridTracks>>,
 }
 
 impl LayoutData {
@@ -179,6 +181,7 @@ impl LayoutData {
             lfm_columns: None,
             lfm_fragments: None,
             lfm_moved: None,
+            lfm_subgrid: None,
         }
     }
 }

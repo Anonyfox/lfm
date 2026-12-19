@@ -1,6 +1,6 @@
 # Rule reference
 
-Written from the rule catalogue by `LFM_UPDATE_DOCS=1 dune test lib/cli`; edit the rule's definition, not this file. `lfm rules` lists the same 414 rules, `lfm rules <id>` explains one, and `lfm rules <former-id>` says where a rule of Go lfm went.
+Written from the rule catalogue by `LFM_UPDATE_DOCS=1 dune test lib/cli`; edit the rule's definition, not this file. `lfm rules` lists the same 412 rules, `lfm rules <id>` explains one, and `lfm rules <former-id>` says where a rule of Go lfm went.
 
 An error stops the output from being written; a warning is reported, and a page is done with none (`--strict-warnings` exits 1 on them). `rules` in `lfm.json` sets a rule's level by ID.
 
@@ -1150,12 +1150,6 @@ A number stays on one line with its unit, a short compound with its hyphen.
 
 Warns when, laid out at 390, 768 or 1440 px wide, a line breaks between a number and its unit or currency (49 | €, 3 | kg, 20 | %) or inside a short compound at its hyphen (E- | Mail). The two halves read as two values. Put a no-break space (&nbsp;) or a non-breaking hyphen (U+2011) inside it, or white-space: nowrap on it.
 
-### `layout.unverified` (warn)
-
-Every part of the page is one lfm can lay out and paint, so its checks cover it.
-
-Warns for areas that use what lfm's layout engine does not lay out yet (subgrid), naming the element and the feature. The layout, contrast and frame checks leave those areas out rather than judge them on wrong geometry, so nothing there is verified. Check them by eye in a browser at phone and desktop width, or reach the same design without the feature; the warning goes once lfm covers it.
-
 ## lfm
 
 ### `lfm.init` (error)
@@ -2122,12 +2116,6 @@ Printed text is large enough to read and write next to.
 
 Errors when text prints below 10 pt on paper, or 12 pt on the tablet edition, where pages are seen smaller than printed. Smaller text is hard to read on paper and impossible to write beside. Make it larger, or say less.
 
-### `printable.unsupported` (error)
-
-Every part of the printable is one lfm can lay out.
-
-Errors when a page uses CSS lfm's layout engine does not lay out yet: subgrid. The PDF is laid out by that engine, so it would show the area otherwise than a browser, and the other checks leave it out. Reach the same design another way: give the nested grid tracks of its own that match its parent's.
-
 ## public
 
 ### `public.collision` (error)
@@ -2520,7 +2508,7 @@ Errors when lfm tools score is given --min and a page scores below it in a categ
 
 Screenshots show the page whole.
 
-Warns when lfm tools shot cannot show part of a page as browsers would: the page is taller than the image format holds and was cut, or it uses something lfm's engine does not draw exactly yet (named in the message).
+Warns when lfm tools shot cannot show a page whole: it is taller than the image format holds, and was cut. Write it as .png or .jpg, or at --scale 1.
 
 ### `tools.slop` (error)
 

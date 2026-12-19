@@ -25,5 +25,4 @@ val control : Dom.t -> int -> bool
     tabindex. *)
 
 val on_first_screen : Frames.t -> Ctx.t -> Styles.variant -> int -> bool
-(** Shown before any scrolling: a box of more than 2 px on the screen, legible; or inside an area
-    lfm cannot lay out yet. *)
+(** Shown before any scrolling: a box of more than 2 px on the screen, legible. *)

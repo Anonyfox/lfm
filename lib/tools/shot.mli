@@ -11,7 +11,6 @@ val is_pdf : string -> bool
 (** A local file named [.pdf]: shot paints its pages instead of a page. *)
 
 val run :
-  par:Lfm_par.t ->
   ?origin:string ->
   ?base:string ->
   ?widths:width list ->
@@ -26,6 +25,6 @@ val run :
 (** The full page at each width (phone at 2×, others at 1× unless [scale]), or with [scroll] a JPEG
     every half screen. [out]: a folder ([<width>.png], each page of a folder under its own path),
     one image file (its extension picks PNG, JPEG or WebP), or [-] for one image on stdout. Pages
-    taller than the format holds, and what lfm's engine does not draw exactly yet, are [tools.shot]
-    warnings. A PDF ({!is_pdf}): every page as hayro renders it, at 96 dpi times [scale], into a
-    folder as [page-01.png] and on, or into one file when it has one page. *)
+    taller than the format holds are [tools.shot] warnings. A PDF ({!is_pdf}): every page as hayro
+    renders it, at 96 dpi times [scale], into a folder as [page-01.png] and on, or into one file
+    when it has one page. *)

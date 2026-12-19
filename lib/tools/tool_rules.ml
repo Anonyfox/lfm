@@ -40,9 +40,8 @@ let slop =
 let shot =
   Rule.define "tools.shot" ~severity:Severity.Warning "Screenshots show the page whole."
     ~help:
-      "Warns when lfm tools shot cannot show part of a page as browsers would: the page is taller \
-       than the image format holds and was cut, or it uses something lfm's engine does not draw \
-       exactly yet (named in the message)."
+      "Warns when lfm tools shot cannot show a page whole: it is taller than the image format \
+       holds, and was cut. Write it as .png or .jpg, or at --scale 1."
 
 let image =
   Rule.define "tools.image" "Every image a tool is given becomes the variants asked for."

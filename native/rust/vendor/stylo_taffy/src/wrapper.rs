@@ -903,6 +903,64 @@ impl<T: Deref<Target = ComputedValues>> taffy::GridContainerStyle for TaffyStylo
         convert::grid_auto_flow(self.style.get_position().grid_auto_flow)
     }
 
+    fn lfm_subgrid(
+        &self,
+        axis: taffy::AbsoluteAxis,
+        span: Option<u16>,
+    ) -> Option<taffy::LfmSubgridStyle> {
+        use stylo::LineNameListValue;
+        if !matches!(self.effective_display().inside(), stylo::DisplayInside::Grid)
+            || taffy::CoreStyle::contain(self).establishes_independent_formatting_context()
+        {
+            return None;
+        }
+        let position = self.style.get_position();
+        let (source, gap) = match axis {
+            taffy::AbsoluteAxis::Horizontal => (self.template_columns_source(), &position.column_gap),
+            taffy::AbsoluteAxis::Vertical => (self.template_rows_source(), &position.row_gap),
+        };
+        let stylo::GenericGridTemplateComponent::Subgrid(list) = source else {
+            return None;
+        };
+        let set = |names: &[CustomIdent]| names.iter().map(|n| n.0.to_string()).collect::<Vec<_>>();
+        // The lines the other sets name, so an `auto-fill` repetition fills the rest of the span.
+        let fixed: usize = list
+            .line_names
+            .iter()
+            .map(|value| match value {
+                LineNameListValue::LineNames(_) => 1,
+                LineNameListValue::Repeat(r) => match r.count {
+                    stylo::RepeatCount::Number(n) => n.max(0) as usize * r.line_names.len(),
+                    _ => 0,
+                },
+            })
+            .sum();
+        let lines = span.map(|s| s as usize + 1);
+        let mut names = Vec::new();
+        for value in list.line_names.iter() {
+            match value {
+                LineNameListValue::LineNames(n) => names.push(set(n)),
+                LineNameListValue::Repeat(r) => {
+                    let times = match r.count {
+                        stylo::RepeatCount::Number(n) => n.max(0) as usize,
+                        _ => lines.map_or(0, |l| l.saturating_sub(fixed) / r.line_names.len().max(1)),
+                    };
+                    for _ in 0..times {
+                        names.extend(r.line_names.iter().map(|n| set(n)));
+                    }
+                }
+            }
+        }
+        if let Some(l) = lines {
+            names.truncate(l);
+        }
+        let gap = match gap {
+            stylo::Gap::Normal => None,
+            stylo::Gap::LengthPercentage(_) => Some(convert::gap(gap)),
+        };
+        Some(taffy::LfmSubgridStyle { names, gap })
+    }
+
     #[inline]
     fn gap(&self) -> taffy::Size<taffy::LengthPercentage> {
         let position_styles = self.style.get_position();

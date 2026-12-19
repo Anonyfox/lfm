@@ -280,9 +280,8 @@ let run ~json (tool : Spec.tool) (p : Args.parsed) =
             usage_error ~json "shot" "-o - takes one image, and this makes several."
               "Give one --width without --scroll (--width phone -o -), or name a folder with -o."
         | w, s ->
-            Lfm_par.run @@ fun par ->
             finish ~json ?out
-              (T.Shot.run ~par ?origin ?base
+              (T.Shot.run ?origin ?base
                  ?widths:(match w with Some (Ok l) -> Some l | _ -> None)
                  ~scroll:(Args.has p Spec.scroll) ~dark:(Args.has p Spec.dark)
                  ~reduced:(Args.has p Spec.reduced)

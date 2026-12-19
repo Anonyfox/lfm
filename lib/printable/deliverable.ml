@@ -496,8 +496,8 @@ let%test
          String.starts_with ~prefix:"copy.internal-leak" m && Text.contains m "cannot excuse")
 
 let%test
-    "multi-column layout prints as it lays out, judged as a grid of two columns is: both quiet, \
-     and too much for the page overflows it [budget 150ms: three printables laid out]" =
+    "multi-column layout and subgrids print as they lay out, judged as a grid of two columns is: \
+     all quiet, and too much for the page overflows it [budget 200ms: four printables laid out]" =
   let rules n = String.concat "" (List.init n (fun k -> Printf.sprintf "<p>Rule %d.</p>" k)) in
   (* Layout only: the copy rules judge words wherever they stand. *)
   let layout l = List.filter (String.starts_with ~prefix:"printable.") l in
@@ -514,6 +514,16 @@ let%test
              {|<section><div style="display:grid;grid-template-columns:1fr 1fr"><div>%s</div><div>%s</div></div></section>|}
              (String.concat "" (List.init 20 (fun k -> Printf.sprintf "<p>Rule %d.</p>" k)))
              (String.concat "" (List.init 20 (fun k -> Printf.sprintf "<p>Rule %d.</p>" (k + 20))))))
+     = []
+  && layout
+       (found
+          (Printf.sprintf
+             {|<section><div style="display:grid;grid-template-columns:auto 1fr;column-gap:4mm">%s</div></section>|}
+             (String.concat ""
+                (List.init 20 (fun k ->
+                     Printf.sprintf
+                       {|<div style="display:grid;grid-column:1/-1;grid-template-columns:subgrid"><b>Field %d</b><span style="border-bottom:1px solid #555"></span></div>|}
+                       k)))))
      = []
 
 let%test

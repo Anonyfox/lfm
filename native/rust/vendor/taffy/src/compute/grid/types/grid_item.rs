@@ -109,6 +109,18 @@ pub(in super::super) struct GridItem {
     /// Out-of-flow candidates bubbled out of this item's subtree (anchors relative to the
     /// container's border box)
     pub oof_candidates: OofCandidates,
+
+    /// lfm: margin added at each edge of an item lifted out of a subgrid: the subgrid's margin,
+    /// border and padding at its edges, and half the difference of gaps at inner lines
+    pub lfm_extra: Rect<f32>,
+    /// lfm: the axes whose tracks the item sizes. A subgrid sizes none of the axes it subgrids;
+    /// an item lifted out of one sizes only those.
+    pub lfm_sizes: Size<bool>,
+    /// lfm: the axes the item subgrids, in which it is stretched across its grid area
+    pub lfm_subgrid: Size<bool>,
+    /// lfm: for an item lifted out of a subgrid, its margin box in the axis it does not size, as
+    /// the subgrid laid it out: its grid area there while it sizes the other
+    pub lfm_cross_area: Size<Option<f32>>,
 }
 
 impl GridItem {
@@ -155,6 +167,10 @@ impl GridItem {
             y_position: 0.0,
             height: 0.0,
             oof_candidates: OofCandidates::NONE,
+            lfm_extra: Rect::ZERO,
+            lfm_sizes: Size { width: true, height: true },
+            lfm_subgrid: Size { width: false, height: false },
+            lfm_cross_area: Size::NONE,
         }
     }
 
@@ -487,6 +503,10 @@ impl GridItem {
                 .sum::<Option<f32>>(),
         );
 
+        // lfm: an item lifted out of a subgrid lies in the subgrid's own tracks across
+        if let Some(cross) = self.lfm_cross_area.get(axis.other()) {
+            size.set(axis.other(), Some(cross));
+        }
         size
     }
 
@@ -530,6 +550,7 @@ impl GridItem {
             bottom: self.margin.bottom.resolve_or_zero(inner_node_width, |val, basis| tree.calc(val, basis)),
         }
         .sum_axes()
+            + self.lfm_extra.sum_axes()
     }
 
     /// Compute the item's min content contribution from the provided parameters
@@ -634,7 +655,8 @@ impl GridItem {
         if available_space.width.is_none() && available_space.height.is_none() {
             return available_space;
         }
-        let margin = self.margin.resolve_or_zero(grid_area_size.width, |val, basis| tree.calc(val, basis));
+        let margin =
+            self.margin.resolve_or_zero(grid_area_size.width, |val, basis| tree.calc(val, basis)) + self.lfm_extra;
         Size {
             width: available_space.width.map(|width| f32_max(width - margin.horizontal_axis_sum(), 0.0)),
             height: available_space

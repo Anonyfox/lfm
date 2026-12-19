@@ -139,9 +139,7 @@ let measure ~all c : (int, contrast) Hashtbl.t =
                 | Some (x, y, w, h) -> (
                     let r = { r with x; y; w; h } in
                     if
-                      r.w >= 4. && r.h >= 4. && wordy t.text r.start r.stop
-                      && Frames.gap m el = None
-                      && legible m c v el
+                      r.w >= 4. && r.h >= 4. && wordy t.text r.start r.stop && legible m c v el
                       && not (Ctx.Fact.get c unseen).(el)
                     then
                       match ink el with

@@ -84,16 +84,6 @@ let contrast =
        readers in sunlight, on cheap screens and with weak eyes. Darken or lighten the text or its \
        ground, or give text over an image its own scrim."
 
-let unverified =
-  Rule.define "layout.unverified" ~severity:Severity.Warning
-    "Every part of the page is one lfm can lay out and paint, so its checks cover it."
-    ~help:
-      "Warns for areas that use what lfm's layout engine does not lay out yet (subgrid), naming \
-       the element and the feature. The layout, contrast and frame checks leave those areas out \
-       rather than judge them on wrong geometry, so nothing there is verified. Check them by eye \
-       in a browser at phone and desktop width, or reach the same design without the feature; the \
-       warning goes once lfm covers it."
-
 let no_script =
   Rule.define "layout.no-script" ~severity:Severity.Warning
     "Without JavaScript the page shows its main heading and most of its words."
@@ -129,9 +119,6 @@ let legible m c v i =
   Frames.alpha m i >= 0.5
   && Styles.get c v i Styles.Visibility = "visible"
   && not (Dom.closed (Ctx.dom c) i)
-
-(* Boxes lfm can trust: outside every area whose layout it cannot verify yet ([Frames.gap]). *)
-let settled m i = Frames.gap m i = None
 
 (* Elements markup keeps from every reader ([script], [hidden] text, [aria-hidden]…), once per
    page. *)

@@ -3,48 +3,6 @@
    and desktop. *)
 open Layout_base
 
-(* ── layout.unverified ── *)
-
-let unverified_check =
-  Check.page "layout.unverified"
-    ~media:(Check.Screen "paper: printable.unsupported, with Frames.unsupported") [ unverified ]
-    (fun c ->
-      if Styles.available c then begin
-        let d = Ctx.dom c in
-        let n = Dom.length d in
-        (* Each area once: the element that uses the feature, at any screen in light or dark. *)
-        let found = Hashtbl.create 4 in
-        List.iter
-          (fun v ->
-            let m = Frames.make c v in
-            for i = 0 to n - 1 do
-              match Frames.gap m i with
-              | Some g when g.root = i -> Hashtbl.replace found i g.feature
-              | _ -> ()
-            done)
-          Styles.all;
-        let all = Hashtbl.fold (fun i f acc -> (i, f) :: acc) found [] |> List.sort compare in
-        match all with
-        | [] -> ()
-        | (el, _) :: _ ->
-            let shown =
-              List.filteri (fun k _ -> k < 5) all
-              |> List.map (fun (i, f) -> Printf.sprintf "%s uses %s" (Dom.label d i) f)
-            in
-            let more =
-              match List.length all - 5 with
-              | k when k > 0 -> Printf.sprintf "; and %d more" k
-              | _ -> ""
-            in
-            Ctx.report c unverified ~el
-              (Printf.sprintf
-                 "Parts of the page are unverified, left out of the layout checks: %s%s."
-                 (String.concat "; " shown) more)
-              ~fix:
-                "Check these areas by eye in a browser at phone and desktop width, or reach the \
-                 same design without the feature; lfm judges them once its engine lays them out."
-      end)
-
 (* Scripts that reveal the heading: what the first screen lacks without them is this, not a page
    without a heading. *)
 let no_script_heading =
@@ -80,7 +38,6 @@ let checks =
   [
     no_script_heading;
     no_script_words;
-    unverified_check;
     Layout_boxes.overflow_check;
     Layout_boxes.first_screen_check;
     Layout_boxes.small_check;
@@ -437,29 +394,13 @@ let%test "contrast: over gradients and images, the painted ground with the text 
            grain</p></div>")
        "layout.contrast"
 
-let%test
-    "unverified: subgrid is named, and left out of the checks; filters, 3D perspectives and \
-     columns are laid out and painted, so judged" =
+let%test "a subgrid is laid out, so what overflows inside it is judged" =
   says
     (page
        "<h1>Title</h1><div style=\"display:grid;grid-template-columns:100px 200px\"><div \
-        class=cards style=\"display:grid;grid-column:1/3;grid-template-columns:subgrid\"><p \
+        style=\"display:grid;grid-column:1/3;grid-template-columns:subgrid\"><p \
         style=\"width:900px\">wide inside the subgrid</p></div></div>")
-    "layout.unverified" "<div.cards> uses subgrid"
-  && quiet
-       (page
-          "<h1>Title</h1><div style=\"display:grid;grid-template-columns:100px 200px\"><div \
-           style=\"display:grid;grid-column:1/3;grid-template-columns:subgrid\"><p \
-           style=\"width:900px\">wide inside the subgrid</p></div></div>")
-       "layout.overflow"
-  && quiet
-       (page
-          "<h1>Title</h1><p>An ordinary page.</p><div \
-           style=\"transform:translateZ(0)\">z</div><img alt=a style=\"filter:url(#warp) \
-           blur(2px)\" width=10 height=10><div style=\"perspective:600px\"><p \
-           style=\"transform:rotateY(30deg)\">turned</p></div><div \
-           style=\"columns:2\"><p>a</p><p>b</p></div>")
-       "layout.unverified"
+    "layout.overflow" "900 px wide"
 
 let%test
     "no script: a heading only scripts reveal, words only scripts write; the HTML holds them \
