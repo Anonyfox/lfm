@@ -113,6 +113,11 @@ let%test "breaks at spaces, at hyphens, inside addresses and in CJK stay quiet" 
   && quiet "請在這裡寫" (String.length "請在")
   && quiet "+7 °C" (String.length "+7 ")
 
+let%test "a break after a form control or an image is no broken word" =
+  (* An atomic inline lays out as U+FFFC; a line may break after it, as before "50%" here. *)
+  let s = "\xef\xbf\xbc50% agent default" in
+  words s [ (0, 3); (3, String.length s) ] = []
+
 let%test "a break at a soft hyphen shows its hyphen, so it stays quiet" =
   let s = "Schädlings\xc2\xadbekämpfer" in
   let b = String.length "Schädlings\xc2\xad" in

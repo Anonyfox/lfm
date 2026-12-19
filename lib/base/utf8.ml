@@ -189,7 +189,8 @@ let%test "Greek with accents maps both ways" =
   && lowercase "\xce\x8f\xce\x8c" = "\xcf\x8e\xcf\x8c"
 
 (* A letter or digit at a code point: ASCII ones, and every code point from Latin-1's letters on
-   that is not punctuation, a symbol, an arrow or a pictograph. *)
+   that is not punctuation, a symbol, an arrow, a pictograph or a special (U+FFF0 on: the
+   placeholder a laid-out text holds for an image or a form control, the replacement character). *)
 let word c =
   (c >= 0x30 && c <= 0x39)
   || (c >= 0x41 && c <= 0x5a)
@@ -200,7 +201,8 @@ let word c =
           || (c >= 0x3000 && c <= 0x303f)
           || (c >= 0xfe00 && c <= 0xfe0f)
           || (c >= 0x1f000 && c <= 0x1faff)
-          || (c >= 0xe000 && c <= 0xf8ff))
+          || (c >= 0xe000 && c <= 0xf8ff)
+          || (c >= 0xfff0 && c <= 0xffff))
 
 let quote_mark c =
   c = 0x22 || c = 0xab || c = 0xbb || c = 0x201c || c = 0x201d || c = 0x201e || c = 0x2039
