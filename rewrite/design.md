@@ -5134,9 +5134,8 @@ each host several libraries; C libraries build alongside them (section 10).
    `check`). ocaml-tls had brought zarith and gmp, which no table listed and which kept the macOS
    binary from linking only the system.
 9. **Open items of the box audit** (2026-12-08, re-read against the code 2026-12-18), each a decision:
-   - *The `--json` file manifest* (6.1 "What assemble also does") is not built. `lfm check <output>
-     --source` already compares every shipped file with a fresh compile (`build.stale`), which proves
-     more; amend the design, or build it.
+   - ~~The `--json` file manifest~~: built 2026-12-19, a carry-over from Go lfm (6.1): `files` with
+     output, name, bytes and SHA-256, read under the lock and only for `--json`.
    - *Sitemap dates*: section 4 says they come from the pages' own config, but no config key holds a
      date and the sitemap has no `lastmod`. Five consumers keep content-date ledgers so a shared-footer
      edit does not move every page's date.
