@@ -149,7 +149,8 @@ what moves on load or as the visitor scrolls, what one input changes. Patterns, 
   `lfm rules copy` lists them. Rewrite the passage it names; keep the facts. In German, choose du or Sie
   from the voices and keep it.
 - Check a passage while you draft it, before it reaches a page: `lfm tools slop draft.md` (or `-` for
-  piped text) scores it and names the lines that read as generated.
+  piped text) scores it and names the lines that read as generated; `lfm check draft.md --lang de` runs the
+  copy rules that need no `lfm.json` on it.
 
 ## Round 3: discovery, sharing and commerce
 
@@ -215,7 +216,8 @@ browser at phone width (390 px) and desktop width:
    adds substance, not decoration. Then a final full review.
 
 The page is done when lfm reports 0 errors and 0 warnings, the review left nothing above detail level,
-and lfm's next step says deploy. After deploying, `lfm check <url>` checks the live page. A preview
+and lfm's next step says deploy. After deploying, `lfm check <url>` checks the live page; for a dev
+server that serves loopback URLs, `--origin https://example.org` judges them on the intended origin. A preview
 build (test checkout, `noindex`) is a profile, never an edited `lfm.json`: `lfm skills site` explains.
 
 ## Detail failure modes
