@@ -231,51 +231,6 @@ impl NetProvider for FolderNet {
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Band { pub(crate) top: f64, pub(crate) bottom: f64, pub(crate) para: Option<NodeId>, pub(crate) heading: bool }
 
-/// The elements the book's CSS keeps whole (`break-inside: avoid`, or the older
-/// `page-break-inside`). Read from the stylesheets here: Stylo parses these properties only in
-/// Gecko builds, so Blitz's computed styles do not carry them. Rules under any media query count.
-fn kept_whole(doc: &BaseDocument, net: &FolderNet, base: &url::Url) -> HashSet<NodeId> {
-    use lightningcss::rules::CssRule;
-    use lightningcss::stylesheet::{ParserOptions, PrinterOptions, StyleSheet};
-    use lightningcss::traits::ToCss;
-    let avoids = |name: &str, value: &str| matches!(name.trim().to_ascii_lowercase().as_str(), "break-inside" | "page-break-inside") && value.trim().starts_with("avoid");
-    let mut sheets: Vec<String> = Vec::new();
-    for id in doc.query_selector_all("style").unwrap_or_default() {
-        if let Some(n) = doc.get_node(id) { sheets.push(n.text_content()); }
-    }
-    for id in doc.query_selector_all("link[rel~=stylesheet][href]").unwrap_or_default() {
-        let href = doc.get_node(id).and_then(|n| n.attr(blitz_dom::local_name!("href")));
-        if let Some(css) = href.and_then(|h| base.join(h).ok()).and_then(|u| net.read(u.as_str()).ok()).and_then(|b| String::from_utf8(b).ok()) {
-            sheets.push(css);
-        }
-    }
-    let mut selectors: Vec<String> = Vec::new();
-    fn walk(rules: &[CssRule], avoids: &dyn Fn(&str, &str) -> bool, out: &mut Vec<String>) {
-        for rule in rules {
-            match rule {
-                CssRule::Style(r) => {
-                    let kept = r.declarations.declarations.iter().chain(&r.declarations.important_declarations)
-                        .any(|p| p.value_to_css_string(PrinterOptions::default()).is_ok_and(|v| avoids(p.property_id().name(), &v)));
-                    if kept && let Ok(sel) = r.selectors.to_css_string(PrinterOptions::default()) { out.push(sel); }
-                }
-                CssRule::Media(r) => walk(&r.rules.0, avoids, out),
-                CssRule::Supports(r) => walk(&r.rules.0, avoids, out),
-                CssRule::LayerBlock(r) => walk(&r.rules.0, avoids, out),
-                _ => {}
-            }
-        }
-    }
-    for css in &sheets {
-        if let Ok(sheet) = StyleSheet::parse(css, ParserOptions::default()) { walk(&sheet.rules.0, &avoids, &mut selectors); }
-    }
-    let mut out: HashSet<NodeId> = selectors.iter().flat_map(|s| doc.query_selector_all(s).unwrap_or_default()).collect();
-    for id in doc.query_selector_all("[style]").unwrap_or_default() {
-        let style = doc.get_node(id).and_then(|n| n.attr(blitz_dom::local_name!("style"))).unwrap_or("");
-        if style.split(';').filter_map(|d| d.split_once(':')).any(|(k, v)| avoids(k, &v.trim().to_ascii_lowercase())) { out.insert(id); }
-    }
-    out
-}
-
 /// A link on a page: where it is, where it goes, its text and its URL when it leaves the book.
 type PageLink = (KRect, krilla::destination::XyzDestination, String, Option<String>);
 
@@ -286,7 +241,7 @@ type LaidOut = (Vec<Leaf>, Vec<(String, usize)>, Vec<Vec<Band>>, Vec<(f64, f64)>
 /// The bands of an element's box, at `top` (its border box's top in the column), into `out`. What
 /// `skip` names leaves the flow: its border box goes to `holes` with its top margin, and no bands.
 #[allow(clippy::too_many_arguments)]
-fn bands_of(doc: &BaseDocument, id: NodeId, top: f64, whole: &HashSet<NodeId>, page: f64, skip: &HashSet<NodeId>, holes: &mut Vec<(f64, f64, f64)>, out: &mut Vec<Band>) {
+fn bands_of(doc: &BaseDocument, id: NodeId, top: f64, page: f64, skip: &HashSet<NodeId>, holes: &mut Vec<(f64, f64, f64)>, out: &mut Vec<Band>) {
     let Some(node) = doc.get_node(id) else { return };
     let height = node.final_layout().size.height as f64;
     if skip.contains(&id) {
@@ -296,7 +251,8 @@ fn bands_of(doc: &BaseDocument, id: NodeId, top: f64, whole: &HashSet<NodeId>, p
     let name = node.element_data().map(|e| &*e.name.local);
     // Replaced content, figures and rows are never split; neither is what the CSS keeps whole,
     // unless it is taller than a page, where it has to break.
-    let atomic = matches!(name, Some("img" | "svg" | "video" | "canvas" | "iframe" | "object" | "picture" | "figure" | "tr" | "math")) || whole.contains(&id);
+    let kept = node.primary_styles().is_some_and(|s| s.get_box().break_inside != style::values::specified::box_::BreakWithin::Auto);
+    let atomic = matches!(name, Some("img" | "svg" | "video" | "canvas" | "iframe" | "object" | "picture" | "figure" | "tr" | "math")) || kept;
     if atomic && height > 0.0 && height <= page {
         out.push(Band { top, bottom: top + height, para: None, heading: false });
         return;
@@ -319,7 +275,7 @@ fn bands_of(doc: &BaseDocument, id: NodeId, top: f64, whole: &HashSet<NodeId>, p
         Some(c) if !c.is_empty() => {
             for &child in c {
                 let y = doc.get_node(child).map(|n| n.final_layout().location.y as f64).unwrap_or(0.0);
-                bands_of(doc, child, top + y, whole, page, skip, holes, out);
+                bands_of(doc, child, top + y, page, skip, holes, out);
             }
         }
         // An empty box with a height (a rule, a spacer) is a band of its own.
@@ -602,7 +558,6 @@ fn paginate_with(book: &Book, files: Arc<crate::resource::Resources>) -> BookOut
     let sections: Vec<NodeId> = docs[0].query_selector_all("body > section").unwrap_or_default().into_iter().collect();
     if sections.is_empty() { return fail("the book has no sections".into()); }
     let page = ch as f64;
-    let whole = kept_whole(&docs[0], &net, &base);
 
     // The pages: each section's share of the column, blank pages where a chapter must open on the
     // right, and one at the end of a paperback with an odd count.
@@ -618,7 +573,7 @@ fn paginate_with(book: &Book, files: Arc<crate::resource::Resources>) -> BookOut
             let top = node.absolute_position(0.0, 0.0).y as f64;
             let bottom = top + node.final_layout().size.height as f64;
             let mut bands = Vec::new();
-            bands_of(doc, id, top, &whole, page, &HashSet::new(), &mut Vec::new(), &mut bands);
+            bands_of(doc, id, top, page, &HashSet::new(), &mut Vec::new(), &mut bands);
             if book.profile == Profile::Paperback && has_class(doc, id, "chapter") && leaves.len() % 2 == 1 { leaves.push(Leaf::Blank); }
             if let Some(name) = node.attr(blitz_dom::local_name!("id")) { starts.push((name.to_string(), leaves.len() + 1)); }
             let bands = merged(bands);
@@ -630,7 +585,7 @@ fn paginate_with(book: &Book, files: Arc<crate::resource::Resources>) -> BookOut
         if book.profile == Profile::Paperback && leaves.len() % 2 == 1 { leaves.push(Leaf::Blank); }
     } else {
         let refs: Vec<&BaseDocument> = docs.iter().map(|d| &**d).collect();
-        (leaves, starts, columns, span_holes) = lay_out(&refs, &sections, &whole, page, colw as f64, cw as f64, layout, book.profile);
+        (leaves, starts, columns, span_holes) = lay_out(&refs, &sections, page, colw as f64, cw as f64, layout, book.profile);
     }
     // Each page's slices.
     let slices_of = |l: &Leaf| -> Vec<Slice> {
@@ -1055,7 +1010,7 @@ fn fill(sec: &Sec, figs: &[Fig], notes: &[Note], st: &St, avail: f64, strict: bo
 /// The pages of a book laid out with `layout`: each section's frames, page by page, and the
 /// sections' bands in flow heights. `docs[0]` is the column's layout, `docs[1]` the full width's.
 #[allow(clippy::too_many_arguments)]
-fn lay_out(docs: &[&BaseDocument], sections: &[NodeId], whole: &HashSet<NodeId>, page: f64, colw: f64, cw: f64, layout: Layout, profile: Profile) -> LaidOut {
+fn lay_out(docs: &[&BaseDocument], sections: &[NodeId], page: f64, colw: f64, cw: f64, layout: Layout, profile: Profile) -> LaidOut {
     let doc = docs[0];
     let two = docs.len() > 1;
     let query = |d: &BaseDocument, sel: &str| -> Vec<NodeId> { d.query_selector_all(sel).unwrap_or_default().into_iter().collect() };
@@ -1071,7 +1026,7 @@ fn lay_out(docs: &[&BaseDocument], sections: &[NodeId], whole: &HashSet<NodeId>,
         for id in query(doc, "aside.footnote") {
             let top = top_of(doc, id);
             let mut lines = Vec::new();
-            bands_of(doc, id, top, whole, page, &HashSet::new(), &mut Vec::new(), &mut lines);
+            bands_of(doc, id, top, page, &HashSet::new(), &mut Vec::new(), &mut lines);
             let h = height_of(doc, id);
             let cuts = merged(lines).iter().map(|b| (b.bottom - top).min(h)).collect();
             if let Some(name) = attr(doc, id, "id") { note_ids.insert(name, notes.len()); }
@@ -1114,7 +1069,7 @@ fn lay_out(docs: &[&BaseDocument], sections: &[NodeId], whole: &HashSet<NodeId>,
         let bottom = top + height_of(doc, id);
         real_spans.push((top, bottom));
         let (mut raw, mut holes) = (Vec::new(), Vec::new());
-        bands_of(doc, id, top, whole, page, &skip, &mut holes, &mut raw);
+        bands_of(doc, id, top, page, &skip, &mut holes, &mut raw);
         // A hole takes its top margin with it, as far as the line above.
         let mut cut: Vec<(f64, f64)> = holes.iter().map(|&(t, b, mt)| {
             let above = raw.iter().filter(|x: &&Band| x.bottom <= t + 0.5).map(|x| x.bottom).fold(top, f64::max);

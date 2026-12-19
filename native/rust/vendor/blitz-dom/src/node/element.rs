@@ -158,6 +158,12 @@ pub struct LayoutData {
     /// recorded by the layout pass for CSSOM geometry lookups.
     #[cfg(feature = "writing-mode")]
     pub writing_mode: stylo_taffy::WritingMode,
+    /// lfm: a multi-column container's columns (see `layout::columns`).
+    pub lfm_columns: Option<std::sync::Arc<crate::layout::columns::Columns>>,
+    /// lfm: the fragments of a box that columns cut, or of a multi-column container's own text.
+    pub lfm_fragments: Option<std::sync::Arc<[crate::layout::columns::Fragment]>>,
+    /// lfm: where layout put a box in a multi-column flow, and where columns moved it.
+    pub lfm_moved: Option<(taffy::Point<f32>, taffy::Point<f32>)>,
 }
 
 impl LayoutData {
@@ -170,6 +176,9 @@ impl LayoutData {
             scrollable_overflow: KurboRect::ZERO,
             #[cfg(feature = "writing-mode")]
             writing_mode: stylo_taffy::WritingMode::empty(),
+            lfm_columns: None,
+            lfm_fragments: None,
+            lfm_moved: None,
         }
     }
 }

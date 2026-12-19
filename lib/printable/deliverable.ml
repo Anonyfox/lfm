@@ -496,20 +496,18 @@ let%test
          String.starts_with ~prefix:"copy.internal-leak" m && Text.contains m "cannot excuse")
 
 let%test
-    "multi-column layout is reported once, where it is used, with nothing judged inside; a grid of \
-     two columns is quiet [budget 150ms: two printables laid out]" =
-  let long =
-    String.concat "" (List.init 60 (fun k -> Printf.sprintf "<p>Rule %d of the kitchen.</p>" k))
-  in
+    "multi-column layout prints as it lays out, judged as a grid of two columns is: both quiet, \
+     and too much for the page overflows it [budget 150ms: three printables laid out]" =
+  let rules n = String.concat "" (List.init n (fun k -> Printf.sprintf "<p>Rule %d.</p>" k)) in
   (* Layout only: the copy rules judge words wherever they stand. *)
   let layout l = List.filter (String.starts_with ~prefix:"printable.") l in
-  (match
-     layout (found (Printf.sprintf {|<section><div style="columns:2">%s</div></section>|} long))
-   with
-    | [ m ] ->
-        String.starts_with ~prefix:"printable.unsupported: This uses multi-column layout (columns)"
-          m
-    | _ -> false)
+  layout (found (Printf.sprintf {|<section><div style="columns:2">%s</div></section>|} (rules 40)))
+  = []
+  && List.exists
+       (String.starts_with ~prefix:"printable.overflow")
+       (layout
+          (found
+             (Printf.sprintf {|<section><div style="columns:2">%s</div></section>|} (rules 400))))
   && layout
        (found
           (Printf.sprintf

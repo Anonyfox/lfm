@@ -24,6 +24,7 @@ use taffy::{
     compute_leaf_layout, compute_oof_layout, prelude::*,
 };
 
+pub(crate) mod columns;
 pub(crate) mod construct;
 pub(crate) mod damage;
 pub(crate) mod hyphenate;
@@ -107,6 +108,8 @@ pub struct LayoutPassState<'doc> {
     /// size, against which its percentage padding resolves (see `layout::writing_mode`).
     #[cfg(feature = "writing-mode")]
     pub(crate) orthogonal_percent_basis: Option<(crate::NodeId, f32)>,
+    /// lfm: the multi-column container whose flow is being laid out, as one column.
+    pub(crate) columns_inner: Option<crate::NodeId>,
 }
 
 impl<'doc> LayoutPassState<'doc> {
@@ -145,6 +148,7 @@ impl<'doc> LayoutPassState<'doc> {
             current_align_axis_is_inline: false,
             #[cfg(feature = "writing-mode")]
             orthogonal_percent_basis: None,
+            columns_inner: None,
         }
     }
 }
@@ -268,6 +272,20 @@ impl LayoutPassState<'_> {
         inputs: taffy::tree::LayoutInput,
         block_ctx: Option<&mut BlockContext<'_>>,
     ) -> taffy::tree::LayoutOutput {
+        // lfm: multi-column containers lay their flow out in columns.
+        {
+            let id = dom_node_id(node_id);
+            let node = &self.nodes[id];
+            if matches!(node.data, NodeData::Element(_) | NodeData::AnonymousBlock(_)) {
+                let multicol = columns::is_multicol(node) && !node.writing_mode().is_vertical();
+                if multicol && self.columns_inner != Some(id) {
+                    return self.compute_columns(node_id, inputs);
+                }
+                if !multicol && node.layout_data().lfm_columns.is_some() {
+                    self.drop_columns(id);
+                }
+            }
+        }
         let orthogonal_percent_basis = self.orthogonal_percent_basis_of(dom_node_id(node_id));
         let node = &mut self.nodes[dom_node_id(node_id)];
 

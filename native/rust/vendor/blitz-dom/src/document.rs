@@ -2836,16 +2836,27 @@ impl BaseDocument {
             return rects.reduce(BoundingRect::union);
         }
 
-        self.get_node(node_id)?;
+        let node = self.get_node(node_id)?;
         let (pos, layout) = self.physical_unrounded_geometry(node_id);
         let size = layout.size;
-
-        Some(BoundingRect {
-            x: snap_to_layout_unit(pos.x as f64 - self.viewport_scroll().x),
-            y: snap_to_layout_unit(pos.y as f64 - self.viewport_scroll().y),
+        let rect = |x: f32, y: f32, h: f32| BoundingRect {
+            x: snap_to_layout_unit(x as f64 - self.viewport_scroll().x),
+            y: snap_to_layout_unit(y as f64 - self.viewport_scroll().y),
             width: snap_to_layout_unit(size.width as f64),
-            height: snap_to_layout_unit(size.height as f64),
-        })
+            height: snap_to_layout_unit(h as f64),
+        };
+        // lfm: a box that columns cut answers the union of its fragments; a multi-column
+        // container's box is whole.
+        match node.layout_data().lfm_fragments.as_deref() {
+            Some(fragments) if node.layout_data().lfm_columns.is_none() => fragments
+                .iter()
+                .map(|f| {
+                    let (dx, dy) = f.at();
+                    rect(pos.x + dx, pos.y + dy, f.height)
+                })
+                .reduce(BoundingRect::union),
+            _ => Some(rect(pos.x, pos.y, size.height)),
+        }
     }
 
     /// CSSOM View's `offsetLeft`/`offsetTop`/`offsetWidth`/`offsetHeight` as a single rect:
@@ -2938,12 +2949,20 @@ impl BaseDocument {
         let (root_pos, _) = self.physical_unrounded_geometry(inline_root.id);
         let origin_x = root_pos.x as f64 - self.viewport_scroll().x;
         let origin_y = root_pos.y as f64 - self.viewport_scroll().y;
+        // lfm: each line shows in the column its root's fragment puts it in.
+        let columns = inline_root.layout_data().lfm_fragments.clone();
 
-        Some(fragments.map(move |rect| BoundingRect {
-            x: snap_to_layout_unit(origin_x + rect.left as f64),
-            y: snap_to_layout_unit(origin_y + rect.top as f64),
-            width: snap_to_layout_unit((rect.right - rect.left) as f64),
-            height: snap_to_layout_unit((rect.bottom - rect.top) as f64),
+        Some(fragments.map(move |rect| {
+            let (dx, dy) = columns
+                .as_deref()
+                .and_then(|c| crate::fragment_at(c, (rect.top + rect.bottom) / 2.0))
+                .map_or((0.0, 0.0), |f| (f.dx as f64, f.dy as f64));
+            BoundingRect {
+                x: snap_to_layout_unit(origin_x + rect.left as f64 + dx),
+                y: snap_to_layout_unit(origin_y + rect.top as f64 + dy),
+                width: snap_to_layout_unit((rect.right - rect.left) as f64),
+                height: snap_to_layout_unit((rect.bottom - rect.top) as f64),
+            }
         }))
     }
 

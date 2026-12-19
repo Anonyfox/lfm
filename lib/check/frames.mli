@@ -54,8 +54,7 @@ val visible : t -> int -> float * float * float * float -> (float * float * floa
     [clip-path: inset(50%)] (screen-reader text) hides it. [None] when nothing shows. *)
 
 val unsupported : (string -> string) -> string option
-(** What lfm cannot lay out yet in an element's own computed style ([get] by CSS name): subgrid, a
-    multi-column layout. *)
+(** What lfm cannot lay out yet in an element's own computed style ([get] by CSS name): subgrid. *)
 
 val unsupported_props : string list
 (** The CSS properties {!unsupported} reads. *)

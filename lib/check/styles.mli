@@ -62,8 +62,6 @@ type prop =
   | Text_decoration_line
   | Object_fit
   | Will_change
-  | Column_count
-  | Column_width
 
 val names : string list
 (** The CSS names of every [prop], in order: what the engine is asked for. *)

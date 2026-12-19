@@ -438,15 +438,14 @@ let%test "contrast: over gradients and images, the painted ground with the text 
        "layout.contrast"
 
 let%test
-    "unverified: subgrid and multi-column layout are named, and left out of the checks; filters \
-     and 3D perspectives are painted, so judged" =
+    "unverified: subgrid is named, and left out of the checks; filters, 3D perspectives and \
+     columns are laid out and painted, so judged" =
   says
     (page
        "<h1>Title</h1><div style=\"display:grid;grid-template-columns:100px 200px\"><div \
         class=cards style=\"display:grid;grid-column:1/3;grid-template-columns:subgrid\"><p \
-        style=\"width:900px\">wide inside the subgrid</p></div></div><div class=rules \
-        style=\"columns:2\"><p>a</p><p>b</p></div>")
-    "layout.unverified" "<div.cards> uses subgrid; <div.rules> uses multi-column layout (columns)"
+        style=\"width:900px\">wide inside the subgrid</p></div></div>")
+    "layout.unverified" "<div.cards> uses subgrid"
   && quiet
        (page
           "<h1>Title</h1><div style=\"display:grid;grid-template-columns:100px 200px\"><div \
@@ -458,7 +457,8 @@ let%test
           "<h1>Title</h1><p>An ordinary page.</p><div \
            style=\"transform:translateZ(0)\">z</div><img alt=a style=\"filter:url(#warp) \
            blur(2px)\" width=10 height=10><div style=\"perspective:600px\"><p \
-           style=\"transform:rotateY(30deg)\">turned</p></div>")
+           style=\"transform:rotateY(30deg)\">turned</p></div><div \
+           style=\"columns:2\"><p>a</p><p>b</p></div>")
        "layout.unverified"
 
 let%test

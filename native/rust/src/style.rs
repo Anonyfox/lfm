@@ -624,8 +624,9 @@ struct RootLocal {
     lines: Vec<(u32, u32)>,
     /// Byte range, owning element, line, and left, top, right, bottom.
     runs: Vec<(u32, u32, u32, u32, [f64; 4])>,
-    /// The inline elements without a box of their own, each with the union of its fragments.
-    spans: Vec<(NodeId, [f64; 4])>,
+    /// The inline elements without a box of their own, each with the union of its fragments on
+    /// each line it reaches, by element and line.
+    spans: Vec<(NodeId, u32, [f64; 4])>,
     /// Characters drawn in another font than their element's first family (see [`RootText`]).
     misses: Vec<(u32, String, String, String)>,
     /// Each line's middle on its block axis, in layout units: where vertical-lr turns it.
@@ -657,8 +658,8 @@ type Clusters = (Vec<(u16, std::ops::Range<usize>)>, usize);
 fn walk_root(doc: &BaseDocument, root_id: NodeId, text: &str, layout: &parley::Layout<blitz_dom::node::TextBrush>, shape: Vec<(u32, u32, u32, u32)>, owner: &dyn Fn(NodeId) -> u32, ink: bool) -> RootLocal {
     let mut misses: Vec<(u32, String, String, String)> = Vec::new();
     use parley::PositionedLayoutItem;
-    // Each inline element's box: the union of its fragments on every line.
-    let mut spans: HashMap<NodeId, [f64; 4]> = HashMap::default();
+    // Each inline element's box on each line: the union of its fragments there.
+    let mut spans: HashMap<(NodeId, u32), [f64; 4]> = HashMap::default();
     let cb = blitz_dom::lfm_inline::containing_width(doc, root_id);
     let scale = doc.viewport().scale_f64();
     let mut lines = Vec::new();
@@ -673,7 +674,7 @@ fn walk_root(doc: &BaseDocument, root_id: NodeId, text: &str, layout: &parley::L
         let m = line.metrics();
         mids.push((m.block_min_coord + m.block_max_coord) as f64 / 2.0);
         for f in blitz_dom::lfm_inline::fragments(doc, root_id, &line, scale, cb) {
-            let e = spans.entry(f.node).or_insert([f64::MAX, f64::MAX, f64::MIN, f64::MIN]);
+            let e = spans.entry((f.node, k as u32)).or_insert([f64::MAX, f64::MAX, f64::MIN, f64::MIN]);
             *e = [e[0].min(f.rect[0]), e[1].min(f.rect[1]), e[2].max(f.rect[2]), e[3].max(f.rect[3])];
         }
         // Each shaping run's clusters, in visual order, once: (style, bytes).
@@ -747,8 +748,8 @@ fn walk_root(doc: &BaseDocument, root_id: NodeId, text: &str, layout: &parley::L
             }
         }
     }
-    let mut spans: Vec<(NodeId, [f64; 4])> = spans.into_iter().collect();
-    spans.sort_unstable_by_key(|(id, _)| id.as_u64());
+    let mut spans: Vec<(NodeId, u32, [f64; 4])> = spans.into_iter().map(|((id, k), r)| (id, k, r)).collect();
+    spans.sort_unstable_by_key(|&(id, k, _)| (id.as_u64(), k));
     RootLocal { shape, lines, runs, spans, misses, mids }
 }
 
@@ -817,18 +818,49 @@ fn inline_layout(doc: &BaseDocument, ids: &[NodeId], index: &HashMap<NodeId, u32
                 .then(Affine::new(blitz_dom::lfm_inline::text_axes(wm, w, h, mid).as_coeffs()))
                 .then(Affine::translate(0.0, text.block_offset as f64))
         };
+        // A root that columns cut shows each line in its column (blitz_dom::Fragment).
+        let columns = root.layout_data().lfm_fragments.clone();
+        let shift = |line: u32| -> (f64, f64) {
+            let Some(c) = columns.as_deref() else { return (0.0, 0.0) };
+            let mid = oy + local.mids.get(line as usize).copied().map(f).unwrap_or(0.0);
+            blitz_dom::fragment_at(c, mid as f32).map_or((0.0, 0.0), |c| (c.dx as f64, c.dy as f64))
+        };
         let runs = local.runs.iter()
             .map(|&(s, e, el, line, r)| {
                 let b = if wm.is_vertical() { turned(line as usize).bbox(f(r[0]), f(r[1]), f(r[2]), f(r[3])) }
-                    else { at.bbox(ox + f(r[0]), oy + f(r[1]), ox + f(r[2]), oy + f(r[3])) };
+                    else {
+                        let (dx, dy) = shift(line);
+                        at.bbox(ox + dx + f(r[0]), oy + dy + f(r[1]), ox + dx + f(r[2]), oy + dy + f(r[3]))
+                    };
                 (s, e, el, line, b)
             })
             .collect::<Vec<_>>();
-        for &(id, r) in &local.spans {
+        // Each element's lines united, a column at a time, then its columns.
+        let mut boxes: HashMap<NodeId, [f32; 5]> = HashMap::default();
+        let mut k = 0;
+        while k < local.spans.len() {
+            let (id, line, mut r) = local.spans[k];
+            let moved = if wm.is_vertical() { (0.0, 0.0) } else { shift(line) };
+            k += 1;
+            while let Some(&(next, l, q)) = local.spans.get(k)
+                && next == id
+                && (wm.is_vertical() || shift(l) == moved)
+            {
+                r = [r[0].min(q[0]), r[1].min(q[1]), r[2].max(q[2]), r[3].max(q[3])];
+                k += 1;
+            }
+            let (dx, dy) = moved;
             let b = if wm.is_vertical() { turned(0).place(f(r[0]), f(r[1]), f(r[2]), f(r[3])) }
-                else { at.place(ox + f(r[0]), oy + f(r[1]), ox + f(r[2]), oy + f(r[3])) };
-            out.insert(id, b);
+                else { at.place(ox + dx + f(r[0]), oy + dy + f(r[1]), ox + dx + f(r[2]), oy + dy + f(r[3])) };
+            boxes.entry(id)
+                .and_modify(|a: &mut [f32; 5]| {
+                    let (x0, y0) = (a[0].min(b[0]), a[1].min(b[1]));
+                    let (x1, y1) = ((a[0] + a[2]).max(b[0] + b[2]), (a[1] + a[3]).max(b[1] + b[3]));
+                    *a = [x0, y0, x1 - x0, y1 - y0, a[4]];
+                })
+                .or_insert(b);
         }
+        out.extend(boxes);
         let k = owner(root_id);
         if k != u32::MAX {
             let grounds = vec![[-1.0; 3]; runs.len()];
@@ -1181,8 +1213,27 @@ fn table_boxes(doc: &BaseDocument, ids: &[NodeId], memo: &mut Places) -> HashMap
 /// union for a table row, column or group.
 fn place(doc: &BaseDocument, id: NodeId, memo: &mut Places, inline: &HashMap<NodeId, [f32; 5]>) -> [f32; 5] {
     if let Some(&b) = inline.get(&id) { return b; }
-    let Some(size) = doc.get_node(id).map(|n| n.final_layout().size) else { return [0.0; 5] };
-    placed(doc, id, memo).place(0.0, 0.0, size.width as f64, size.height as f64)
+    let Some(node) = doc.get_node(id) else { return [0.0; 5] };
+    let size = node.final_layout().size;
+    let at = placed(doc, id, memo);
+    let (w, h) = (size.width as f64, size.height as f64);
+    // A box that columns cut: the union of its fragments, as getBoundingClientRect answers.
+    match node.layout_data().lfm_fragments.as_deref() {
+        Some(fragments) if node.layout_data().lfm_columns.is_none() => fragments
+            .iter()
+            .map(|f| {
+                let (dx, dy) = f.at();
+                let (dx, dy) = (dx as f64, dy as f64);
+                at.place(dx, dy, w + dx, f.height as f64 + dy)
+            })
+            .reduce(|a, b| {
+                let (x0, y0) = (a[0].min(b[0]), a[1].min(b[1]));
+                let (x1, y1) = ((a[0] + a[2]).max(b[0] + b[2]), (a[1] + a[3]).max(b[1] + b[3]));
+                [x0, y0, x1 - x0, y1 - y0, a[4]]
+            })
+            .unwrap_or_else(|| at.place(0.0, 0.0, w, h)),
+        _ => at.place(0.0, 0.0, w, h),
+    }
 }
 
 /// What moves an element on screen: an animation changing one of these moves it.
@@ -1812,6 +1863,9 @@ pub fn compute(frame: &Frame) -> Result<Vec<u8>, String> {
     w.finish(&response, out.iter().flat_map(|d| [d.data.as_slice(), d.critical_css.as_slice(), d.paint_rgb.as_slice()]).chain(headers.iter().map(Vec::as_slice)))
 }
 
+
+#[cfg(test)]
+mod columns;
 
 #[cfg(test)]
 mod tests {

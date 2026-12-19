@@ -690,3 +690,64 @@ impl ElementCx<'_, '_> {
         );
     }
 }
+
+impl ElementCx<'_, '_> {
+    /// lfm: a multi-column container's column rules, each down the middle of its gap, in the
+    /// border styles (a rule is painted as a left border edge is, as Chrome paints it).
+    pub(crate) fn draw_column_rules(&self, scene: &mut impl PaintScene) {
+        let Some(columns) = self.node.layout_data().lfm_columns.as_deref() else {
+            return;
+        };
+        let col = self.style.get_column();
+        let w = col.column_rule_width.0.to_f64_px();
+        let style = col.column_rule_style;
+        if columns.rules.is_empty() || w <= 0.0 || matches!(style, BorderStyle::None | BorderStyle::Hidden) {
+            return;
+        }
+        let color = col.column_rule_color.resolve_to_absolute(&self.style.clone_color()).as_srgb_color();
+        if color == Color::TRANSPARENT {
+            return;
+        }
+        let s = self.scale;
+        let band = |x0: f64, x1: f64, y0: f64, y1: f64| {
+            crate::snap::line(self.transform, Rect::new(x0, y0, x1, y1).scale_from_origin(s), false)
+        };
+        for &[x, top, bottom] in &columns.rules {
+            let (x, top, bottom) = (x as f64, top as f64, bottom as f64);
+            let (left, right) = (x - w / 2.0, x + w / 2.0);
+            let mut fill = |x0: f64, x1: f64, c: Color| {
+                scene.fill(Fill::NonZero, self.transform, c, None, &band(x0, x1, top, bottom), AntiAliasing::Enabled);
+            };
+            match style {
+                BorderStyle::Dashed | BorderStyle::Dotted => {
+                    let (dash, gap, cap) = if style == BorderStyle::Dotted {
+                        (0.0, 2.0 * w, Cap::Round)
+                    } else {
+                        let (d, g) = dashed_ratios(w * s, s);
+                        (d * w, g * w, Cap::Butt)
+                    };
+                    let inset = if cap == Cap::Round { w / 2.0 } else { 0.0 };
+                    let stroke = Stroke::new(w * s).with_caps(cap).with_dashes(0.0, [dash * s, gap * s]);
+                    let mut line = BezPath::new();
+                    line.move_to(Point::new(x * s, (top + inset) * s));
+                    line.line_to(Point::new(x * s, (bottom - inset) * s));
+                    scene.stroke(&stroke, self.transform, color, None, &line, AntiAliasing::Enabled);
+                }
+                BorderStyle::Double if w >= 3.0 => {
+                    let third = w / 3.0;
+                    fill(left, left + third, color);
+                    fill(right - third, right, color);
+                }
+                BorderStyle::Inset | BorderStyle::Outset => {
+                    fill(left, right, beveled_edge_color(color, Edge::Left, style == BorderStyle::Inset));
+                }
+                BorderStyle::Groove | BorderStyle::Ridge => {
+                    let (outer, inner) = grooved_edge_colors(color, Edge::Left, style == BorderStyle::Ridge);
+                    fill(left, x, outer);
+                    fill(x, right, inner);
+                }
+                _ => fill(left, right, color),
+            }
+        }
+    }
+}

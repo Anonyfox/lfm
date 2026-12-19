@@ -87,6 +87,7 @@ pub mod util;
 mod accessibility;
 
 pub use crate::layout::LayoutPassState;
+pub use crate::layout::columns::{Columns, Fragment, fragment_at, strip_height};
 pub use crate::layout::paint_tree::{HoistedPaintChild, StackingContext, hoisted_child_position};
 pub use crate::layout::replaced::IntrinsicSizes;
 // lfm: the collapsing border model, which the painter draws edge by edge.

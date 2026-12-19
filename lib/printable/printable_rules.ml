@@ -125,10 +125,10 @@ let space =
 let unsupported =
   Rule.define "printable.unsupported" "Every part of the printable is one lfm can lay out."
     ~help:
-      "Errors when a page uses CSS lfm's layout engine does not lay out yet: multi-column layout \
-       (columns, column-count) or subgrid. The PDF is laid out by that engine, so it would show \
-       the area otherwise than a browser, and the other checks leave it out. Reach the same design \
-       another way: columns as a grid of one element per column."
+      "Errors when a page uses CSS lfm's layout engine does not lay out yet: subgrid. The PDF is \
+       laid out by that engine, so it would show the area otherwise than a browser, and the other \
+       checks leave it out. Reach the same design another way: give the nested grid tracks of its \
+       own that match its parent's."
 
 let broken_words =
   Rule.define "printable.broken-words" ~severity:Severity.Warning

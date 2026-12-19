@@ -257,10 +257,8 @@ let unsupported_check =
                     otherwise than a browser."
                    feature)
                 ~fix:
-                  (if String.starts_with ~prefix:"multi-column" feature then
-                     "Write the columns as a grid: display: grid; grid-template-columns: 1fr 1fr, \
-                      the content split into one element per column."
-                   else "Reach the same design without it.")
+                  "Reach the same design without it: give a nested grid tracks of its own that \
+                   match its parent's."
           | _ -> ())
         p.gap)
 

@@ -548,6 +548,12 @@ impl<'dom, 'a> BlitzDomPainter<'dom, 'a> {
             y: -self.initial_y,
         }) * transform;
         let screen_bbox = screen_transform.transform_rect_bbox(overflow.union(border_box));
+        // lfm: a box that columns cut shows in every column it reaches.
+        let fragments = node.layout_data().lfm_fragments.clone();
+        let screen_bbox = fragments.iter().flat_map(|f| f.iter()).fold(screen_bbox, |bbox, f| {
+            let moved = Vec2::new(f.dx as f64 * self.scale, f.dy as f64 * self.scale);
+            bbox.union(screen_transform.transform_rect_bbox(overflow.union(border_box) + moved))
+        });
 
         // Cull elements that fall entirely outside the current clip rectangle. In addition to
         // the viewport, `clip_rect` is narrowed by any ancestor scrollport (see below), so this
@@ -655,10 +661,21 @@ impl<'dom, 'a> BlitzDomPainter<'dom, 'a> {
 
         let paints_own_box = !node.is_inline_with_only_block_children();
 
-        cx.draw_outline(scene);
-        if paints_own_box {
-            cx.draw_outset_box_shadow(scene);
-        }
+        // lfm: a box that columns cut paints its own box once per fragment; a multi-column
+        // container's own box is whole, and only its text is cut.
+        let box_fragments = fragments.as_deref().filter(|_| node.layout_data().lfm_columns.is_none());
+        // Its pieces laid end to end: the box as tall as the strip they make.
+        let mut strip = box_fragments.map(|f| {
+            let mut layout = *node.final_layout();
+            layout.size.height = blitz_dom::strip_height(f);
+            self.element_cx(node, layout, transform, custom_widget_scene)
+        });
+        strip.as_mut().unwrap_or(&mut cx).in_pieces(scene, box_fragments, |cx, scene| {
+            cx.draw_outline(scene);
+            if paints_own_box {
+                cx.draw_outset_box_shadow(scene);
+            }
+        });
 
         // clip-path clip ayer
         self.layer_manager.maybe_with_layer(
@@ -725,14 +742,17 @@ impl<'dom, 'a> BlitzDomPainter<'dom, 'a> {
                     ),
                 };
                 {
-                        if paints_own_box {
-                            cx.draw_background(scene);
-                            cx.draw_inset_box_shadow(scene);
-                        }
-                        cx.draw_table_row_backgrounds(scene);
-                        if paints_own_box {
-                            cx.draw_border(scene);
-                        }
+                        strip.as_mut().unwrap_or(&mut cx).in_pieces(scene, box_fragments, |cx, scene| {
+                            if paints_own_box {
+                                cx.draw_background(scene);
+                                cx.draw_inset_box_shadow(scene);
+                            }
+                            cx.draw_table_row_backgrounds(scene);
+                            if paints_own_box {
+                                cx.draw_border(scene);
+                            }
+                        });
+                        cx.draw_column_rules(scene);
                         cx.stroke_devtools(scene);
 
                         // TODO: allow layers with opacity to be unclipped (overflow: visible)
@@ -771,8 +791,10 @@ impl<'dom, 'a> BlitzDomPainter<'dom, 'a> {
                                 cx.draw_sub_document(scene);
                                 cx.draw_input(scene);
                                 cx.draw_text_input_text(scene, content_position);
-                                cx.draw_inline_layout(scene, content_position);
-                                cx.draw_marker(scene, content_position);
+                                cx.in_fragments(scene, fragments.as_deref(), |cx, scene| {
+                                    cx.draw_inline_layout(scene, content_position);
+                                    cx.draw_marker(scene, content_position);
+                                });
                                 cx.draw_children(scene, cx.transform, child_clip_rect);
                                 // lfm: a collapsed table's borders paint above its cells.
                                 let scrolled = cx.transform;
@@ -972,6 +994,70 @@ struct ElementCx<'dom, 'a> {
     devtools: &'dom DevtoolSettings,
     #[cfg_attr(not(feature = "custom-widget"), expect(unused))]
     custom_widget_scene: Option<&'a Scene>,
+}
+
+impl ElementCx<'_, '_> {
+    /// lfm: runs `draw` once per fragment of what columns cut (see [`blitz_dom::Fragment`]),
+    /// each clipped to its band of the content and moved to its column; once, as it is, for
+    /// what is whole.
+    fn in_fragments<S: PaintScene>(
+        &mut self,
+        scene: &mut S,
+        fragments: Option<&[blitz_dom::Fragment]>,
+        draw: impl FnMut(&mut Self, &mut S),
+    ) {
+        let bands = fragments.map(|f| f.iter().map(|f| (f.top, f.bottom, f.dx, f.dy)).collect::<Vec<_>>());
+        self.in_bands(scene, bands, draw)
+    }
+
+    /// lfm: runs `draw` once per piece of a box that columns cut, on the box as tall as its
+    /// pieces laid end to end: each piece of that strip clipped and moved to where it shows.
+    fn in_pieces<S: PaintScene>(
+        &mut self,
+        scene: &mut S,
+        fragments: Option<&[blitz_dom::Fragment]>,
+        draw: impl FnMut(&mut Self, &mut S),
+    ) {
+        let last = fragments.map_or(0, |f| f.len().saturating_sub(1));
+        let bands = fragments.map(|f| {
+            f.iter()
+                .enumerate()
+                .map(|(k, f)| {
+                    let (dx, y) = f.at();
+                    // Ink beyond the box (an outline, a shadow) shows with its end pieces.
+                    let top = if k == 0 { f32::NEG_INFINITY } else { f.strip };
+                    let bottom = if k == last { f32::INFINITY } else { f.strip + f.height };
+                    (top, bottom, dx, y - f.strip)
+                })
+                .collect::<Vec<_>>()
+        });
+        self.in_bands(scene, bands, draw)
+    }
+
+    /// Runs `draw` once per band (top, bottom, dx, dy): clipped to it and moved; once, as it is,
+    /// without bands.
+    fn in_bands<S: PaintScene>(
+        &mut self,
+        scene: &mut S,
+        bands: Option<Vec<(f32, f32, f32, f32)>>,
+        mut draw: impl FnMut(&mut Self, &mut S),
+    ) {
+        let Some(bands) = bands else {
+            return draw(self, scene);
+        };
+        const FAR: f64 = 1e7;
+        let (at, s) = (self.transform, self.scale);
+        for (top, bottom, dx, dy) in bands {
+            let moved = at.pre_translate(Vec2::new(dx as f64 * s, dy as f64 * s));
+            let band = Rect::new(-FAR, (top as f64 * s).max(-FAR), FAR, (bottom as f64 * s).min(FAR));
+            let layers = &self.context.layer_manager;
+            let pushed = layers.maybe_push_layer(scene, true, BlendMode::default(), 1.0, moved, &band, None, None);
+            self.transform = moved;
+            draw(self, scene);
+            self.context.layer_manager.maybe_pop_layer(scene, pushed);
+        }
+        self.transform = at;
+    }
 }
 
 /// Converts parley BoundingBox into peniko Rect

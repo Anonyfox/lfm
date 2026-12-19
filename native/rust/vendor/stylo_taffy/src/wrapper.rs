@@ -190,8 +190,10 @@ impl<T: Deref<Target = ComputedValues>> taffy::CoreStyle for TaffyStyloStyle<T> 
     #[inline]
     fn is_block(&self) -> bool {
         // Button inputs always establish an independent formatting context.
+        // lfm: so do multi-column containers (css-multicol-1 § 2).
         !self.flags.contains(StyleFlags::IS_BUTTON_INPUT)
             && convert::is_block(self.effective_display())
+            && !convert::is_multicol(&self.style)
     }
 
     #[inline]

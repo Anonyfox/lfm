@@ -217,6 +217,15 @@ pub fn is_block(input: stylo::Display) -> bool {
     self::display(input) == taffy::Display::Block
 }
 
+/// lfm: whether a style lays its content out in columns (`column-count` or `column-width` set).
+#[inline]
+pub fn is_multicol(style: &stylo::ComputedValues) -> bool {
+    use style::values::computed::length::NonNegativeLengthOrAuto;
+    use style::values::generics::column::ColumnCount;
+    let col = style.get_column();
+    !matches!(col.column_count, ColumnCount::Auto) || !matches!(col.column_width, NonNegativeLengthOrAuto::Auto)
+}
+
 #[inline]
 pub fn is_table(input: stylo::Display) -> bool {
     matches!(input.inside(), stylo::DisplayInside::Table)

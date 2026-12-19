@@ -34,14 +34,9 @@ let unsupported get =
   let starts p prefix = String.starts_with ~prefix (String.trim (get p)) in
   if starts "grid-template-columns" "subgrid" || starts "grid-template-rows" "subgrid" then
     Some "subgrid"
-  else if
-    let c = String.trim (get "column-count") and w = String.trim (get "column-width") in
-    (c <> "" && c <> "auto") || (w <> "" && w <> "auto")
-  then Some "multi-column layout (columns)"
   else None
 
-let unsupported_props =
-  [ "grid-template-columns"; "grid-template-rows"; "column-count"; "column-width" ]
+let unsupported_props = [ "grid-template-columns"; "grid-template-rows" ]
 
 (* The properties {!unsupported} reads, resolved once: their names to the style model's props. *)
 let gap_props =
