@@ -28,32 +28,12 @@ let chrome t i = t.chrome.(i)
 let paint t i = t.paint.(i)
 let gap t i = t.gap.(i)
 
-(* A 3D transform with perspective: [perspective()] in the list, or a [matrix3d()] whose
-   perspective terms (m14, m24, m44) are not those of a flat map. *)
-let projective transform =
-  Lfm_base.Text.contains transform "perspective("
-  ||
-  match String.index_opt transform '(' with
-  | Some k when String.starts_with ~prefix:"matrix3d(" (String.trim transform) -> (
-      let inner = String.sub transform (k + 1) (String.length transform - k - 1) in
-      let nums =
-        String.split_on_char ',' (String.map (function ')' -> ',' | ch -> ch) inner)
-        |> List.filter_map (fun x -> float_of_string_opt (String.trim x))
-      in
-      match nums with
-      | [ _; _; _; m14; _; _; _; m24; _; _; _; _; _; _; _; m44 ] ->
-          m14 <> 0. || m24 <> 0. || m44 <> 1.
-      | _ -> true)
-  | _ -> false
-
 (* What lfm cannot lay out yet, where an element uses it: findings there would be guesses, so the
    area is reported as unverified instead (6.5). [get] reads a computed value by its CSS name. *)
 let unsupported get =
   let starts p prefix = String.starts_with ~prefix (String.trim (get p)) in
   if starts "grid-template-columns" "subgrid" || starts "grid-template-rows" "subgrid" then
     Some "subgrid"
-  else if String.trim (get "perspective") <> "none" || projective (get "transform") then
-    Some "3D perspective"
   else if
     let c = String.trim (get "column-count") and w = String.trim (get "column-width") in
     (c <> "" && c <> "auto") || (w <> "" && w <> "auto")
@@ -61,14 +41,7 @@ let unsupported get =
   else None
 
 let unsupported_props =
-  [
-    "grid-template-columns";
-    "grid-template-rows";
-    "perspective";
-    "transform";
-    "column-count";
-    "column-width";
-  ]
+  [ "grid-template-columns"; "grid-template-rows"; "column-count"; "column-width" ]
 
 (* The properties {!unsupported} reads, resolved once: their names to the style model's props. *)
 let gap_props =

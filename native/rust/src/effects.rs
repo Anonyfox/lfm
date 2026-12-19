@@ -143,7 +143,7 @@ fn reach(filter: &Filter, transform: Affine) -> (f64, f64) {
 }
 
 /// `area` in whole device pixels, `None` when empty or too large to paint alone.
-fn pixels(area: Rect, density: f64) -> Option<Rect> {
+pub(crate) fn pixels(area: Rect, density: f64) -> Option<Rect> {
     if !(area.width() > 0.0 && area.height() > 0.0) { return None; }
     let px = Rect::new((area.x0 * density).floor(), (area.y0 * density).floor(), (area.x1 * density).ceil(), (area.y1 * density).ceil());
     (px.width() >= 1.0 && px.height() >= 1.0 && px.width() <= SIDE as f64 && px.height() <= SIDE as f64).then_some(px)
@@ -179,7 +179,7 @@ thread_local! {
 }
 
 /// `commands` (then `pops` layers closed) painted over the device pixels `px`: premultiplied.
-fn paint(commands: &[RenderCommand], pops: usize, px: Rect, density: f64) -> Option<tiny_skia::Pixmap> {
+pub(crate) fn paint(commands: &[RenderCommand], pops: usize, px: Rect, density: f64) -> Option<tiny_skia::Pixmap> {
     let (w, h) = (px.width() as u32, px.height() as u32);
     let mut r = OFFSCREEN.take().unwrap_or_else(|| anyrender_vello_cpu::VelloCpuImageRenderer::new(w, h));
     r.resize(w, h);
@@ -195,7 +195,7 @@ fn paint(commands: &[RenderCommand], pops: usize, px: Rect, density: f64) -> Opt
 }
 
 /// `pm` as a fill of the device pixels `px`, in scene units.
-fn image(pm: tiny_skia::Pixmap, px: Rect, density: f64) -> RenderCommand {
+pub(crate) fn image(pm: tiny_skia::Pixmap, px: Rect, density: f64) -> RenderCommand {
     let (w, h) = (pm.width(), pm.height());
     let data = ImageData { data: Blob::from(pm.take()), format: ImageFormat::Rgba8, alpha_type: ImageAlphaType::AlphaPremultiplied, width: w, height: h };
     let sampler = ImageSampler { quality: ImageQuality::Low, ..ImageSampler::default() };

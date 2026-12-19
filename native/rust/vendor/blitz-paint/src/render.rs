@@ -120,6 +120,15 @@ pub struct BlitzDomPainter<'dom, 'a> {
 
     // Pre-computed `Scene`s for each CustomWidget
     pub(crate) custom_widget_scenes: &'a CustomWidgetSceneMap,
+
+    /// lfm: the plane being painted in its own coordinates (see `planes`).
+    pub(crate) local_root: std::cell::Cell<Option<NodeId>>,
+    /// lfm: the planes being painted, innermost last: the node whose 3D space keeps its children
+    /// (if it keeps one) and its matrix in the space.
+    pub(crate) space: RefCell<Vec<(Option<NodeId>, blitz_dom::lfm_space::M4)>>,
+    /// lfm: children a 3D space keeps, met while painting their plane's content, with that
+    /// plane's matrix: each is painted as a plane of its own.
+    pub(crate) deferred: RefCell<Vec<(NodeId, blitz_dom::lfm_space::M4)>>,
 }
 
 impl<'dom, 'a> BlitzDomPainter<'dom, 'a> {
@@ -176,6 +185,9 @@ impl<'dom, 'a> BlitzDomPainter<'dom, 'a> {
             draw_text_context: RefCell::new(DrawTextContext::default()),
             selection_ranges,
             custom_widget_scenes,
+            local_root: std::cell::Cell::new(None),
+            space: RefCell::new(Vec::new()),
+            deferred: RefCell::new(Vec::new()),
         }
     }
 
@@ -278,6 +290,10 @@ impl<'dom, 'a> BlitzDomPainter<'dom, 'a> {
     }
 
     fn node_transform(&self, node: &Node, parent: Affine) -> Affine {
+        // lfm: a plane painted in its own coordinates (see `planes`).
+        if self.local_root.get() == Some(node.id) {
+            return parent;
+        }
         let location = node.final_layout().location;
         // lfm: a sticky box moves while the viewport scrolls (to be offered upstream).
         let stuck = sticky_shift(self.dom.as_ref(), node, self.height as f64 / self.scale);
@@ -438,7 +454,7 @@ impl<'dom, 'a> BlitzDomPainter<'dom, 'a> {
     ///
     /// Approaching rendering this way guarantees we have all the styles we need when rendering text with not having
     /// to traverse back to the parent for its styles, or needing to pass down styles
-    fn render_element(
+    pub(crate) fn render_element(
         &self,
         scene: &mut impl PaintScene,
         node_id: NodeId,
@@ -476,6 +492,24 @@ impl<'dom, 'a> BlitzDomPainter<'dom, 'a> {
             return;
         }
         let has_opacity = opacity < 1.0;
+
+        // lfm: 3D. A child a 3D space keeps waits to be painted as its own plane; an element with
+        // a 3D space or a perspective paints as planes (see `planes`).
+        if self.local_root.get() != Some(node_id) {
+            let cb = node.containing_block().and_then(|c| self.dom.as_ref().get_node(c));
+            let kept = match self.space.borrow().last() {
+                Some(&(Some(space), m)) if cb.is_some_and(|c| c.id == space) => Some(m),
+                _ => None,
+            };
+            if let Some(m) = kept {
+                self.deferred.borrow_mut().push((node_id, m));
+                return;
+            }
+            if blitz_dom::lfm_space::paints_as_plane(node, cb) {
+                self.render_planes(scene, node_id, parent_style_transform, clip_rect);
+                return;
+            }
+        }
 
         let clipped_axes = self.clipped_axes(node, &styles);
         let should_clip = clipped_axes.x || clipped_axes.y;

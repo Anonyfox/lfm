@@ -80,6 +80,7 @@ pub use stylo_to_kurbo::resolve_2d_transform;
 pub mod net;
 pub mod lfm_fonts;
 pub mod lfm_inline;
+pub mod lfm_space;
 pub mod util;
 
 #[cfg(feature = "accessibility")]

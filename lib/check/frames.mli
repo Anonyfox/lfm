@@ -55,7 +55,7 @@ val visible : t -> int -> float * float * float * float -> (float * float * floa
 
 val unsupported : (string -> string) -> string option
 (** What lfm cannot lay out yet in an element's own computed style ([get] by CSS name): subgrid, a
-    3D perspective, multi-column layout. *)
+    multi-column layout. *)
 
 val unsupported_props : string list
 (** The CSS properties {!unsupported} reads. *)

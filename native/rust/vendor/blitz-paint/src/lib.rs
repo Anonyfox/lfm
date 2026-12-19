@@ -10,12 +10,14 @@ mod filters;
 mod gradient;
 mod kurbo_css;
 mod layers;
+mod planes;
+pub use planes::{Plane, Projector, set_projector};
 mod render;
 mod sizing;
 mod snap;
 mod text;
 pub use snap::set_pixel_snap;
-pub use text::{RunText, current_figure, set_paint_text, set_run_text, take_run_text};
+pub use text::{RunText, current_figure, run_text_wanted, set_paint_text, set_run_text, take_run_text};
 mod text_decorations;
 
 use std::collections::HashMap;

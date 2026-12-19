@@ -59,7 +59,6 @@ type prop =
   | Color_scheme
   | Grid_template_columns
   | Grid_template_rows
-  | Perspective
   | Text_decoration_line
   | Object_fit
   | Will_change

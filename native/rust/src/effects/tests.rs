@@ -1,21 +1,9 @@
 use super::*;
-use crate::style::{prefs, MemNet};
-use blitz_html::HtmlDocument;
-use blitz_traits::net::NetProvider;
-use blitz_traits::shell::{ColorScheme, Viewport};
 
-/// `html` painted `w` by `h` at one pixel per CSS pixel, as a screenshot paints it: RGB.
+/// `html` painted `w` by `h` at one pixel per CSS pixel, as a screenshot paints it: whether it
+/// has filters, and its RGB.
 fn shot(html: &str, w: u32, h: u32) -> (bool, impl Fn(u32, u32) -> [u8; 3] + use<>) {
-    prefs();
-    let net = Arc::new(MemNet { files: Default::default(), paths: Default::default(), sizes: Default::default(), scheme: false, reduce: false, gzipped: Default::default() });
-    let mut doc = HtmlDocument::from_html(html, blitz_dom::DocumentConfig {
-        base_url: Some("https://x.dev/".into()), net_provider: Some(net as Arc<dyn NetProvider>),
-        font_ctx: Some(crate::style::font_context()), viewport: Some(Viewport::new(w, h, 1.0, ColorScheme::Light)), ..Default::default()
-    });
-    doc.handle_messages();
-    doc.resolve(0.0);
-    let wanted = wanted(&doc);
-    let (pw, _, rgb) = crate::frames::pixels(&mut doc, w, h, 1.0, 0.0);
+    let (wanted, pw, rgb) = crate::frames::shot(html, w, h, wanted);
     (wanted, move |x: u32, y: u32| { let i = 3 * (y * pw + x) as usize; [rgb[i], rgb[i + 1], rgb[i + 2]] })
 }
 

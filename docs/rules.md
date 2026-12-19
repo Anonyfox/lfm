@@ -1154,7 +1154,7 @@ Warns when, laid out at 390, 768 or 1440 px wide, a line breaks between a number
 
 Every part of the page is one lfm can lay out and paint, so its checks cover it.
 
-Warns for areas that use what lfm's layout engine does not lay out yet (subgrid, a 3D perspective, multi-column layout), naming the element and the feature. The layout, contrast and frame checks leave those areas out rather than judge them on wrong geometry, so nothing there is verified. Check them by eye in a browser at phone and desktop width, or reach the same design without the feature; the warning goes once lfm covers it.
+Warns for areas that use what lfm's layout engine does not lay out yet (subgrid, multi-column layout), naming the element and the feature. The layout, contrast and frame checks leave those areas out rather than judge them on wrong geometry, so nothing there is verified. Check them by eye in a browser at phone and desktop width, or reach the same design without the feature; the warning goes once lfm covers it.
 
 ## lfm
 
@@ -2126,7 +2126,7 @@ Errors when text prints below 10 pt on paper, or 12 pt on the tablet edition, wh
 
 Every part of the printable is one lfm can lay out.
 
-Errors when a page uses CSS lfm's layout engine does not lay out yet: multi-column layout (columns, column-count), subgrid or a 3D perspective. The PDF is laid out by that engine, so it would show the area otherwise than a browser, and the other checks leave it out. Reach the same design another way: columns as a grid of one element per column.
+Errors when a page uses CSS lfm's layout engine does not lay out yet: multi-column layout (columns, column-count) or subgrid. The PDF is laid out by that engine, so it would show the area otherwise than a browser, and the other checks leave it out. Reach the same design another way: columns as a grid of one element per column.
 
 ## public
 

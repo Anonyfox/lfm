@@ -344,6 +344,26 @@ pub fn render(frame: &Frame) -> Result<Vec<u8>, String> {
     w.finish(&response, response.docs.iter().flat_map(|d| d.jpegs.iter().map(|j| j.as_slice()).chain(std::iter::once(d.full_bytes.as_slice()).filter(|b| !b.is_empty()))))
 }
 
+/// `html` painted `w` by `h` at one pixel per CSS pixel, as a screenshot paints it: what `probe`
+/// answers of the laid-out document, the width painted, and its RGB. For tests.
+#[cfg(test)]
+pub(crate) fn shot<T>(html: &str, w: u32, h: u32, probe: impl FnOnce(&blitz_dom::BaseDocument) -> T) -> (T, u32, Vec<u8>) {
+    use blitz_traits::net::NetProvider;
+    use blitz_traits::shell::{ColorScheme, Viewport};
+    crate::style::prefs();
+    crate::planes::install();
+    let net = std::sync::Arc::new(crate::style::MemNet { files: Default::default(), paths: Default::default(), sizes: Default::default(), scheme: false, reduce: false, gzipped: Default::default() });
+    let mut doc = blitz_html::HtmlDocument::from_html(html, blitz_dom::DocumentConfig {
+        base_url: Some("https://x.dev/".into()), net_provider: Some(net as std::sync::Arc<dyn NetProvider>),
+        font_ctx: Some(crate::style::font_context()), viewport: Some(Viewport::new(w, h, 1.0, ColorScheme::Light)), ..Default::default()
+    });
+    doc.handle_messages();
+    doc.resolve(0.0);
+    let probed = probe(&doc);
+    let (pw, _, rgb) = pixels(&mut doc, w, h, 1.0, 0.0);
+    (probed, pw, rgb)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

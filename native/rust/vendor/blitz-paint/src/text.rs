@@ -87,6 +87,21 @@ pub(crate) fn mark_figure(node: Option<NodeId>) {
     }
 }
 
+/// lfm: whether run text is wanted on this thread: a scene that writes text is being painted.
+pub fn run_text_wanted() -> bool {
+    WANT_RUN_TEXT.with(|w| w.get())
+}
+
+/// lfm: leaves a recorded run's text for the next `draw_glyphs`, as painting it did.
+pub(crate) fn put_run_text(t: Option<RunText>) {
+    RUN_TEXT.with(|r| *r.borrow_mut() = t);
+}
+
+/// lfm: marks a recorded fill's or stroke's figure again, as painting it did.
+pub(crate) fn put_figure(node: Option<NodeId>) {
+    mark_figure(node);
+}
+
 /// lfm: the text of the glyphs the scene is drawing now, taken once.
 pub fn take_run_text() -> Option<RunText> {
     RUN_TEXT.with(|r| r.borrow_mut().take())

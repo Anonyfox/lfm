@@ -425,77 +425,152 @@ fn key(s: &style::properties::ComputedValues) -> [usize; 21] {
     ]
 }
 
-/// A 2D affine map as kurbo writes its coefficients: x' = a x + c y + e, y' = b x + d y + f.
+/// A plane's map onto the page, as kurbo writes an affine map's coefficients and a perspective's
+/// last row: x' = (a x + c y + e) / w, y' = (b x + d y + f) / w, w = g x + h y + i. Affine maps
+/// (g = h = 0, i = 1) compose and bound exactly as plain affine arithmetic does.
 #[derive(Clone, Copy)]
-struct Affine([f64; 6]);
+struct Affine([f64; 9]);
 
 impl Affine {
-    const IDENTITY: Affine = Affine([1.0, 0.0, 0.0, 1.0, 0.0, 0.0]);
+    const IDENTITY: Affine = Affine([1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0]);
+
+    /// kurbo's coefficients.
+    fn new(c: [f64; 6]) -> Affine { Affine([c[0], c[1], c[2], c[3], c[4], c[5], 0.0, 0.0, 1.0]) }
+
+    /// A homography as [`blitz_dom::lfm_space::H3`] writes it.
+    fn projective(h: blitz_dom::lfm_space::H3) -> Affine { Affine([h[0], h[3], h[1], h[4], h[2], h[5], h[6], h[7], h[8]]) }
+
+    fn affine(self) -> bool { let [.., g, h, i] = self.0; g == 0.0 && h == 0.0 && i == 1.0 }
 
     fn then(self, o: Affine) -> Affine {
-        let [a, b, c, d, e, f] = self.0;
-        let [oa, ob, oc, od, oe, of] = o.0;
-        Affine([a * oa + c * ob, b * oa + d * ob, a * oc + c * od, b * oc + d * od, a * oe + c * of + e, b * oe + d * of + f])
+        let [a, b, c, d, e, f, g, h, i] = self.0;
+        let [oa, ob, oc, od, oe, of, og, oh, oi] = o.0;
+        if self.affine() && o.affine() {
+            return Affine::new([a * oa + c * ob, b * oa + d * ob, a * oc + c * od, b * oc + d * od, a * oe + c * of + e, b * oe + d * of + f]);
+        }
+        Affine([
+            a * oa + c * ob + e * og, b * oa + d * ob + f * og,
+            a * oc + c * od + e * oh, b * oc + d * od + f * oh,
+            a * oe + c * of + e * oi, b * oe + d * of + f * oi,
+            g * oa + h * ob + i * og, g * oc + h * od + i * oh, g * oe + h * of + i * oi,
+        ])
     }
 
-    fn translate(x: f64, y: f64) -> Affine { Affine([1.0, 0.0, 0.0, 1.0, x, y]) }
+    fn translate(x: f64, y: f64) -> Affine { Affine::new([1.0, 0.0, 0.0, 1.0, x, y]) }
 
-    /// How much the map scales lengths: the square root of how much it scales areas.
-    fn scale(self) -> f32 {
-        let [a, b, c, d, _, _] = self.0;
-        (a * d - b * c).abs().sqrt() as f32
+    /// Whether the map only moves things.
+    fn moves_only(self) -> bool { let [a, b, c, d, ..] = self.0; a == 1.0 && b == 0.0 && c == 0.0 && d == 1.0 && self.affine() }
+
+    /// How much the map scales lengths at (x, y): the square root of how much it scales areas.
+    fn scale_at(self, x: f64, y: f64) -> f32 {
+        let [a, b, c, d, e, f, g, h, i] = self.0;
+        if self.affine() { return (a * d - b * c).abs().sqrt() as f32; }
+        // The Jacobian of the projection at the point.
+        let w = g * x + h * y + i;
+        if w <= 1e-9 { return 0.0; }
+        let (px, py) = ((a * x + c * y + e) / w, (b * x + d * y + f) / w);
+        let (j11, j12, j21, j22) = ((a - g * px) / w, (c - h * px) / w, (b - g * py) / w, (d - h * py) / w);
+        (j11 * j22 - j12 * j21).abs().sqrt() as f32
     }
+
+    fn scale(self) -> f32 { self.scale_at(0.0, 0.0) }
 
     /// A box after the map: x, y, width, height of its bounds, and the map's scale.
     fn place(self, x0: f64, y0: f64, x1: f64, y1: f64) -> [f32; 5] {
         let [x, y, w, h] = self.bbox(x0, y0, x1, y1);
-        [x, y, w, h, self.scale()]
+        [x, y, w, h, self.scale_at((x0 + x1) / 2.0, (y0 + y1) / 2.0)]
     }
 
-    /// The bounding box of a rectangle after the map: x, y, width, height.
+    /// The bounding box of a rectangle after the map: x, y, width, height. Under a perspective,
+    /// what lies behind the viewer is cut off first, as browsers clip it.
     fn bbox(self, x0: f64, y0: f64, x1: f64, y1: f64) -> [f32; 4] {
-        let [a, b, c, d, e, f] = self.0;
-        let pts = [(x0, y0), (x1, y0), (x0, y1), (x1, y1)].map(|(x, y)| (a * x + c * y + e, b * x + d * y + f));
+        let [a, b, c, d, e, f, g, h, i] = self.0;
         let (mut l, mut t, mut r, mut bm) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
-        for (x, y) in pts { l = l.min(x); t = t.min(y); r = r.max(x); bm = bm.max(y); }
+        if self.affine() {
+            let pts = [(x0, y0), (x1, y0), (x0, y1), (x1, y1)].map(|(x, y)| (a * x + c * y + e, b * x + d * y + f));
+            for (x, y) in pts { l = l.min(x); t = t.min(y); r = r.max(x); bm = bm.max(y); }
+        } else {
+            const NEAR: f64 = 1e-6;
+            let corners = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)];
+            let w = |(x, y): (f64, f64)| g * x + h * y + i;
+            let mut add = |(x, y): (f64, f64)| {
+                let ww = w((x, y));
+                let (px, py) = ((a * x + c * y + e) / ww, (b * x + d * y + f) / ww);
+                l = l.min(px); t = t.min(py); r = r.max(px); bm = bm.max(py);
+            };
+            for k in 0..4 {
+                let (p, q) = (corners[k], corners[(k + 1) % 4]);
+                let (wp, wq) = (w(p), w(q));
+                if wp > NEAR { add(p); }
+                if (wp > NEAR) != (wq > NEAR) {
+                    let s = (NEAR - wp) / (wq - wp);
+                    add((p.0 + s * (q.0 - p.0), p.1 + s * (q.1 - p.1)));
+                }
+            }
+            if l > r { return [0.0; 4]; }
+        }
         [l as f32, t as f32, (r - l) as f32, (bm - t) as f32]
     }
 }
 
 /// Where a node's border box sits on the page: the map from its own box to the page's top left,
-/// through every containing block's offset and scroll, and every 2D transform on the way, as
-/// `getBoundingClientRect` places it with the page unscrolled. Each block's map is computed once
-/// per variant.
-fn placed(doc: &BaseDocument, id: NodeId, memo: &mut Places) -> Affine {
-    if let Some(a) = memo.get(id) { return a; }
-    let Some(node) = doc.get_node(id) else { return Affine::IDENTITY };
+/// through every containing block's offset and scroll, and every transform on the way, as
+/// `getBoundingClientRect` places it with the page unscrolled. 3D transforms show through their
+/// flattening ([`blitz_dom::lfm_space`]); in a `preserve-3d` block's space, matrices compose
+/// before they flatten. Each block's map is computed once per variant.
+fn placed(doc: &BaseDocument, id: NodeId, memo: &mut Places) -> Affine { place3(doc, id, memo).page }
+
+/// A node's map onto the page, and where it keeps its children in its 3D space, the space's own
+/// map onto the page and the node's matrix in it.
+#[derive(Clone)]
+struct Placed {
+    page: Affine,
+    space: Option<Box<(Affine, blitz_dom::lfm_space::M4)>>,
+}
+
+fn place3(doc: &BaseDocument, id: NodeId, memo: &mut Places) -> Placed {
+    use blitz_dom::lfm_space as sp;
+    if let Some(p) = memo.get(id) { return p; }
+    let Some(node) = doc.get_node(id) else { return Placed { page: Affine::IDENTITY, space: None } };
     let loc = node.final_layout().location;
-    let outer = match node.containing_block().and_then(|cb| doc.get_node(cb)) {
-        Some(cb) => {
-            let s = cb.scroll_offset();
-            placed(doc, cb.id, memo).then(Affine::translate(-s.x, -s.y))
-        }
-        None => Affine::IDENTITY,
+    let cb = node.containing_block().and_then(|cb| doc.get_node(cb));
+    let (outer, s) = match cb {
+        Some(cb) => (place3(doc, cb.id, memo), *cb.scroll_offset()),
+        None => (Placed { page: Affine::IDENTITY, space: None }, blitz_dom::Point { x: 0.0, y: 0.0 }),
     };
-    let mut a = outer.then(Affine::translate(loc.x as f64, loc.y as f64));
-    if let Some(t) = node.transform().as_deref() { a = a.then(Affine(t.as_coeffs())); }
-    memo.insert(id, a);
-    a
+    let at = (loc.x as f64 - s.x, loc.y as f64 - s.y);
+    let own = sp::own(node);
+    let flat = |m: &sp::M4| Affine::projective(sp::flatten(m));
+    let p = if let Some(space) = &outer.space {
+        // In the containing block's 3D space.
+        let m = sp::in_block(node, cb, at).then(&space.1);
+        Placed { page: space.0.then(flat(&m)), space: sp::preserves_3d(node).then(|| Box::new((space.0, m))) }
+    } else if own.as_ref().is_some_and(sp::is_3d) || (own.is_some() && cb.and_then(sp::perspective).is_some()) {
+        let m = sp::in_block(node, cb, at);
+        Placed { page: outer.page.then(flat(&m)), space: sp::preserves_3d(node).then(|| Box::new((outer.page, m))) }
+    } else {
+        let mut a = outer.page.then(Affine::translate(-s.x, -s.y)).then(Affine::translate(loc.x as f64, loc.y as f64));
+        if let Some(t) = node.transform().as_deref() { a = a.then(Affine::new(t.as_coeffs())); }
+        let space = sp::preserves_3d(node).then(|| Box::new((outer.page, sp::in_block(node, cb, at))));
+        Placed { page: a, space }
+    };
+    memo.insert(id, p.clone());
+    p
 }
 
 /// Each node's map from its own box to the page, as [placed] computes it, by the node's slot (the
 /// id's low 32 bits; a document numbers its slots densely), with the id to tell a reused slot.
 #[derive(Default)]
-pub(crate) struct Places(Vec<Option<(NodeId, Affine)>>);
+pub(crate) struct Places(Vec<Option<(NodeId, Placed)>>);
 
 impl Places {
-    fn get(&self, id: NodeId) -> Option<Affine> {
-        match self.0.get(id.as_u64() as u32 as usize) { Some(&Some((n, a))) if n == id => Some(a), _ => None }
+    fn get(&self, id: NodeId) -> Option<Placed> {
+        match self.0.get(id.as_u64() as u32 as usize) { Some(Some((n, p))) if *n == id => Some(p.clone()), _ => None }
     }
-    fn insert(&mut self, id: NodeId, a: Affine) {
+    fn insert(&mut self, id: NodeId, p: Placed) {
         let i = id.as_u64() as u32 as usize;
         if i >= self.0.len() { self.0.resize(i + 1, None); }
-        self.0[i] = Some((id, a));
+        self.0[i] = Some((id, p));
     }
 }
 
@@ -510,8 +585,7 @@ pub(crate) fn client_rect_in(doc: &BaseDocument, id: NodeId, memo: &mut Places) 
     let node = doc.get_node(id)?;
     let size = node.final_layout().size;
     let a = placed(doc, id, memo);
-    let [ca, cb, cc, cd, _, _] = a.0;
-    if ca == 1.0 && cb == 0.0 && cc == 0.0 && cd == 1.0 {
+    if a.moves_only() {
         let r = doc.get_client_bounding_rect(id)?;
         return Some([r.x, r.y, r.width, r.height]);
     }
@@ -740,7 +814,7 @@ fn inline_layout(doc: &BaseDocument, ids: &[NodeId], index: &HashMap<NodeId, u32
             let h = (l.size.height - inset.top - inset.bottom) as f64;
             let mid = local.mids.get(line).copied().map(f).unwrap_or(0.0) + text.block_offset as f64;
             at.then(Affine::translate(inset.left as f64, inset.top as f64))
-                .then(Affine(blitz_dom::lfm_inline::text_axes(wm, w, h, mid).as_coeffs()))
+                .then(Affine::new(blitz_dom::lfm_inline::text_axes(wm, w, h, mid).as_coeffs()))
                 .then(Affine::translate(0.0, text.block_offset as f64))
         };
         let runs = local.runs.iter()
@@ -1017,7 +1091,7 @@ fn svg_boxes(doc: &BaseDocument, ids: &[NodeId], memo: &mut Places) -> HashMap<N
         let ch = l.size.height - cy - l.padding.bottom - l.border.bottom;
         if cw <= 0.0 || ch <= 0.0 { continue; }
         let t = svg.viewport_transform(cw, ch);
-        let vt = Affine([t.sx as f64, t.ky as f64, t.kx as f64, t.sy as f64, t.tx as f64, t.ty as f64]);
+        let vt = Affine::new([t.sx as f64, t.ky as f64, t.kx as f64, t.sy as f64, t.tx as f64, t.ty as f64]);
         let base = placed(doc, root, memo).then(Affine::translate(cx as f64, cy as f64)).then(vt);
         // The elements of this svg by the id they carry in usvg's source.
         let mut by_id: HashMap<String, NodeId> = HashMap::default();
@@ -1040,7 +1114,7 @@ fn svg_boxes(doc: &BaseDocument, ids: &[NodeId], memo: &mut Places) -> HashMap<N
             let Some(&id) = by_id.get(n.id()) else { return };
             let Some(r) = n.abs_bounding_box() else { return };
             let t = n.abs_transform();
-            let own = Affine([t.sx as f64, t.ky as f64, t.kx as f64, t.sy as f64, t.tx as f64, t.ty as f64]);
+            let own = Affine::new([t.sx as f64, t.ky as f64, t.kx as f64, t.sy as f64, t.tx as f64, t.ty as f64]);
             let [x, y, w, h] = base.bbox(r.left() as f64, r.top() as f64, r.right() as f64, r.bottom() as f64);
             found.entry(id).or_insert([x, y, w, h, base.then(own).scale()]);
         });

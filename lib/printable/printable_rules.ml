@@ -126,9 +126,9 @@ let unsupported =
   Rule.define "printable.unsupported" "Every part of the printable is one lfm can lay out."
     ~help:
       "Errors when a page uses CSS lfm's layout engine does not lay out yet: multi-column layout \
-       (columns, column-count), subgrid or a 3D perspective. The PDF is laid out by that engine, \
-       so it would show the area otherwise than a browser, and the other checks leave it out. \
-       Reach the same design another way: columns as a grid of one element per column."
+       (columns, column-count) or subgrid. The PDF is laid out by that engine, so it would show \
+       the area otherwise than a browser, and the other checks leave it out. Reach the same design \
+       another way: columns as a grid of one element per column."
 
 let broken_words =
   Rule.define "printable.broken-words" ~severity:Severity.Warning

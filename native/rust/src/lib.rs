@@ -20,6 +20,7 @@ mod deflate;
 mod effects;
 mod frames;
 mod pdf;
+mod planes;
 mod book;
 mod html5;
 mod image;
@@ -49,7 +50,10 @@ fn call(req: *const u8, len: usize, out_len: *mut usize, f: fn(&util::Frame) -> 
     // Panics are answers, not noise on lfm's stderr. LFM_NATIVE_PANICS=1 (with RUST_BACKTRACE=1)
     // prints them where they happen, for working on lfm: a panic during unwinding aborts before any
     // answer is made, and only the panic's own message says where.
-    QUIET.call_once(|| if std::env::var_os("LFM_NATIVE_PANICS").is_none() { std::panic::set_hook(Box::new(|_| {})) });
+    QUIET.call_once(|| {
+        if std::env::var_os("LFM_NATIVE_PANICS").is_none() { std::panic::set_hook(Box::new(|_| {})) }
+        planes::install();
+    });
     // SAFETY: the caller passes a buffer of exactly `len` bytes that outlives this call.
     let bytes = if req.is_null() { &[][..] } else { unsafe { std::slice::from_raw_parts(req, len) } };
     let out = util::Frame::parse(bytes)

@@ -98,6 +98,10 @@ struct Doc { html: String, base: String, title: String, lang: String, author: St
 
 pub(crate) const PT_PER_PX: f32 = 0.75;
 
+/// Image pixels per CSS pixel of what print paints as an image (a filtered layer, a plane seen
+/// through a perspective): 288 dpi.
+pub(crate) const PRINT_DENSITY: f64 = 3.0;
+
 /// A recorded scene with the text of each glyph run, in order: what Krilla needs to write text.
 pub(crate) struct Recorder {
     pub(crate) scene: Scene,
@@ -485,7 +489,7 @@ pub(crate) fn replay(s: &mut Surface, rec: Recorder, shared: &mut Shared, alt: &
 fn filters_painted(rec: Recorder, alt: &dyn Fn(NodeId) -> bool) -> Recorder {
     if !rec.scene.commands.iter().any(|c| matches!(c, RenderCommand::PushLayer(l) if crate::effects::filters(l))) { return rec; }
     fn walk(cmds: &[RenderCommand], all: &[RenderCommand], base: usize, figures: &mut std::vec::IntoIter<Option<NodeId>>, alt: &dyn Fn(NodeId) -> bool, out: &mut Vec<RenderCommand>, figs: &mut Vec<Option<NodeId>>) {
-        const DENSITY: f64 = 3.0;
+        const DENSITY: f64 = PRINT_DENSITY;
         let view = kurbo::Rect::new(-1e4, -1e4, 1e5, 1e6);
         let mut i = 0;
         while i < cmds.len() {
@@ -1150,6 +1154,26 @@ mod tests {
         let pdf = String::from_utf8_lossy(&out.pdf);
         assert_eq!(pdf.matches("/Figure").count(), 1);
         assert!(pdf.contains("A jar of oats"));
+        for (k, p) in out.proof.iter().enumerate() { assert!(*p < 0.01, "page {k} differs on {:.2} % of its area", p * 100.0); }
+    }
+
+    #[test]
+    fn planes_under_a_perspective_print_as_painted_and_keep_their_text() {
+        crate::planes::install();
+        let html = r##"<!doctype html><html lang="en"><head><style>body{margin:0;font:14px sans-serif} body>section{width:210mm;height:297mm;padding:0}</style></head><body><section><div style="perspective:400px;padding:20mm"><h1 style="margin:0;height:40mm;background:#00f;color:#ff0;transform:rotateY(30deg)">Turned title</h1></div><p>Flat text</p></section></body></html>"##;
+        let out = print_one(html);
+        assert_eq!(out.error, None);
+        assert_eq!(out.untexted, 0);
+        assert_eq!(out.misplaced, 0);
+        let pages = raster_rgb(&out.pdf, Some(&[0]), 1.0).unwrap();
+        let (w, _, rgb) = &pages[0];
+        // The band's near (left) edge prints taller than its far one.
+        let tall = |x: usize| (0..300).filter(|&y| { let i = (y * *w as usize + x) * 3; rgb[i + 2] > 200 && rgb[i] < 80 }).count();
+        let blue: Vec<usize> = (0..*w as usize).filter(|&x| tall(x) > 0).collect();
+        let (l, r) = (blue[0], blue[blue.len() - 1]);
+        assert!(tall(l + 3) > tall(r - 3) + 10, "{} vs {}", tall(l + 3), tall(r - 3));
+        let pdf = String::from_utf8_lossy(&out.pdf);
+        assert!(!pdf.is_empty());
         for (k, p) in out.proof.iter().enumerate() { assert!(*p < 0.01, "page {k} differs on {:.2} % of its area", p * 100.0); }
     }
 
