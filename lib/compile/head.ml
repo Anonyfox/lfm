@@ -15,7 +15,8 @@ let metas html =
         | Some k when not (Hashtbl.mem t k) ->
             Hashtbl.replace t k (Option.value ~default:"" (H.Attr.get attrs "content"))
         | _ -> ())
-    | H.Element { children; _ } | H.Origin (_, children) -> List.iter go children
+    | H.Element { children; _ } | H.Origin (_, children) | H.Verbatim (_, children) ->
+        List.iter go children
     | _ -> ()
   in
   List.iter go html;
@@ -24,7 +25,7 @@ let metas html =
 let rec title = function
   | [] -> None
   | H.Element { name = "title"; children; _ } :: _ -> Some (H.text children)
-  | (H.Element { children; _ } | H.Origin (_, children)) :: rest -> (
+  | (H.Element { children; _ } | H.Origin (_, children) | H.Verbatim (_, children)) :: rest -> (
       match title children with Some t -> Some t | None -> title rest)
   | _ :: rest -> title rest
 
@@ -33,7 +34,8 @@ let links html =
   let rec go = function
     | H.Element { name = "link"; attrs; _ } ->
         List.iter (fun r -> Hashtbl.replace t r ()) (H.Attr.tokens attrs "rel")
-    | H.Element { children; _ } | H.Origin (_, children) -> List.iter go children
+    | H.Element { children; _ } | H.Origin (_, children) | H.Verbatim (_, children) ->
+        List.iter go children
     | _ -> ()
   in
   List.iter go html;

@@ -86,7 +86,7 @@ let rec advance c =
           c.attrs <- attrs;
           c.kids <- children;
           c.el_at <- at
-      | Html.Origin (_, kids) ->
+      | Html.Origin (_, kids) | Html.Verbatim (_, kids) ->
           enter c kids;
           advance c
       | Html.Comment _ | Html.Doctype _ | Html.Raw _ -> advance c
@@ -109,7 +109,7 @@ and run c seen =
       | Html.Comment _ | Html.Doctype _ | Html.Raw _ ->
           c.here <- rest;
           run c seen
-      | Html.Origin (_, kids) ->
+      | Html.Origin (_, kids) | Html.Verbatim (_, kids) ->
           c.here <- rest;
           enter c kids;
           run c seen
@@ -122,7 +122,7 @@ let cursor () =
 let rec elements acc = function
   | [] -> acc
   | Html.Element { children; _ } :: rest -> elements (elements (acc + 1) children) rest
-  | Html.Origin (_, kids) :: rest -> elements (elements acc kids) rest
+  | (Html.Origin (_, kids) | Html.Verbatim (_, kids)) :: rest -> elements (elements acc kids) rest
   | _ :: rest -> elements acc rest
 
 (* The first difference, inside the elements named in [path] (outermost first), with what the page

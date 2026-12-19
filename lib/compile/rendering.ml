@@ -11,6 +11,7 @@ type page = {
   warnings : Diagnostic.t list;
   fields : string list;
   calls : string list option;
+  tagged : (string * string) list;
 }
 
 type t = { pages : page list; fields : string list; unused : Diagnostic.t list }
@@ -25,6 +26,8 @@ let lines src =
   Lfm_tmpl.Lexer.tokens (Text.strip_bom src)
   |> List.map (function
     | Lfm_tmpl.Lexer.Text (s, loc) -> (loc.line, None, s)
+    (* Its own kind of text: raw bytes and the same text outside raw render differently. *)
+    | Verbatim (s, loc) -> (loc.line, None, "\000" ^ s)
     | Tag { kind; body; loc; _ } -> (loc.line, Some kind, body))
 
 type component = Lfm_tmpl.Component.t * (int * Lfm_tmpl.Lexer.kind option * string) list
@@ -67,10 +70,15 @@ let reads_site nodes =
   !found
 
 let render_page ~site ~site_shape ~comps ((p : Discover.page), page_v) =
-  (* JSON-LD may itself contain template expressions. *)
+  (* JSON-LD and link parameters may themselves contain template expressions. *)
   let sees_site =
-    ref (match page_v with Lfm_tmpl.Value.Map m -> List.mem_assoc "jsonld" m | _ -> false)
+    ref
+      (match page_v with
+      | Lfm_tmpl.Value.Map m ->
+          List.mem_assoc "jsonld" m || List.mem_assoc Lfm_site.Schema.Key.link_params m
+      | _ -> false)
   in
+  let tagged = ref [] in
   let warnings = ref [] in
   let used = ref [] and fields = ref [] and calls = ref None and empty = ref [] in
   let file = Discover.template p in
@@ -109,8 +117,15 @@ let render_page ~site ~site_shape ~comps ((p : Discover.page), page_v) =
                 match Lfm_tmpl.Render.render env ~file nodes with
                 | Ok html -> (
                     (* Structured data from config, into the head (5.7). *)
-                    match Jsonld.place env ~file:(Filename.concat p.dir "lfm.json") page_v html with
-                    | Ok (html, w) ->
+                    let config = Filename.concat p.dir "lfm.json" in
+                    match
+                      Result.bind (Jsonld.place env ~file:config page_v html) (fun (html, w) ->
+                          Result.map
+                            (fun (html, t, w') -> (html, t, w @ w'))
+                            (Link_params.place env ~file:config page_v html))
+                    with
+                    | Ok (html, t, w) ->
+                        tagged := t;
                         (* A component rendered many times warns as often: each once. *)
                         warnings :=
                           w @ Alternates.handwritten page_v html @ List.sort_uniq compare !empty;
@@ -118,7 +133,15 @@ let render_page ~site ~site_shape ~comps ((p : Discover.page), page_v) =
                     | Error ds -> Error ds)
                 | Error d -> Error [ d ])))
   in
-  ( { page = p; value = page_v; result; warnings = !warnings; fields = !fields; calls = !calls },
+  ( {
+      page = p;
+      value = page_v;
+      result;
+      warnings = !warnings;
+      fields = !fields;
+      calls = !calls;
+      tagged = !tagged;
+    },
     !sees_site )
 
 (* template.unused: when the whole site rendered and every page parsed, a component no page and no

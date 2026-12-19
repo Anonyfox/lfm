@@ -105,6 +105,7 @@ type targets = One of string | Pair of string * string
 
 type node =
   | Text of string * loc
+  | Verbatim of string * loc  (** A {% raw %} block: in HTML, its bytes ship as written. *)
   | Print of expr
   | If of { branches : (expr * node list) list; else_ : node list option; loc : loc }
   | For of { targets : targets; iter : expr; body : node list; empty : node list option; loc : loc }

@@ -26,7 +26,8 @@ let handwritten page html =
                translationKey."
               ~fix:"Delete it: every page with this translationKey is linked already."
             :: !out
-      | H.Element { children; _ } | H.Origin (_, children) -> List.iter go children
+      | H.Element { children; _ } | H.Origin (_, children) | H.Verbatim (_, children) ->
+          List.iter go children
       | _ -> ()
     in
     List.iter go html;

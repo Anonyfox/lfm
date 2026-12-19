@@ -72,6 +72,9 @@ let parse ~file src =
           | Some (Lexer.Text (s, l)) ->
               acc := Text (s, l) :: !acc;
               loop ()
+          | Some (Lexer.Verbatim (s, l)) ->
+              acc := Verbatim (s, l) :: !acc;
+              loop ()
           | Some (Lexer.Tag { kind = Print; body; body_loc; _ }) ->
               acc := Print (parse_expr ~printable ~cond:false body_loc body) :: !acc;
               loop ()

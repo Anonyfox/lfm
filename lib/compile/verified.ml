@@ -153,7 +153,7 @@ let run ~checkpoint ~stale ~finished ~par ~interact ~base ~files ~paths ~sizes ~
             | Some (Ok d) when Sizes.unsized r.browser ->
                 let asset', shipped', made' = recorder r.page.file in
                 let t =
-                  Sizes.decide ~shipped:shipped'
+                  Sizes.decide ~held:(Html.held "img" r.page.tree) ~shipped:shipped'
                     (Lfm_check.Ctx.make
                        (page r (Some d) ~asset:asset' ~shipped:shipped' ~made:made'))
                 in
@@ -309,7 +309,7 @@ let run ~checkpoint ~stale ~finished ~par ~interact ~base ~files ~paths ~sizes ~
             let hints =
               match style with
               | Some _ ->
-                  Hints.decide
+                  Hints.decide ~held:(Html.held "img" r.page.tree)
                     (Lfm_check.Ctx.make (page r style ~asset:asset' ~shipped:shipped' ~made:made'))
               | None -> Hints.none
             in

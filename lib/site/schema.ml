@@ -16,6 +16,7 @@ type kind =
       (** Like {!Object_k}, and each field may come again as [<field>-<name>]: a page's
           deliverables, several of one kind. *)
   | Map_of of kind
+  | Url_map of kind  (** A map keyed by https URL prefixes. *)
   | List_of of kind
   | Any
 
@@ -143,6 +144,7 @@ let bundle =
 (* The keys lfm itself reads by name, spelled once. *)
 module Key = struct
   let url = "url"
+  let link_params = "linkParams"
   let trailing_slash = "trailingSlash"
   let assets = "assets"
   let pages = "pages"
@@ -186,6 +188,11 @@ let spec =
       Object_k [ ("name", String_k); ("imprint", String_k) ],
       "Who sells: printed in deliverables and download pages." );
     ("jsonld", Any, "Structured data emitted into <head>; its strings are templates (5.7).");
+    ( Key.link_params,
+      Url_map (Map_of String_k),
+      "Query parameters added to every link that starts with a URL prefix, before the checks: \
+       {\"https://shop.example/\": {\"src\": \"{{ page.path }}\"}}; values are templates, and a \
+       parameter the link already has stays." );
     ( "budgets",
       Map_of Count,
       "Size limits in KiB and counts (imageKiB, cssKiB, jsKiB, …); the byte budgets' defaults \
@@ -244,6 +251,7 @@ let rec shape = function
   | Level_map -> "rule IDs to off, warn or error"
   | Object_k fields | Products fields -> "{ " ^ String.concat ", " (List.map fst fields) ^ " }"
   | Map_of k -> "names to " ^ shape k
+  | Url_map k -> "https URL prefixes to " ^ shape k
   | List_of k -> "a list of " ^ shape k
   | Any -> "any JSON"
 
@@ -316,7 +324,7 @@ let describe path =
                 match kind with
                 | Object_k fields -> Option.bind (List.assoc_opt part fields) (fun k -> walk k more)
                 | Products fields -> Option.bind (product_field fields part) (fun k -> walk k more)
-                | Map_of k -> walk k more
+                | Map_of k | Url_map k -> walk k more
                 | Any -> Some Any
                 | _ -> None)
           in
@@ -529,6 +537,17 @@ let rec check path kind (c : Config.t) =
   | Map_of kd, Object l ->
       List.concat_map (fun (k, (m : Config.member)) -> check (path ^ "." ^ k) kd m.v) l
   | Map_of _, _ -> bad "an object of named entries" "Write it as {\"name\": { … }}."
+  | Url_map kd, Object l ->
+      List.concat_map
+        (fun (k, (m : Config.member)) ->
+          check
+            (Printf.sprintf "%s key %s" path (Text.quote k))
+            Https_url
+            { value = String k; origin = m.key_origin }
+          @ check (path ^ "." ^ k) kd m.v)
+        l
+  | Url_map _, _ ->
+      bad "an object of URL prefixes" "Write it as {\"https://shop.example/\": { … }}."
   | List_of kd, Array l -> List.concat_map (check (path ^ "[]") kd) l
   | List_of _, _ -> bad "a list" "Write it as [ … ]."
 

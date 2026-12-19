@@ -262,7 +262,7 @@ let texts (editions : Build.edition list) =
         if List.mem name block then put at (Html.text children)
         else if name <> "style" && name <> "script" then List.iter (walk at) children
     | Html.Text t -> put at t
-    | Html.Origin (_, children) -> List.iter (walk at) children
+    | Html.Origin (_, children) | Html.Verbatim (_, children) -> List.iter (walk at) children
     | Html.Raw _ | Html.Comment _ | Html.Doctype _ -> ()
   in
   List.iter (fun (e : Build.edition) -> List.iter (walk Html.nowhere) e.document) editions;

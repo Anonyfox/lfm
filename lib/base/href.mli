@@ -50,6 +50,10 @@ val percent_encode_segment : string -> string
     segment's own delimiters ([!$&'()*+,;=:@]) as a [%XX] escape, so a file name with a space, a
     ["#"] or a ["?"] stays one segment. *)
 
+val percent_encode_component : string -> string
+(** A query's name or value: every byte other than letters, digits, [-._~] and [/:@] as a [%XX]
+    escape, so ["&"], ["="], ["+"] and ["#"] stay inside it. *)
+
 val form_decode : string -> string option
 (** Form data ([application/x-www-form-urlencoded]): ["+"] is a space; a malformed escape is [None].
 *)

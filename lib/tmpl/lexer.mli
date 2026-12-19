@@ -6,6 +6,7 @@ type kind = Print | Stmt
 
 type token =
   | Text of string * Ast.loc
+  | Verbatim of string * Ast.loc  (** A [{% raw %}] block's text. *)
   | Tag of { kind : kind; body : string; loc : Ast.loc; body_loc : Ast.loc }
       (** [body] is the inside of the tag, without delimiters and trim markers; [body_loc] is where
           it starts. *)

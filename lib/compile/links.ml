@@ -8,6 +8,7 @@ let rec iter_el f = function
   | H.Element { name; attrs; children; _ } ->
       f name attrs;
       List.iter (iter_el f) children
+  | H.Verbatim (_, children) -> List.iter (iter_el f) children
   | _ -> ()
 
 let attr = H.Attr.get
@@ -109,7 +110,7 @@ let visible_urls html =
     | H.Text t -> scan line t
     | H.Element { name; children; at; _ } when not (List.mem name skip) ->
         List.iter (walk at.line) children
-    | H.Origin (_, kids) -> List.iter (walk line) kids
+    | H.Origin (_, kids) | H.Verbatim (_, kids) -> List.iter (walk line) kids
     | _ -> ()
   in
   List.iter (walk 0) html;

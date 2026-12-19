@@ -27,7 +27,7 @@ let shown c v i =
     and vis_h = Float.min (y +. bh) (float_of_int h) -. Float.max y 0. in
     if vis_w > 0. && vis_h > 0. then vis_w *. vis_h else 0.
 
-let decide c =
+let decide ?(held = []) c =
   if not (Styles.available c) then none
   else
     let d = Lfm_check.Ctx.dom c in
@@ -36,9 +36,9 @@ let decide c =
     let src i = String.trim (Option.value ~default:"" (Dom.attr d i "src")) in
     let candidates =
       List.filter
-        (fun (_, i) ->
+        (fun (k, i) ->
           let s = src i in
-          s <> "" && not (Lfm_base.Text.starts_with_ci ~prefix:"data:" s))
+          s <> "" && (not (Lfm_base.Text.starts_with_ci ~prefix:"data:" s)) && not (List.mem k held))
         imgs
     in
     let lazy_ =
@@ -89,6 +89,10 @@ let apply t nodes =
               if attrs == e.attrs then n else Html.with_attrs n attrs
           | Html.Element e as n -> Html.with_children n (go e.children)
           | Html.Origin (o, l) -> Html.origin o (go l)
+          (* Counted, so the places after it stay aligned with the browser's; never written. *)
+          | Html.Verbatim (_, l) as n ->
+              ignore (go l);
+              n
           | n -> n)
         nodes
     in

@@ -45,6 +45,7 @@ type node =
   | Raw_element of { lang : Lit.lang; attrs : attr list; body : part list; loc : A.loc }
   | Comment of string
   | Doctype of string
+  | Verbatim of { bytes : string; children : node list; loc : A.loc }
   | If of { branches : (A.expr * node list) list; else_ : node list option; loc : A.loc }
   | For of {
       targets : A.targets;
@@ -82,7 +83,7 @@ let attr_exprs attrs =
        ~cond:(fun acc c -> c :: acc))
 
 let node_exprs = function
-  | Text _ | Comment _ | Doctype _ -> []
+  | Text _ | Comment _ | Doctype _ | Verbatim _ -> []
   | Print e -> [ e ]
   | Element { attrs; _ } -> attr_exprs attrs
   | Raw_element { attrs; body; _ } -> attr_exprs attrs @ holes body
@@ -93,7 +94,7 @@ let node_exprs = function
 
 let node_kids = function
   | Text _ | Comment _ | Doctype _ | Print _ | Raw_element _ | Set _ -> []
-  | Element { children; _ } -> [ children ]
+  | Element { children; _ } | Verbatim { children; _ } -> [ children ]
   | If { branches; else_; _ } -> List.map snd branches @ Option.to_list else_
   | For { body; empty; _ } -> body :: Option.to_list empty
   | Call_block { body; _ } -> [ body ]
@@ -754,6 +755,14 @@ let rec run b (nodes : A.node list) =
     (fun (n : A.node) ->
       match n with
       | A.Text (s, l) -> feed_text b (s, l)
+      (* Between elements, whole elements ship as written; inside a tag, a value or a script it is
+         the text it always was. *)
+      | A.Verbatim (s, l) -> (
+          match b.mode with
+          | Data ->
+              flush_text b;
+              emit b (Verbatim { bytes = s; children = sub_nodes b l [ A.Text (s, l) ]; loc = l })
+          | _ -> feed_text b (s, l))
       | A.Print e -> hole b e
       | A.Set { name; value; loc } -> (
           match b.mode with

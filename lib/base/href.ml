@@ -59,12 +59,7 @@ let encode set s =
     Buffer.contents b
   end
 
-let percent_encode_segment s =
-  let keep = function
-    | 'a' .. 'z' | 'A' .. 'Z' | '0' .. '9' | '-' | '.' | '_' | '~' -> true
-    | '!' | '$' | '&' | '\'' | '(' | ')' | '*' | '+' | ',' | ';' | '=' | ':' | '@' -> true
-    | _ -> false
-  in
+let percent_encode keep s =
   if String.for_all keep s then s
   else
     let b = Buffer.create (String.length s + 8) in
@@ -72,6 +67,19 @@ let percent_encode_segment s =
       (fun c -> if keep c then Buffer.add_char b c else Printf.bprintf b "%%%02X" (Char.code c))
       s;
     Buffer.contents b
+
+let unreserved = function
+  | 'a' .. 'z' | 'A' .. 'Z' | '0' .. '9' | '-' | '.' | '_' | '~' -> true
+  | _ -> false
+
+let percent_encode_segment =
+  percent_encode (function
+    | '!' | '$' | '&' | '\'' | '(' | ')' | '*' | '+' | ',' | ';' | '=' | ':' | '@' -> true
+    | c -> unreserved c)
+
+(* A query's own delimiters (&, =, +, #) are escaped; "/" ":" "@" read the same either way. *)
+let percent_encode_component =
+  percent_encode (function '/' | ':' | '@' -> true | c -> unreserved c)
 
 let percent_decode s =
   if not (String.contains s '%') then s

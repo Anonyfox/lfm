@@ -10,6 +10,7 @@ module Key : sig
   val pages : string
   val updated : string
   val translation_key : string
+  val link_params : string
 end
 
 type key = {

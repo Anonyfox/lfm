@@ -389,6 +389,7 @@ let rec strip nodes =
   List.map
     (function
       | Text (t, _) -> Text (t, no_loc)
+      | Verbatim (t, _) -> Verbatim (t, no_loc)
       | Print e -> Print (strip_expr e)
       | If { branches; else_; _ } ->
           If

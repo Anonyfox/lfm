@@ -17,7 +17,7 @@ let build_raw ~lang (t : A.template) =
   match
     List.iter
       (function
-        | A.Text (s, _) ->
+        | A.Text (s, _) | A.Verbatim (s, _) ->
             Lit.feed st s;
             parts := Lit s :: !parts
         | A.Print e ->
@@ -49,7 +49,7 @@ let build_text (t : A.template) =
   match
     List.map
       (function
-        | A.Text (s, _) -> Lit s
+        | A.Text (s, _) | A.Verbatim (s, _) -> Lit s
         | A.Print e ->
             if expr_is_markup e then
               raise

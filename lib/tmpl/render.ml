@@ -523,6 +523,9 @@ and nodes_into env sc acc (ns : Structure.node list) : Html.node list =
           out := Html.source_text s :: !out
       | Structure.Comment s -> out := Html.comment s :: !out
       | Structure.Doctype s -> out := Html.doctype s :: !out
+      | Structure.Verbatim { bytes; children; loc } ->
+          within env loc (String.length bytes);
+          out := Html.verbatim bytes (nodes env sc children) :: !out
       | Structure.Print e ->
           let v = printed env sc e in
           within env e.loc (match v with V.Str s -> String.length s | _ -> 16);
@@ -724,6 +727,28 @@ let%fixture env () =
   }
 
 let%fixture r s = Result.map Html.to_string (render (env ()) ~file:"page.html" (tpl s))
+
+let%test
+    "a raw block between elements ships byte for byte and is still parsed for the checks; inside a \
+     tag it is text, and an element it leaves open is refused" =
+  let badge = "<a href='https://t.dev/b'  title=\"T\"><img src=x.svg alt=\"B\" ></a>{{ x }}" in
+  let ok =
+    match
+      render (env ()) ~file:"page.html" (tpl ("<p>a</p>{% raw %}" ^ badge ^ "{% endraw %}"))
+    with
+    | Ok
+        [
+          Html.Element _;
+          (Html.Verbatim (bytes, [ Html.Element { name = "a"; _ }; Html.Text _ ]) as v);
+        ] ->
+        bytes = badge && Html.compact [ v ] = badge
+    | _ -> false
+  in
+  ok
+  && r "<a title=\"{% raw %}{{ t }}{% endraw %}\">x</a>" = Ok "<a title=\"{{ t }}\">x</a>"
+  && Result.is_error
+       (Parser.parse ~file:"p" "{% raw %}<div>{% endraw %}</div>"
+       |> Result.map Structure.build |> Result.join)
 
 let%test "prints escape; markup from components does not" =
   r "<h1>{{ page.title }}</h1>{{ pill(label=page.tags | join(\", \")) }}"

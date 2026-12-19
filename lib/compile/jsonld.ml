@@ -26,7 +26,8 @@ let handwritten html =
               "Move its data to jsonld in lfm.json (strings there are templates), and delete the \
                script."
           :: !out
-    | H.Element { children; _ } | H.Origin (_, children) -> List.iter go children
+    | H.Element { children; _ } | H.Origin (_, children) | H.Verbatim (_, children) ->
+        List.iter go children
     | _ -> ()
   in
   List.iter go html;
@@ -35,7 +36,7 @@ let handwritten html =
 (* `<` never appears raw, so the block cannot end early or open a comment. *)
 let script_text s = Text.replace_all s ~sub:"<" ~by:"\\u003c"
 
-let render env ~file v =
+let templated ?(rule = empty) env ~file ~key v =
   let errors = ref [] and warnings = ref [] in
   let rec go path (v : V.t) : Json.t =
     match v with
@@ -55,7 +56,7 @@ let render env ~file v =
              with
             | [ Lfm_tmpl.Structure.Hole _ ], (`Null | `String "") ->
                 warnings :=
-                  Rule.at empty file
+                  Rule.at rule file
                     (Printf.sprintf "%s selects %s." path
                        (if j = `Null then "null" else "an empty string"))
                     ~fix:"Point it at the field that holds the content, or remove the property."
@@ -74,7 +75,7 @@ let render env ~file v =
     | V.Map m -> `Assoc (List.map (fun (k, x) -> (k, go (path ^ "." ^ k) x)) m)
     | V.Markup _ -> `Null
   in
-  let j = go "jsonld" v in
+  let j = go key v in
   (j, List.rev !warnings, List.rev !errors)
 
 let place env ~file page html =
@@ -86,7 +87,7 @@ let place env ~file page html =
           match List.assoc_opt "jsonld" m with
           | None | Some V.None_ -> Ok (html, [])
           | Some v -> (
-              match render env ~file v with
+              match templated env ~file ~key:"jsonld" v with
               | j, warnings, [] ->
                   let block =
                     H.el

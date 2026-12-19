@@ -661,6 +661,19 @@ rest of the page.
   `page.updated` too, for a visible date and `"dateModified": "{{ page.updated }}"` in `jsonld`; a
   dateModified on another day is `seo.lastmod`, a day after today `config.invalid`. "Missing from the
   sitemap" cannot happen.
+- A `{% raw %}` block between elements ships byte for byte (decided 2026-12-19): the template
+  engine parses it into whole elements for the checks (one left open is refused, like a block's)
+  and keeps its bytes; serialisation writes the bytes, so compaction and every assemble repair pass
+  it by. Image sizes and loading hints count its images to stay aligned with the browser's parse and
+  write none of them. The checks read the browser's parse of the shipped bytes, so they see inside
+  it, and `links.declared` reads its links. Inside a tag, a value or a script, `{% raw %}` is the
+  literal text it always was.
+- `linkParams` (decided 2026-12-19) maps https URL prefixes to query parameters, whose values are
+  templates rendered with the page. At render, after JSON-LD, every `a` and `area` whose address
+  starts with a prefix (the longest wins) gets each parameter its query does not name, before the
+  fragment, percent-encoded; raw regions stay. The checks read the tagged links; `links.declared`
+  judges the address as written. The compile report counts the links tagged. A prefix that is not
+  an https URL is `config.invalid`; a value selecting nothing is `template.empty`.
 - A build profile is a second artifact from one source (decided 2026-12-19): `lfm compile --profile
   preview` merges each config file's overlay beside it (`lfm-root.preview.json`, `lfm.preview.json`)
   over it with the page merge's rules (keys replace, `null` removes), before inheritance, so findings
@@ -5171,8 +5184,9 @@ each host several libraries; C libraries build alongside them (section 10).
      build. Versions on separate hosts stay out of scope until a project needs them.
    - ~~*Build profiles*~~: Decided with the owner and built 2026-12-19: overlay files per profile,
      `lfm compile --profile NAME` into `_output-NAME/` (section 4).
-   - *Verbatim regions and link tagging*: compaction changes a byte-exact third-party embed; buy-click
-     and source tags are added after verification.
+   - ~~*Verbatim regions and link tagging*~~: Decided with the owner and built 2026-12-19: a
+     `{% raw %}` region between elements ships byte for byte; `linkParams` tags links before the
+     checks (section 4).
    - *Folder checks*: the 512-file fetch limit also refuses a local folder (Lab has 579 pages); no
      sitemap or URL list input; no per-URL verdict.
    - *Rule groups for `lfm check`* (copy, seo, design), for consumers who check foreign HTML.

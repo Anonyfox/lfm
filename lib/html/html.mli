@@ -28,6 +28,10 @@ type node = private
       (** Nodes written in another file: a component's name, or [""] for the page. Relative paths
           inside resolve from that file's folder (5.4); assemble resolves them and removes the mark.
           Serialised as the children alone. *)
+  | Verbatim of string * node list
+      (** Bytes the author asked to ship exactly as written ([{% raw %}] in a template), with the
+          nodes they parse to: checks read the nodes, the page ships the bytes, and nothing rewrites
+          either. *)
 
 val escaped : string -> node
 (** Plain text as a text node: escaped on the way in. *)
@@ -54,6 +58,7 @@ val raw : string -> node
 val comment : string -> node
 val doctype : string -> node
 val origin : string -> node list -> node
+val verbatim : string -> node list -> node
 
 val void : string -> bool
 (** Elements that have no end tag: [br], [img], [meta], … *)
@@ -79,6 +84,10 @@ val unescape : string -> string
 (** The plain text of escaped text or an attribute value: numeric references, and the named ones
     authors type (HTML 4's Latin-1 letters and symbols, punctuation, arrows); any other name stays
     as written. *)
+
+val held : string -> node list -> int list
+(** The places, among the elements named [name] outside a [template] in document order, of those a
+    {!Verbatim} holds: what an automatic repair counts past but never writes. *)
 
 val text : node list -> string
 (** The plain text of a tree's text nodes. *)

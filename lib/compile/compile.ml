@@ -27,6 +27,7 @@ type summary = {
   hinted : int;
   sized : int;
   critical : int;
+  tagged : int;
   briefs : brief list;
   pages_seen : Lfm_check.Site.page list;
   scored : Build.scored list;
@@ -44,6 +45,7 @@ let no_work =
     hinted = 0;
     sized = 0;
     critical = 0;
+    tagged = 0;
     briefs = [];
     pages_seen = [];
     scored = [];
@@ -61,6 +63,7 @@ let add a b =
     hinted = a.hinted + b.hinted;
     sized = a.sized + b.sized;
     critical = a.critical + b.critical;
+    tagged = a.tagged + b.tagged;
     briefs = a.briefs @ b.briefs;
     pages_seen = a.pages_seen @ b.pages_seen;
     scored = a.scored @ b.scored;
@@ -182,6 +185,7 @@ let held ?(publish = true) ?(manifest = false) ?schedule ?preview ?profile ~par 
       hinted = r.hinted;
       sized = r.sized;
       critical = r.critical;
+      tagged = r.tagged;
       briefs = List.map brief r.briefs;
       pages_seen = r.pages_seen;
       scored = r.scored;
@@ -663,6 +667,58 @@ let%test
        "A handwritten hreflang link is in the template, beside the ones lfm writes from \
         translationKey."
        (hreflang handwritten)
+
+let%test
+    "a raw block ships byte for byte beside compacted markup, and the checks read what is in it \
+     [budget 400ms: a compile]" =
+  site_with [ "a" ] @@ fun root ->
+  let badge =
+    {|<a href="https://t.dev/b"  title='Featured'><img src="https://t.dev/b.svg" width="120" height="40"></a>|}
+  in
+  Fs.write_atomic (Filename.concat root "a/lfm.json") {|{"title":"a","badge":"https://t.dev/b"}|};
+  Fs.write_atomic
+    (Filename.concat root "a/page.html")
+    ({|<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>T</title><meta name="description" content="{{ page.description }}"><link rel="canonical" href="{{ page.url }}"></head><body><main><h1 class="t">T</h1>
+{% raw %}|}
+   ^ badge ^ {|{% endraw %}</main></body></html>|});
+  let s = targets [ Filename.concat root "a" ] in
+  let out = Fs.read_exn (Filename.concat root "_output/a/index.html") in
+  Text.contains out badge && Text.contains out "<h1 class=t>"
+  && List.exists
+       (fun (d : Diagnostic.t) ->
+         Rule_id.to_string d.rule = "a11y.images"
+         && match d.location with Some { at = Some p; _ } -> p.line = 2 | _ -> false)
+       s.findings
+
+let%test
+    "linkParams tags each matching link with the page's values before the checks, leaves a raw \
+     region and a parameter already there, and refuses a prefix that is not an https URL [budget \
+     600ms: two compiles]" =
+  site_with [ "a" ] @@ fun root ->
+  let w rel s = Fs.write_atomic (Filename.concat root rel) s in
+  let root_config params =
+    w "lfm-root.json"
+      (Printf.sprintf
+         {|{"url":"https://c.dev","language":"en","description":"A test site.","badge":"https://buy.dev/z","linkParams":%s}|}
+         params)
+  in
+  root_config {|{"https://buy.dev/":{"src":"{{ page.path }}","utm_medium":"site"}}|};
+  w "a/lfm.json" {|{"title":"a","buy":"https://buy.dev/x#pay","mail":"https://buy.dev/y?src=mail"}|};
+  w "a/page.html"
+    {|<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>T</title><meta name="description" content="{{ page.description }}"><link rel="canonical" href="{{ page.url }}"></head><body><main><h1>T</h1><p><a href="{{ page.buy }}">Buy</a> <a href="{{ page.mail }}">Mail</a> {% raw %}<a href="https://buy.dev/z">Raw</a>{% endraw %}</p></main></body></html>|};
+  let s = targets [ root ] in
+  let out = Fs.read_exn (Filename.concat root "_output/a/index.html") in
+  root_config {|{"buy.dev":{"src":"x"}}|};
+  let bad = targets [ root ] in
+  List.for_all (fun (d : Diagnostic.t) -> d.severity <> Severity.Error) s.findings
+  && s.tagged = 2
+  && Text.contains out {|href="https://buy.dev/x?src=/a/&amp;utm_medium=site#pay"|}
+  && Text.contains out {|href="https://buy.dev/y?src=mail&amp;utm_medium=site"|}
+  && Text.contains out {|<a href="https://buy.dev/z">Raw</a>|}
+  && List.exists
+       (fun (d : Diagnostic.t) ->
+         Rule_id.to_string d.rule = "config.invalid" && Text.contains d.message "linkParams key")
+       bad.findings
 
 let%test "a symlink into lfm's output is refused like a path into it [budget 400ms: a compile]" =
   site_with [ "a" ] @@ fun root ->

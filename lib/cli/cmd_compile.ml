@@ -97,9 +97,9 @@ let run ~json (p : Args.parsed) =
     (* Loading hints lfm wrote, when it wrote any: a repair the report shows. *)
     ^ (if s.hinted = 0 then "" else Printf.sprintf " · hinted %s" (plural s.hinted "image"))
     ^ (if s.sized = 0 then "" else Printf.sprintf " · sized %s" (plural s.sized "image"))
-    ^
-    if s.critical = 0 then ""
-    else Printf.sprintf " · critical CSS for %s" (plural s.critical "page")
+    ^ (if s.critical = 0 then ""
+       else Printf.sprintf " · critical CSS for %s" (plural s.critical "page"))
+    ^ if s.tagged = 0 then "" else Printf.sprintf " · tagged %s" (plural s.tagged "link")
   in
   let step = Lfm_compile.Compile.next s in
   let next = step.text in
@@ -137,6 +137,7 @@ let run ~json (p : Args.parsed) =
             ("hinted", `Int s.hinted);
             ("sized", `Int s.sized);
             ("critical", `Int s.critical);
+            ("tagged", `Int s.tagged);
             ("lighthouse", Lfm_compile.Compile.lighthouse_json s.pages_seen);
             ("reasons", Lfm_compile.Compile.reasons_json s.pages_seen);
             ( "files",

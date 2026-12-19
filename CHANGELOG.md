@@ -12,6 +12,10 @@ Notable changes per release. Older releases: https://github.com/Anonyfox/lfm/rel
 
 - `lfm check <url>`, URL inputs of `lfm tools` and `lfm paper cite` fetch through rustls in lfm's Rust engine. Trust roots and proxies are found as before (`SSL_CERT_FILE`, the macOS keychains or the distribution's bundle; `HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY`), and the messages for bad certificates, timeouts and limits read the same. The macOS binary links only the system again (no GMP), and every command, each agent hook included, starts about 1.5 ms sooner.
 
+- Byte-exact embeds: markup between elements inside `{% raw %}…{% endraw %}` ships exactly as written, untouched by compaction and lfm's automatic repairs, and is still checked. A third-party badge or widget that must match its provider's snippet no longer needs swapping in after the build.
+
+- Link tagging: `linkParams` in `lfm.json` or `lfm-root.json` maps a URL prefix to query parameters, such as `{"https://buy.example/": {"src": "{{ page.path }}"}}`. lfm adds them to every matching link before checking the page, so the tagged links are the checked ones, and the compile report counts them. A parameter a link already has stays.
+
 - Build profiles: `lfm compile --profile preview` builds a second, fully checked artifact from the same source into `_output-preview/`, with `lfm-root.preview.json` and each page's `lfm.preview.json` merged over the config beside them (a test checkout link, `noindex`, relaxed rules). `_output/` is never touched, `lfm check _output-preview/` pairs the folder with its profile, and `lfm config --profile` shows the merged values. Editing `lfm.json` for a deploy and restoring it afterwards is no longer needed.
 
 - Language versions link themselves: pages that share a `translationKey` in their own `lfm.json` get `<link rel="alternate" hreflang>` for every version, and `x-default` for the one in the site's language, and `page.translations` lists the versions for a language switcher. `lfm check` reports hreflang links that break search engines' rules (`seo.hreflang`): a code that is not a language, one twice, no self link, or a version that does not link back.

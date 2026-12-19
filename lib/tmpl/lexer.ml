@@ -2,6 +2,7 @@ type kind = Print | Stmt
 
 type token =
   | Text of string * Ast.loc
+  | Verbatim of string * Ast.loc  (** A {% raw %} block's text: in HTML, it ships as written. *)
   | Tag of { kind : kind; body : string; loc : Ast.loc; body_loc : Ast.loc }
 
 (* Whitespace control applies to Unicode text outside tags. *)
@@ -175,11 +176,19 @@ let tokens src =
     trim_next := false;
     if t <> "" then out := Text (t, loc (off + String.length s - String.length t)) :: !out
   in
+  let push_verbatim s off =
+    let t = if !trim_next then ltrim s else s in
+    trim_next := false;
+    if t <> "" then out := Verbatim (t, loc (off + String.length s - String.length t)) :: !out
+  in
   let trim_prev () =
     match !out with
     | Text (s, l) :: rest ->
         let s = rtrim s in
         out := if s = "" then rest else Text (s, l) :: rest
+    | Verbatim (s, l) :: rest ->
+        let s = rtrim s in
+        out := if s = "" then rest else Verbatim (s, l) :: rest
     | _ -> ()
   in
   let from =
@@ -191,7 +200,7 @@ let tokens src =
         (match (sp.opener, sp.raw) with
         | _, Some r ->
             let text = String.sub src r.text_start (r.text_stop - r.text_start) in
-            push_text (if r.trim_text then rtrim text else text) r.text_start;
+            push_verbatim (if r.trim_text then rtrim text else text) r.text_start;
             trim_next := r.trim_next
         | '#', None -> ()
         | opener, None ->
@@ -230,8 +239,14 @@ let%test "trim markers remove whitespace on their side" =
   | [ Text ("a", _); Tag _; Text ("b", _) ] -> true
   | _ -> false
 
-let%test "raw blocks are text" =
-  match tokens "{% raw %}{{ x }}{% endraw %}" with [ Text ("{{ x }}", _) ] -> true | _ -> false
+let%test "raw blocks are their own text, trimmed by the markers beside them" =
+  (match tokens "{% raw %}{{ x }}{% endraw %}" with
+    | [ Verbatim ("{{ x }}", _) ] -> true
+    | _ -> false)
+  &&
+  match tokens "a {% raw %} b {% endraw %}{%- if c %}" with
+  | [ Text ("a ", _); Verbatim (" b", _); Tag _ ] -> true
+  | _ -> false
 
 let%test "locations count lines and characters" =
   match tokens "é\n  {{ x }}" with
@@ -257,11 +272,11 @@ let%test "a closer inside a string or a nested map does not end the tag" =
 
 let%test "trim markers on endraw apply" =
   match tokens "{% raw %}x  {%- endraw -%}  y" with
-  | [ Text ("x", _); Text ("y", _) ] -> true
+  | [ Verbatim ("x", _); Text ("y", _) ] -> true
   | _ -> false
 
 let%test "{% raw %} with a lone {%} inside is text, not a crash" =
-  match tokens "{% raw %}{%}{% endraw %}" with [ Text ("{%}", _) ] -> true | _ -> false
+  match tokens "{% raw %}{%}{% endraw %}" with [ Verbatim ("{%}", _) ] -> true | _ -> false
 
 let%test "text after a trim marker keeps its own line" =
   match tokens "{% if x -%}\n\n<div>{% endif %}" with
@@ -271,5 +286,5 @@ let%test "text after a trim marker keeps its own line" =
 let%test "a raw body full of openers is read in linear time [budget 50ms: 100 000 openers]" =
   let body = String.concat "" (List.init 100_000 (fun _ -> "{%x")) in
   match tokens ("{% raw %}" ^ body ^ " %}{% endraw %}") with
-  | [ Text (t, _) ] -> String.length t = String.length body + 3
+  | [ Verbatim (t, _) ] -> String.length t = String.length body + 3
   | _ -> false

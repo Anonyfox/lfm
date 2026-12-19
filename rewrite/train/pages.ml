@@ -63,7 +63,7 @@ let rec walk ~el ~raw parent = function
       el (lower name) attrs;
       List.iter (walk ~el ~raw (lower name)) children
   | Html.Raw s | Html.Text s -> raw parent s
-  | Html.Origin (_, ns) -> List.iter (walk ~el ~raw parent) ns
+  | Html.Origin (_, ns) | Html.Verbatim (_, ns) -> List.iter (walk ~el ~raw parent) ns
   | Html.Comment _ | Html.Doctype _ -> ()
 
 (* url(…) and @import "…" in a stylesheet, as written. *)

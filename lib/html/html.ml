@@ -15,6 +15,7 @@ type node =
   | Comment of string
   | Doctype of string
   | Origin of string * node list
+  | Verbatim of string * node list
 
 let void = function
   | "area" | "base" | "br" | "col" | "embed" | "hr" | "img" | "input" | "link" | "meta" | "source"
@@ -81,6 +82,7 @@ let raw s = Raw s
 let comment s = Comment s
 let doctype s = Doctype s
 let origin o kids = Origin (o, kids)
+let verbatim bytes kids = Verbatim (bytes, kids)
 
 let named =
   let latin1 =
@@ -293,13 +295,30 @@ let unescape s =
     Buffer.contents b
 
 (* The text a reader sees, in one buffer however deep the tree. *)
+let held name nodes =
+  let out = ref [] and k = ref 0 in
+  let rec go inside = function
+    | Element { name = "template"; _ } -> ()
+    | Element e ->
+        if e.name = name then (
+          if inside then out := !k :: !out;
+          incr k);
+        List.iter (go inside) e.children
+    | Origin (_, l) -> List.iter (go inside) l
+    | Verbatim (_, l) -> List.iter (go true) l
+    | Text _ | Raw _ | Comment _ | Doctype _ -> ()
+  in
+  List.iter (go false) nodes;
+  List.rev !out
+
 let text nodes =
   let b = Buffer.create 64 in
   let rec go = function
     | Text t -> Buffer.add_string b (unescape t)
     (* A line break reads as one, as innerText has it: "Year<br>Planner" is two words. *)
     | Element { name = "br"; _ } -> Buffer.add_char b '\n'
-    | Element { children; _ } | Origin (_, children) -> List.iter go children
+    | Element { children; _ } | Origin (_, children) | Verbatim (_, children) ->
+        List.iter go children
     | Raw _ | Comment _ | Doctype _ -> ()
   in
   List.iter go nodes;
@@ -361,6 +380,7 @@ let rec write ~compact b = function
       Buffer.add_string b s;
       Buffer.add_char b '>'
   | Origin (_, children) -> List.iter (write ~compact b) children
+  | Verbatim (bytes, _) -> Buffer.add_string b bytes
   | Element { name; attrs; children; self_closing; _ } ->
       Buffer.add_char b '<';
       Buffer.add_string b name;
@@ -391,7 +411,7 @@ let rec write ~compact b = function
 (* The serialised length, without building the string. It mirrors [write] case by case; the test
    "size is the serialised length" covers every constructor. *)
 let rec size_of = function
-  | Text s | Raw s -> String.length s
+  | Text s | Raw s | Verbatim (s, _) -> String.length s
   | Comment s -> String.length s + 7
   | Doctype s -> String.length s + 3
   | Origin (_, children) -> List.fold_left (fun n c -> n + size_of c) 0 children

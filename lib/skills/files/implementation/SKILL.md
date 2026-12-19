@@ -64,7 +64,7 @@ Make the core loop work with real content before any polish.
 1. **Facts into config.** Every product value lives in `lfm.json` (offer, inputs, delivery, FAQ answers)
    and the template renders it: any key is `page.<key>`, the root's keys reach every page. The template
    never repeats a literal. lfm's own keys are a fixed set (`title`, `description`, `language`,
-   `updated`, `translationKey`, `offers`, `socialImage`, `social`, `seller`, `jsonld`, `intensity`, `budgets`, `rules`,
+   `updated`, `translationKey`, `offers`, `socialImage`, `social`, `seller`, `jsonld`, `linkParams`, `intensity`, `budgets`, `rules`,
    `copyBans`, `copyRequires`, `copyAllow`); every other key is yours, and a key nothing reads is
    reported with the nearest real name. Template essentials:
    - `{{ page.headline }}` prints strings and numbers only, always escaped; there is no `safe`.
@@ -78,7 +78,9 @@ Make the core loop work with real content before any polish.
    - A block (`if`, `for`) wraps whole elements or whole attributes; every element is closed explicitly.
    - `page.css` and `page.js` are templates too: in a script, `const plans = {{ page.plans }};` prints a
      JSON literal (never quote it); in CSS a value goes through a custom property. `{% raw %}` keeps
-     literal braces.
+     literal braces; between elements it also ships its markup byte for byte, so a third-party embed
+     that must stay exact (a badge, a widget) goes inside it as pasted. lfm still checks it, and
+     repairs nothing in it.
 2. **One section per spine item**, in order, each doing the job [[.ConceptFile]] gives it. Headings name
    what the section answers; one `h1`. Semantic landmarks, native controls, real `href`s: a page is its
    root path (`/pricing/`), a file is `./hero.jpg`, and an external URL must appear somewhere in the
@@ -179,7 +181,10 @@ known.
 Stripe IDs are copied from Stripe, or left out when you have no access; never invented. The offer in
 `jsonld` writes its price as `"{{ page.offers.plan.price.decimal }}"` with a `BuyAction` whose target is
 the checkout. Inputs the delivery needs are Stripe custom fields (at most three). No secret keys in the
-project.
+project. To learn which page a sale came from, tag the checkout links in config rather than in each
+URL: `"linkParams": {"https://buy.stripe.com/": {"client_reference_id": "{{ page.path }}"}}` in
+`lfm-root.json` adds the parameter to every link under that prefix before lfm checks the page, and
+the report counts the links it tagged. A parameter a link already has stays.
 
 ## Round 4: review and fix
 

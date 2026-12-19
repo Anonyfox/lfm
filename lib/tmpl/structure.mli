@@ -48,6 +48,9 @@ type node =
           values. *)
   | Comment of string
   | Doctype of string
+  | Verbatim of { bytes : string; children : node list; loc : Ast.loc }
+      (** A [{% raw %}] block between elements: whole elements, shipped as [bytes]; [children] is
+          what they parse to, for the checks. *)
   | If of { branches : (Ast.expr * node list) list; else_ : node list option; loc : Ast.loc }
   | For of {
       targets : Ast.targets;

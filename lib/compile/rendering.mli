@@ -10,6 +10,9 @@ type page = {
   fields : string list;  (** The fields its template reads. *)
   calls : string list option;
       (** The components it calls in any branch; [None] if it did not parse. *)
+  tagged : (string * string) list;
+      (** Each link given parameters by [linkParams] ({!Link_params}): the address it ships with,
+          and the one written. *)
 }
 
 type t = {

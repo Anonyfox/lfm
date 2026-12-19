@@ -19,8 +19,10 @@ val props : string list
 (** The CSS properties {!decide} reads: the style engine is asked for them after
     {!Lfm_check.Styles.names}. *)
 
-val decide : shipped:(string -> Lfm_check.Page.shipped option) -> Lfm_check.Ctx.t -> t
-(** From the page as styled; [shipped] gives each file's pixels by its absolute URL. *)
+val decide :
+  ?held:int list -> shipped:(string -> Lfm_check.Page.shipped option) -> Lfm_check.Ctx.t -> t
+(** From the page as styled; [shipped] gives each file's pixels by its absolute URL. The images at
+    the places in [held] ({!Lfm_html.Html.held}) ship as written, so none of them is sized. *)
 
 val unsized : Lfm_html.Html.node list -> bool
 (** The tree has an image {!decide} may size: one with neither attribute, outside templates. A page

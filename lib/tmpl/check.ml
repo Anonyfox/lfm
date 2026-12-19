@@ -472,7 +472,7 @@ and nodes c (ns : S.node list) =
     (fun n ->
       let cur = !c in
       match n with
-      | S.Text _ | S.Comment _ | S.Doctype _ -> ()
+      | S.Text _ | S.Comment _ | S.Doctype _ | S.Verbatim _ -> ()
       | S.Print e -> (
           match expr cur e with
           | Str | Int | Float | Markup | Unknown -> ()

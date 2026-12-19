@@ -6,7 +6,7 @@ let%fixture rec plain nodes =
   List.map
     (fun (node : Ast.node) : Structure.node ->
       match node with
-      | Text (s, l) -> Text (s, l)
+      | Text (s, l) | Verbatim (s, l) -> Text (s, l)
       | Print e -> Print e
       | If { branches; else_; loc } ->
           If { branches = List.map branch branches; else_ = Option.map plain else_; loc }

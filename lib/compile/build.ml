@@ -49,6 +49,7 @@ type result = {
   hinted : int;
   sized : int;
   critical : int;
+  tagged : int;
   pages_seen : Lfm_check.Site.page list;
   scored : scored list;
   images : Media.stats;
@@ -245,6 +246,22 @@ let pipeline ?schedule ?preview ?profile ~par ~today (project : Discover.project
   let read_fields = Hashtbl.create 128 in
   let note f = Hashtbl.replace read_fields f () in
   List.iter note rendered.fields;
+  let tagged =
+    List.fold_left
+      (fun n (r : Rendering.page) -> if in_scope r.page then n + List.length r.tagged else n)
+      0 rendered.pages
+  in
+  (* A tagged link is declared when the address written is: the parameters are lfm's. *)
+  let declared =
+    let written = Hashtbl.create 16 in
+    List.iter
+      (fun (r : Rendering.page) -> List.iter (fun (u, o) -> Hashtbl.replace written u o) r.tagged)
+      rendered.pages;
+    if Hashtbl.length written = 0 then declared
+    else fun href ->
+      declared href
+      || match Hashtbl.find_opt written href with Some o -> declared o | None -> false
+  in
   let render_warnings =
     rendered.unused
     @ List.concat_map
@@ -621,6 +638,7 @@ let pipeline ?schedule ?preview ?profile ~par ~today (project : Discover.project
     hinted = List.fold_left (fun n (_, (v : Verified.t)) -> n + v.hinted) 0 verified;
     sized = List.fold_left (fun n (_, (v : Verified.t)) -> n + v.sized) 0 verified;
     critical = List.length (List.filter (fun (_, (v : Verified.t)) -> v.critical) verified);
+    tagged;
     pages_seen = List.map (fun (_, (v : Verified.t)) -> Lfm_check.Site.page v.summary) verified;
     scored =
       List.map2

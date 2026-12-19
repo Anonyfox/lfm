@@ -35,7 +35,7 @@ let one_x ~src srcset =
     | Some (u, _) -> Some u
     | None -> Some src
 
-let decide ~shipped c =
+let decide ?(held = []) ~shipped c =
   match Lfm_check.Ctx.styles c with
   | None -> none
   | Some doc ->
@@ -77,7 +77,7 @@ let decide ~shipped c =
       List.concat
         (List.mapi
            (fun k i ->
-             if Dom.has d i "width" || Dom.has d i "height" then []
+             if List.mem k held || Dom.has d i "width" || Dom.has d i "height" then []
              else
                match pixels i with
                | None -> []
@@ -118,6 +118,10 @@ let apply t nodes =
               | None -> n)
           | Html.Element e as n -> Html.with_children n (go e.children)
           | Html.Origin (o, l) -> Html.origin o (go l)
+          (* Counted, so the places after it stay aligned with the browser's; never written. *)
+          | Html.Verbatim (_, l) as n ->
+              ignore (go l);
+              n
           | n -> n)
         nodes
     in
@@ -217,3 +221,10 @@ let%test "unsized: an image with neither attribute, outside templates" =
   unsized [ el "p" [] [ img [] ] ]
   && (not (unsized [ img [ ("height", "2") ]; el "template" [] [ img [] ] ]))
   && not (unsized [ el "p" [] [] ])
+
+let%test "a raw region's images are counted past and never sized" =
+  let img src = Html.el "img" ~attrs:[ ("src", Some src) ] [] in
+  let tree = [ img "a"; Html.verbatim "<img src=b>" [ img "b" ]; img "c" ] in
+  Html.held "img" tree = [ 1 ]
+  && Html.to_string (apply [ (1, (5, 5)); (2, (7, 8)) ] tree)
+     = "<img src=\"a\"><img src=b><img src=\"c\" width=\"7\" height=\"8\">"
