@@ -51,6 +51,7 @@ type command = {
 
 let flag ?short ?value ?(repeat = false) long doc = { long; short; value; repeat; doc }
 let json = flag "json" "print the report as JSON; it mirrors the human report"
+let licenses = flag "licenses" "print the licences of the software and data built into lfm"
 
 let strict =
   flag "strict-warnings"
@@ -176,7 +177,8 @@ let cmd ?(positionals = []) ?(actions = []) ?(flags = []) ~summary ~doc name ver
   { name; summary; default = verb; positionals; actions; flags = flags @ [ json ]; doc }
 
 let version =
-  cmd "version" ~summary:"Print the version and the linked engines" ~doc:"" (Some Version)
+  cmd "version" ~summary:"Print the version and the linked engines" ~flags:[ licenses ] ~doc:""
+    (Some Version)
 
 let commands =
   [

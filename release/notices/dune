@@ -1,0 +1,8 @@
+; Writes THIRD_PARTY_NOTICES.txt (notices.ml says how and what). A tool for the repository, never
+; part of the lfm binary.
+
+(executable
+ (name notices)
+ (enabled_if
+  (<> %{profile} release))
+ (libraries lfm_base digestif unix))

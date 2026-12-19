@@ -71,6 +71,9 @@ type command = {
 val json : flag
 (** Print the report as JSON. *)
 
+val licenses : flag
+(** [lfm version --licenses]: the third-party notices built into the binary. *)
+
 val strict : flag
 (** Fail on warnings or an unfinished build. *)
 

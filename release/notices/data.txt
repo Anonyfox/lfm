@@ -1,0 +1,14 @@
+# The data and fonts built into lfm: one line each, "title | licence | source", where the source is a
+# file in the repository (its licence text, or its sources and credits, shipped as it is) or
+# "text: …", a credit written here.
+Lora (the book's default typeface) | OFL-1.1 | lib/book/data/fonts/OFL.txt
+Go fonts (the spreadsheet start guide's typeface) | BSD-3-Clause | lib/spreadsheet/data/fonts/LICENSE.txt
+Go fonts (the fallback face of the layout engine) | BSD-3-Clause | native/rust/assets/fallback-LICENSE.txt
+KaTeX fonts (formulas in papers) | MIT | native/rust/assets/katex/LICENSE.txt
+Lantern, from @paulirish/trace_engine (the page-load model of lfm tools score) | BSD-3-Clause | native/rust/assets/lantern-LICENSE.txt
+Word frequencies (wordfreq) | CC-BY-SA-4.0 | lib/lang/data/freq/LICENSE.md
+Word vectors (fastText aligned vectors) | CC-BY-SA-3.0 | lib/lang/data/vectors/LICENSE.md
+Word ratings (Glasgow Norms, Lancaster Sensorimotor Norms) | CC-BY-4.0 | text: lfm's word ratings are weights on the word vectors, fitted on the Glasgow Norms (Scott, Keitel, Becirspahic, Yao and Sereno 2019) and the Lancaster Sensorimotor Norms (Lynott, Connell, Brysbaert, Brand and Carney 2020), both CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
+CSL citation styles and locales | CC-BY-SA-3.0 | native/rust/assets/csl/SOURCES.md
+Office Open XML schemas | Ecma and Microsoft terms | native/rust/assets/ooxml/SOURCES.md
+Office Open XML schemas (Ecma copyright) | Ecma copyright licence | native/rust/assets/ooxml/ECMA-COPYRIGHT.txt

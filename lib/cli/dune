@@ -19,6 +19,7 @@
   lfm_par
   lfm_paper
   lfm_migrate
+  digestif
   unix)
  (inline_tests
   (backend fennec_hunt_runner)
@@ -26,6 +27,26 @@
    (glob_files ../paper/testdata/*.json)
    (glob_files ../paper/testdata/*.xml)
    ../../docs/config.md
-   ../../docs/rules.md))
+   ../../docs/rules.md
+   ; THIRD_PARTY_NOTICES.txt names what it was written from; Cmd_version's test reads them.
+   ../../native/rust/Cargo.lock
+   ../../native/go/go.mod
+   ../../native/go/go.sum
+   ../../lfm.opam
+   ../../release/notices/notices.ml
+   ../../release/notices/data.txt
+   ../../release/notices/linux/uring.txt
+   ../../release/notices/linux/liburing.txt))
  (preprocess
   (pps fennec_hunt_ppx)))
+
+; The third-party notices, built into the binary so they travel with every copy (lfm version
+; --licenses); release/notices writes them.
+
+(rule
+ (targets notices_data.ml)
+ (deps ../../THIRD_PARTY_NOTICES.txt)
+ (action
+  (with-stdout-to
+   notices_data.ml
+   (run ../lang/gen/embed.exe %{deps}))))

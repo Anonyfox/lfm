@@ -33,18 +33,21 @@ capture() { # <why> <command…>
   printf '%s' "$out"
 }
 
-# dist/<name>.tar.gz holding one file, lfm, and dist/<name>.tar.gz.sha256 in sha256sum's format.
+# dist/<name>.tar.gz holding lfm, its LICENSE and THIRD_PARTY_NOTICES.txt (which the binary also
+# prints with lfm version --licenses), and dist/<name>.tar.gz.sha256 in sha256sum's format.
 # Reproducible: owner, group and time are fixed, and gzip records no name or time.
 pack() { # <binary> <name>
   local stage; stage="$(mktemp -d)"; cleanup+=("$stage")
   cp "$1" "$stage/lfm"
+  cp "$root/LICENSE" "$root/THIRD_PARTY_NOTICES.txt" "$stage/"
   chmod 755 "$stage/lfm"
-  touch -t 198001010000 "$stage/lfm"
-  # bsdtar (macOS) would add the file's extended attributes as a second entry (._lfm): none, so the
-  # archive holds exactly one file and stays reproducible.
+  chmod 644 "$stage/LICENSE" "$stage/THIRD_PARTY_NOTICES.txt"
+  touch -t 198001010000 "$stage/lfm" "$stage/LICENSE" "$stage/THIRD_PARTY_NOTICES.txt"
+  # bsdtar (macOS) would add each file's extended attributes as another entry (._lfm): none, so the
+  # archive holds exactly these files and stays reproducible.
   local owner=(--uid 0 --gid 0 --uname root --gname root --no-xattrs --no-mac-metadata)
   if tar --version 2>/dev/null | grep -q GNU; then owner=(--owner=0 --group=0 --numeric-owner); fi
-  COPYFILE_DISABLE=1 tar -cf - "${owner[@]}" -C "$stage" lfm | gzip -n -9 > "$dist/$2.tar.gz"
+  COPYFILE_DISABLE=1 tar -cf - "${owner[@]}" -C "$stage" lfm LICENSE THIRD_PARTY_NOTICES.txt | gzip -n -9 > "$dist/$2.tar.gz"
   (cd "$dist" && "${sha[@]}" "$2.tar.gz" > "$2.tar.gz.sha256")
   say "release: dist/$2.tar.gz"
 }
@@ -94,7 +97,7 @@ linux() { # <arm64|amd64>
     -v "lfm-native-glibc-linux-$arch:/work/native/_prebuilt" \
     -v "$root:/src:ro" "$image" bash -euo pipefail -c '
       # Sources only, named one by one: no build folder a local cargo or editor left in the tree.
-      tar -C /src -cf - dune-project dune lfm.opam bin lib vendor \
+      tar -C /src -cf - dune-project dune lfm.opam THIRD_PARTY_NOTICES.txt bin lib vendor \
           native/dune native/ensure.sh native/emit_flags.sh \
           native/rust/Cargo.toml native/rust/Cargo.lock native/rust/rust-toolchain.toml native/rust/build.rs \
           native/rust/src native/rust/vendor native/rust/assets native/go | tar -xf -
