@@ -679,10 +679,9 @@ let make root =
             :: !findings);
     (* The built-in footer, where Go put it: before the trailing scripts of the body. *)
     let with_footer (p, pg, urls, (out : T.output)) =
-      match p.cfg.footer with
+      match Option.bind p.cfg.footer (Footer.component ~urls) with
       | None -> (p, pg, urls, out, None)
-      | Some f ->
-          let html, css = Footer.component ~urls f in
+      | Some (html, css) ->
           let call = if site then "{{ fox_footer() }}" else html in
           let insert_at =
             match Text.find out.html {|<script type="application/json" id="product-data">|} with

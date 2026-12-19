@@ -128,7 +128,8 @@ the migration handed you:
   paths in the templates.
 - A map a template walks is written in sorted key order, as Go walked it.
 - Go's built-in footer is the `fox_footer` component in a site, or written into a standalone page,
-  with its `footer.css`.
+  with its `footer.css`, without the two credit lines Go locked into it. A footer that held nothing
+  else is gone. lfm writes no credit; a site that wants one writes it into its own footer.
 - `build.browserData` is a `<script type="application/json" id="product-data">` before `</body>`.
 - `build.validation` rule levels and budgets are top-level `rules` and `budgets`; a site's root
   allows the most any page did, so each page only tightens.

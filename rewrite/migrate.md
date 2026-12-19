@@ -95,7 +95,7 @@ lfm skills migrate           the agent's part (printed when a Go project is foun
 | Go | New |
 | --- | --- |
 | `schemaVersion`, `links`, `build.assets`, `footer: false` | dropped |
-| `footer` (the built-in footer) | Go's markup and `footer.css` rendered from it: the `fox_footer` component in a site, written into a standalone page, where Go placed it |
+| `footer` (the built-in footer) | Go's markup and `footer.css` rendered from it, without the credit lines Go locked in (none at all when they were all it held): the `fox_footer` component in a site, written into a standalone page, where Go placed it |
 | `build.validation.{rules,budgets,copyBans,copyRequires,copyAllow}` | top-level `rules`, `budgets`, `copyBans`, `copyRequires`, `copyAllow` |
 | `data.<k>` and `data/<k>.json` | top-level `<k>`; a name that is an lfm key (or `externalLinks`) gets a free name with `Data` (`offersData`), and every template read follows it |
 | `data.commerce.offers.<k>` (`checkoutUrlKey` into `urls`) | `offers.<k>` with `checkout` the URL itself |

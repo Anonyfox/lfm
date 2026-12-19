@@ -594,6 +594,11 @@ The built-in footer and its 19 `footer.*` keys go. A site's footer is a componen
 footer exemptions in `perf.budgets`, `concept.fidelity` and `design.mono`: a footer is judged like the
 rest of the page.
 
+No credit is locked or written (decided 2026-12-19): lfm adds no "crafted with lfm" or maker line to
+any page, and `lfm migrate` drops the two Go locked into its footer, since the author never chose
+them; a footer that held only those is not written. A site that wants a credit writes it into its
+footer component like any other text.
+
 ## 4. Links between pages — Decided (2026-12-06)
 
 ### A page's ID is its URL path; links are plain HTML
