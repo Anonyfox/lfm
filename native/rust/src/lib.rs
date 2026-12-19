@@ -17,6 +17,7 @@ mod script;
 mod resource;
 mod css;
 mod deflate;
+mod effects;
 mod frames;
 mod pdf;
 mod book;

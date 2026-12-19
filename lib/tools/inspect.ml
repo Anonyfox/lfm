@@ -112,10 +112,10 @@ let place m c v i =
   let vw, vh = Fr.viewport m in
   let ((x, y, w, h) as b) = S.box c v i in
   match Fr.gap m i with
-  | Some g when g.geometry ->
+  | Some g ->
       Printf.sprintf "in an area lfm cannot lay out exactly yet (%s): its box is unverified"
         g.feature
-  | _ ->
+  | None ->
       if Fr.alpha m i < 0.5 then
         Printf.sprintf "faded: it shows at opacity %.2f with its ancestors" (Fr.alpha m i)
       else if S.get c v i S.Visibility <> "visible" then
@@ -309,17 +309,7 @@ let element_at ~props v i =
     ( Printf.sprintf "%s%s · %s" (label w) (box_text b) where
       :: List.map
            (fun l -> pad ^ l)
-           (values
-           @ (match (ct, Fr.gap m i) with
-             | Some x, _ -> [ contrast_text x ]
-             | None, Some g when not g.geometry ->
-                 [
-                   Printf.sprintf
-                     "in an area lfm cannot paint exactly yet (%s): its contrast is not judged"
-                     g.feature;
-                 ]
-             | None, _ -> [])
-           @ missing),
+           (values @ (match ct with Some x -> [ contrast_text x ] | None -> []) @ missing),
       `Assoc
         ([
            ("width", `String (width_name w));
@@ -365,11 +355,11 @@ let first_screen v =
     (* An unverified box is listed only where it stands, never assumed shown. *)
     let shows () =
       match Fr.gap m i with
-      | Some g when g.geometry ->
+      | Some _ ->
           let vw, vh = Fr.viewport m in
           let x, y, bw, bh = S.box c vr i in
           x < vw && x +. bw > 0. && y < vh && y +. bh > 0. && L.legible m c vr i
-      | _ -> L.on_first_screen m c vr i
+      | None -> L.on_first_screen m c vr i
     in
     if kind && i > !inside && S.rendered c vr i && (not (unseen i)) && shows () then begin
       items := i :: !items;
@@ -384,9 +374,7 @@ let first_screen v =
     Printf.sprintf "  %s%s · %s%s" (Dom.label d i)
       (match announced c i with "" -> "" | a -> " " ^ a)
       (box_text (S.box c vr i))
-      (match Fr.gap m i with
-      | Some g when g.geometry -> " (unverified: " ^ g.feature ^ ")"
-      | _ -> "")
+      (match Fr.gap m i with Some g -> " (unverified: " ^ g.feature ^ ")" | None -> "")
   in
   let lines =
     (screen w ^ ", the first screen:")
@@ -750,8 +738,7 @@ let%test "without a selector: the first screen's headings, ways to act and image
   && Text.contains body "desktop 1440×900, the first screen:"
   && Text.contains body "<a.cta> link \"Get the guide\""
 
-let%test "an inline gradient is the ground its text is judged on; an area lfm cannot paint is named"
-    =
+let%test "an inline gradient is the ground its text is judged on, and so is a filtered one" =
   let body select html = String.concat "\n" (inspect ~select ~widths:[ Phone ] html).body in
   Text.contains
     (body "a"
@@ -761,9 +748,10 @@ let%test "an inline gradient is the ground its text is judged on; an area lfm ca
     "(#333333 on an image or gradient, as dark as #dedede in places), needs 4.5:1"
   && Text.contains
        (body "p"
-          "<!doctype html><html lang=en><title>t</title><p style=\"filter:url(#x)\">Grey words")
-       "in an area lfm cannot paint exactly yet (SVG filters (filter: url())): its contrast is not \
-        judged"
+          "<!doctype html><html lang=en><title>t</title><svg width=0 height=0><filter \
+           id=x><feColorMatrix type=saturate values=0 /></filter></svg><p \
+           style=\"filter:url(#x);color:#333\">Grey words")
+       "(#333333 on an image or gradient, as dark as #ffffff in places), needs 4.5:1"
 
 let%test
     "the first screen: a link without a name says so; an unverified box is listed only where it \

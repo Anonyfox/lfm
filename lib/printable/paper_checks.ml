@@ -118,8 +118,8 @@ let facts =
           | Some _ as g -> g
           | None when S.rendered d ~variant:0 i -> (
               match Lfm_check.Frames.unsupported (fun name -> v i (p_named name)) with
-              | Some (feature, true) -> Some (i, feature)
-              | _ -> None)
+              | Some feature -> Some (i, feature)
+              | None -> None)
           | None -> None)
       done;
       let gapped = Array.make (Array.length paper.sections) false in

@@ -1154,7 +1154,7 @@ Warns when, laid out at 390, 768 or 1440 px wide, a line breaks between a number
 
 Every part of the page is one lfm can lay out and paint, so its checks cover it.
 
-Warns for areas that use what lfm's layout engine does not lay out or paint yet (subgrid, a 3D perspective, multi-column layout, SVG filters through filter: url()), naming the element and the feature. The layout, contrast and frame checks leave those areas out rather than judge them on wrong geometry, so nothing there is verified. Check them by eye in a browser at phone and desktop width, or reach the same design without the feature; the warning goes once lfm covers it.
+Warns for areas that use what lfm's layout engine does not lay out yet (subgrid, a 3D perspective, multi-column layout), naming the element and the feature. The layout, contrast and frame checks leave those areas out rather than judge them on wrong geometry, so nothing there is verified. Check them by eye in a browser at phone and desktop width, or reach the same design without the feature; the warning goes once lfm covers it.
 
 ## lfm
 
@@ -2084,7 +2084,7 @@ Errors when the template prints text or an element outside a top-level <section>
 
 The PDF shows every page as it was checked.
 
-Errors when the written PDF, rendered back, shows a page visibly otherwise than lfm laid it out and checked it: something the page's CSS uses prints differently (a filter, a mask, a background pattern). The buyer would get another page than the one checked. Do without that effect on the page named, or report it to lfm with the printable. Also errors when the PDF would not be accessible as PDF/UA-1 requires: a character no font of the printable draws, a heading or a link without text, an image without alternative text.
+Errors when the written PDF, rendered back, shows a page visibly otherwise than lfm laid it out and checked it: something the page's CSS uses prints differently (a mask, a background pattern). The buyer would get another page than the one checked. Do without that effect on the page named, or report it to lfm with the printable. Also errors when the PDF would not be accessible as PDF/UA-1 requires: a character no font of the printable draws, a heading or a link without text, an image without alternative text.
 
 ### `printable.refs` (error)
 

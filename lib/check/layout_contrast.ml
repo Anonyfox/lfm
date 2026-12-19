@@ -96,6 +96,12 @@ let measure ~all c : (int, contrast) Hashtbl.t =
         in
         (* An element's ink and the ratio its text needs, once however many runs it has. *)
         let inks = Hashtbl.create 64 in
+        (* The colour filters show an element's ink in, where they change it. *)
+        let tints = Hashtbl.create 8 in
+        Array.iter
+          (fun (t : Lfm_native.Style.text) ->
+            Array.iter (fun (el, c) -> Hashtbl.replace tints el c) t.inks)
+          (Styles.texts c v);
         let ink el =
           match Hashtbl.find_opt inks el with
           | Some x -> x
@@ -106,7 +112,12 @@ let measure ~all c : (int, contrast) Hashtbl.t =
                 | None -> false
               in
               let x =
-                match colour v el Styles.Color 0 with
+                let painted =
+                  match Hashtbl.find_opt tints el with
+                  | Some (r, g, b, a) -> Some (C.of_srgb r g b a)
+                  | None -> colour v el Styles.Color 0
+                in
+                match painted with
                 | Some fg when not transparent_fill ->
                     let fg = { fg with alpha = fg.alpha *. Frames.alpha m el } in
                     let size = Value.px0 (get el Styles.Font_size) *. Styles.scale c v el in

@@ -135,3 +135,7 @@ taffy = { path = "vendor/taffy" }
 stylo_taffy = { path = "vendor/stylo_taffy" }
 # blitz-paint with a switch that leaves text out, to measure the ground under it (lfm's patch).
 blitz-paint = { path = "vendor/blitz-paint" }
+# resvg with its filter engine public: lfm runs every filter graph a layer carries on it (lfm's patch).
+resvg = { path = "vendor/resvg" }
+# anyrender_svg with its usvg-to-graph conversion public, for CSS `filter: url(#id)` (lfm's patch).
+anyrender_svg = { path = "vendor/anyrender_svg" }

@@ -196,7 +196,7 @@ fn paint(brush: &anyrender::Paint, brush_transform: Option<Affine>, alpha: f32) 
 }
 
 /// A premultiplied RGBA pixel made straight.
-fn unpremultiply(p: &mut [u8]) {
+pub(crate) fn unpremultiply(p: &mut [u8]) {
     let a = p[3] as u32;
     if a > 0 && a < 255 {
         for c in &mut p[..3] { *c = ((*c as u32 * 255 + a / 2) / a).min(255) as u8; }
@@ -288,6 +288,7 @@ pub(crate) fn without_soft_hyphens(t: blitz_paint::RunText) -> (blitz_paint::Run
 /// over the next page); text is not, so a descender or an accent that reaches past its line box is
 /// never shaved off.
 pub(crate) fn replay(s: &mut Surface, rec: Recorder, shared: &mut Shared, alt: &dyn Fn(NodeId) -> bool, cut: Option<(f64, f64)>) -> Replayed {
+    let rec = filters_painted(rec, alt);
     let mut marked = Vec::new();
     let mut figures = rec.figures.into_iter();
     let mut untexted = 0;
@@ -475,6 +476,64 @@ pub(crate) fn replay(s: &mut Surface, rec: Recorder, shared: &mut Shared, alt: &
     }
     for n in layers.into_iter().rev() { for _ in 0..n { s.pop(); } }
     Replayed { marked, untexted, misplaced }
+}
+
+/// The recording with each filtered layer painted as images, as the screen paints them (see
+/// [`crate::effects`]), at three device pixels per CSS pixel, as Krilla has no filters. The text
+/// such a layer held stays, drawn invisibly over its image, so it is still found, copied and read
+/// aloud; the image is the figure of the first image or drawing in it that has alternative text.
+fn filters_painted(rec: Recorder, alt: &dyn Fn(NodeId) -> bool) -> Recorder {
+    if !rec.scene.commands.iter().any(|c| matches!(c, RenderCommand::PushLayer(l) if crate::effects::filters(l))) { return rec; }
+    fn walk(cmds: &[RenderCommand], all: &[RenderCommand], base: usize, figures: &mut std::vec::IntoIter<Option<NodeId>>, alt: &dyn Fn(NodeId) -> bool, out: &mut Vec<RenderCommand>, figs: &mut Vec<Option<NodeId>>) {
+        const DENSITY: f64 = 3.0;
+        let view = kurbo::Rect::new(-1e4, -1e4, 1e5, 1e6);
+        let mut i = 0;
+        while i < cmds.len() {
+            match &cmds[i] {
+                RenderCommand::PushLayer(l) if crate::effects::filters(l) => {
+                    let end = crate::effects::closing(cmds, i);
+                    let inner = &cmds[i + 1..end.min(cmds.len())];
+                    out.push(RenderCommand::PushLayer(anyrender::recording::LayerCommand { filter: None, backdrop_filter: None, ..l.clone() }));
+                    if let Some(img) = l.backdrop_filter.as_deref().and_then(|f| crate::effects::under(&all[..base + i], l, f, view, DENSITY)) {
+                        out.push(img);
+                        figs.push(None);
+                    }
+                    match l.filter.as_deref() {
+                        Some(f) => {
+                            let drawn = inner.iter().filter(|c| matches!(c, RenderCommand::Fill(_) | RenderCommand::Stroke(_))).count();
+                            let figure = figures.by_ref().take(drawn).flatten().find(|&n| alt(n));
+                            let flat = crate::effects::flatten(inner, view, DENSITY);
+                            if let Some(img) = crate::effects::filtered(&flat, l.transform, f, view, DENSITY) {
+                                out.push(img);
+                                figs.push(figure);
+                            }
+                            let runs: Vec<RenderCommand> = inner.iter().filter(|c| matches!(c, RenderCommand::GlyphRun(_))).cloned().collect();
+                            if !runs.is_empty() {
+                                out.push(RenderCommand::PushLayer(anyrender::recording::LayerCommand {
+                                    fill: peniko::Fill::NonZero, blend: peniko::BlendMode::default(), alpha: 0.0, transform: Affine::IDENTITY,
+                                    clip: view.to_path(0.1), filter: None, backdrop_filter: None,
+                                }));
+                                out.extend(runs);
+                                out.push(RenderCommand::PopLayer);
+                            }
+                        }
+                        None => walk(inner, all, base + i + 1, figures, alt, out, figs),
+                    }
+                    out.push(RenderCommand::PopLayer);
+                    i = end + 1;
+                }
+                c => {
+                    if matches!(c, RenderCommand::Fill(_) | RenderCommand::Stroke(_)) { figs.push(figures.next().flatten()); }
+                    out.push(c.clone());
+                    i += 1;
+                }
+            }
+        }
+    }
+    let mut figures = rec.figures.into_iter();
+    let (mut out, mut figs) = (Vec::with_capacity(rec.scene.commands.len()), Vec::new());
+    walk(&rec.scene.commands, &rec.scene.commands, 0, &mut figures, alt, &mut out, &mut figs);
+    Recorder { scene: Scene { tolerance: rec.scene.tolerance, commands: out }, texts: rec.texts, figures: figs }
 }
 
 /// What Krilla writes a PDF with: tagged, and for a document a reader reads on screen (a
@@ -1069,6 +1128,28 @@ mod tests {
         for alt in ["A jar of oats on a shelf", "A wooden spoon"] {
             assert!(pdf.contains(alt), "the PDF lacks the alt text {alt}");
         }
+        for (k, p) in out.proof.iter().enumerate() { assert!(*p < 0.01, "page {k} differs on {:.2} % of its area", p * 100.0); }
+    }
+
+    /// A filtered element prints as the screen paints it (the proof compares the two): its
+    /// filter's result as an image, the image its figure when it shows one with alternative text,
+    /// and its words kept as text over it.
+    #[test]
+    fn filtered_elements_print_as_painted_and_keep_their_text_and_figures() {
+        let png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+        let html = format!(r##"<!doctype html><html lang="en"><head><style>body{{margin:0;font:14px sans-serif}} body>section{{width:210mm;height:297mm;padding:0}}</style></head><body><section><h1 style="margin:0;height:40mm;background:#00f;color:#ff0;filter:grayscale(1)">Daily log</h1><div style="filter:blur(1px)"><img src="{png}" alt="A jar of oats" style="width:20mm;height:20mm"></div></section></body></html>"##);
+        let out = print_one(&html);
+        assert_eq!(out.error, None);
+        assert_eq!(out.untexted, 0);
+        assert_eq!(out.misplaced, 0);
+        let pages = raster_rgb(&out.pdf, Some(&[0]), 1.0).unwrap();
+        let (w, _, rgb) = &pages[0];
+        let at = (20 * *w as usize + 400) * 3;
+        let (r, g, b) = (rgb[at], rgb[at + 1], rgb[at + 2]);
+        assert!(r == g && g == b && r < 40, "the grey band printed as rgb({r}, {g}, {b})");
+        let pdf = String::from_utf8_lossy(&out.pdf);
+        assert_eq!(pdf.matches("/Figure").count(), 1);
+        assert!(pdf.contains("A jar of oats"));
         for (k, p) in out.proof.iter().enumerate() { assert!(*p < 0.01, "page {k} differs on {:.2} % of its area", p * 100.0); }
     }
 

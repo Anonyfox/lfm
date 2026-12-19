@@ -63,7 +63,14 @@ type run = {
   ground : (float * float * float) option;
 }
 
-type text = { root : int; text : string; lines : (int * int) array; runs : run array }
+type text = {
+  root : int;
+  text : string;
+  lines : (int * int) array;
+  runs : run array;
+  inks : (int * (float * float * float * float)) array;
+}
+
 type glyph = { el : int; first : string; drawn : string; chars : string }
 
 type doc = {
@@ -257,7 +264,17 @@ let read ~variants s =
                   let ground = if lo < 0. then None else Some (lo, mid, hi) in
                   { start; stop; owner; line; x; y; w; h; ground })
             in
-            { root; text; lines; runs }))
+            let inks =
+              Array.init (count 20) (fun _ ->
+                  let el = u32 () in
+                  if el >= elements then malformed "an ink of no element";
+                  let r = f32 () in
+                  let g = f32 () in
+                  let b = f32 () in
+                  let a = f32 () in
+                  (el, (r, g, b, a)))
+            in
+            { root; text; lines; runs; inks }))
   in
   let glyphs =
     List.init (count 16) (fun _ ->
@@ -655,6 +672,7 @@ let realign d ~from ~names =
                t with
                root = moved t.root;
                runs = Array.map (fun r -> { r with owner = moved r.owner }) t.runs;
+               inks = Array.map (fun (el, c) -> (moved el, c)) t.inks;
              }))
         d.texts;
   }

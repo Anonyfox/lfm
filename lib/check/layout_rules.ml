@@ -399,6 +399,25 @@ let%test "contrast: table rows and columns paint behind their cells" =
            style=\"color:#fff\">white on a light column</td></tr></table>")
        "layout.contrast" "(#ffffff on #eeeeee)"
 
+let%test "contrast: filters judged as painted, the ink and its ground both through them" =
+  (* An inverted box: black on white painted as white on black, which reads. *)
+  quiet
+    (page
+       "<h1>Title</h1><div style=\"filter:invert(1);background:#fff;padding:20px\"><p \
+        style=\"color:#000\">inverted words</p></div>")
+    "layout.contrast"
+  (* Grey made near white over white: unreadable, though its CSS colour reads. *)
+  && says
+       (page "<h1>Title</h1><p style=\"color:#777;filter:brightness(2.2)\">washed out words</p>")
+       "layout.contrast" "on an image or gradient"
+  (* An SVG filter named by CSS: the colour matrix turns red ink white. *)
+  && says
+       (page
+          "<h1>Title</h1><svg width=0 height=0><filter id=w><feColorMatrix type=matrix values=\"0 \
+           0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 1 0\" /></filter></svg><p \
+           style=\"color:#c00;filter:url(#w)\">whitened words</p>")
+       "layout.contrast" "#ffffff on"
+
 let%test "contrast: over gradients and images, the painted ground with the text left out" =
   says
     (page
@@ -419,19 +438,18 @@ let%test "contrast: over gradients and images, the painted ground with the text 
        "layout.contrast"
 
 let%test
-    "unverified: subgrid, perspective, multi-column layout and SVG filters are named, and left out \
-     of the checks" =
+    "unverified: subgrid, perspective and multi-column layout are named, and left out of the \
+     checks; filters are painted, so judged" =
   says
     (page
        "<h1>Title</h1><div style=\"display:grid;grid-template-columns:100px 200px\"><div \
         class=cards style=\"display:grid;grid-column:1/3;grid-template-columns:subgrid\"><p \
         style=\"width:900px\">wide inside the subgrid</p></div></div><div class=flip \
         style=\"perspective:600px\">x</div><div class=rules \
-        style=\"columns:2\"><p>a</p><p>b</p></div><img alt=a style=\"filter:url(#warp)\" width=10 \
-        height=10>")
+        style=\"columns:2\"><p>a</p><p>b</p></div>")
     "layout.unverified"
     "<div.cards> uses subgrid; <div.flip> uses 3D perspective; <div.rules> uses multi-column \
-     layout (columns); <img> uses SVG filters"
+     layout (columns)"
   && quiet
        (page
           "<h1>Title</h1><div style=\"display:grid;grid-template-columns:100px 200px\"><div \
@@ -439,7 +457,10 @@ let%test
            style=\"width:900px\">wide inside the subgrid</p></div></div>")
        "layout.overflow"
   && quiet
-       (page "<h1>Title</h1><p>An ordinary page.</p><div style=\"transform:translateZ(0)\">z</div>")
+       (page
+          "<h1>Title</h1><p>An ordinary page.</p><div \
+           style=\"transform:translateZ(0)\">z</div><img alt=a style=\"filter:url(#warp) \
+           blur(2px)\" width=10 height=10>")
        "layout.unverified"
 
 let%test

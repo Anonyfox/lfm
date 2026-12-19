@@ -305,6 +305,10 @@ type text = {
   text : string;  (** What it reads, white space collapsed; an inline box is U+FFFC. *)
   lines : (int * int) array;  (** Each line's byte range in [text], top to bottom. *)
   runs : run array;
+  inks : (int * (float * float * float * float)) array;
+      (** The elements owning runs here whose filters (their own and the boxes' around them) show
+          their ink in another colour than their [color]: that colour, straight sRGB RGBA from 0 to
+          1. *)
 }
 (** An inline root's text as laid out: where its lines break and where each piece shows. *)
 

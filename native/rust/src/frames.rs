@@ -132,7 +132,15 @@ pub(crate) fn pixels(doc: &mut HtmlDocument, w: u32, h: u32, scale: f64, scroll:
     let mut renderer = RENDERER.take().unwrap_or_else(|| anyrender_vello_cpu::VelloCpuImageRenderer::new(pw, ph));
     renderer.resize(pw, ph);
     let mut rgba = vec![0u8; (pw as usize) * (ph as usize) * 4];
-    renderer.render(|sc| blitz_paint::paint_scene(sc, doc, scale, pw, ph, 0, 0), &mut rgba);
+    if crate::effects::wanted(doc) {
+        // Filters are painted from a recording, each filtered layer on its own.
+        let mut rec = anyrender::recording::Scene::new();
+        blitz_paint::paint_scene(&mut rec, doc, scale, pw, ph, 0, 0);
+        let flat = crate::effects::flatten(&rec.commands, kurbo::Rect::new(0.0, 0.0, pw as f64, ph as f64), 1.0);
+        renderer.render(|sc| crate::effects::replay(&flat, sc, kurbo::Affine::IDENTITY), &mut rgba);
+    } else {
+        renderer.render(|sc| blitz_paint::paint_scene(sc, doc, scale, pw, ph, 0, 0), &mut rgba);
+    }
     // A page's images are its own: their conversions go with it.
     renderer.clear_image_cache();
     RENDERER.set(Some(renderer));

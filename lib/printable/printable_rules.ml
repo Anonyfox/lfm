@@ -167,11 +167,11 @@ let proof =
   Rule.define "printable.proof" "The PDF shows every page as it was checked."
     ~help:
       "Errors when the written PDF, rendered back, shows a page visibly otherwise than lfm laid it \
-       out and checked it: something the page's CSS uses prints differently (a filter, a mask, a \
-       background pattern). The buyer would get another page than the one checked. Do without that \
-       effect on the page named, or report it to lfm with the printable. Also errors when the PDF \
-       would not be accessible as PDF/UA-1 requires: a character no font of the printable draws, a \
-       heading or a link without text, an image without alternative text."
+       out and checked it: something the page's CSS uses prints differently (a mask, a background \
+       pattern). The buyer would get another page than the one checked. Do without that effect on \
+       the page named, or report it to lfm with the printable. Also errors when the PDF would not \
+       be accessible as PDF/UA-1 requires: a character no font of the printable draws, a heading \
+       or a link without text, an image without alternative text."
 
 (* Go lfm's printable IDs: the shared deliverable rules; the plan now lives in lfm.json. *)
 let () =

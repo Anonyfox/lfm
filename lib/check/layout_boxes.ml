@@ -416,7 +416,7 @@ let broken_check =
 (* ── Tests ── *)
 
 let%test "split: matched only on lines that break, with the boundaries of the original" =
-  let t lines text = { Lfm_native.Style.root = 0; text; lines; runs = [||] } in
+  let t lines text = { Lfm_native.Style.root = 0; text; lines; runs = [||]; inks = [||] } in
   let one = t [| (0, 7); (7, 8) |] "49 € x" in
   (* "49 €" spans bytes 0..6 ("€" is three bytes), line one ends after the space. *)
   breaks (t [| (0, 3); (3, 6) |] "49 €") ~units:[ (0, 6) ] ~compounds:[] ~letters:[ (0, 1); (1, 2) ]

@@ -645,41 +645,52 @@ impl<'dom, 'a> BlitzDomPainter<'dom, 'a> {
                 let unscrolled_transform = cx.transform;
 
                 let border_box = cx.frame.border_box_path().bounding_box();
-                let filter = convert_filters(&effects.filter.0, border_box).map(Arc::new);
+                // lfm: `currentColor` in a `drop-shadow()` and `url(#id)` filters resolve.
+                let current_color = styles.clone_color();
+                let filter = convert_filters(&effects.filter.0, border_box, &current_color, self.dom)
+                    .map(Arc::new);
                 let backdrop_filter =
-                    convert_filters(&effects.backdrop_filter.0, border_box).map(Arc::new);
+                    convert_filters(&effects.backdrop_filter.0, border_box, &current_color, self.dom)
+                        .map(Arc::new);
 
-                // Adjust effect layer clip by filter expansion area
-                //
-                // Returns a rectangle centered at the origin representing how much the filter
-                // expands the processing region in each direction. The rect coordinates are:
-                // - x0: negative left expansion
-                // - y0: negative top expansion
-                // - x1: positive right expansion
-                // - y1: positive bottom expansion
-                let filter_expansion_area = filter
+                // lfm: what a filter draws shows over its whole filter region (an SVG filter's
+                // own, or the box grown by what its functions reach), so the effect layer clips
+                // to that and the border box.
+                let effect_layer_clip = filter
                     .as_ref()
-                    .map(|f| f.expansion_rect())
-                    .unwrap_or(Rect::ZERO);
-
-                let mut effect_layer_clip = border_box;
-                effect_layer_clip.x0 += filter_expansion_area.x0;
-                effect_layer_clip.y0 += filter_expansion_area.y0;
-                effect_layer_clip.x1 += filter_expansion_area.x1;
-                effect_layer_clip.y1 += filter_expansion_area.y1;
+                    .and_then(|f| f.nodes().iter().map(|n| n.region).reduce(|a, b| a.union(b)))
+                    .map_or(border_box, |region| region.union(border_box));
 
                 // Opacity/Filter layer if box has opacity or a filter.
                 // Clipped to border-box as it needs to include the background and borders.
-                self.layer_manager.maybe_with_layer(
-                    scene,
-                    has_opacity || filter.is_some() || backdrop_filter.is_some(),
-                    BlendMode::default(),
-                    opacity,
-                    cx.transform,
-                    &effect_layer_clip,
-                    filter,
-                    backdrop_filter,
-                    |scene| {
+                // lfm: a backdrop filter shows within the border box's rounded corners, as
+                // browsers clip it.
+                let effect_layer_used = has_opacity || filter.is_some() || backdrop_filter.is_some();
+                let effect_layer_pushed = match (backdrop_filter.is_some() && filter.is_none())
+                    .then(|| cx.frame.border_box_path())
+                {
+                    Some(rounded) => self.layer_manager.maybe_push_layer(
+                        scene,
+                        effect_layer_used,
+                        BlendMode::default(),
+                        opacity,
+                        cx.transform,
+                        &rounded,
+                        filter,
+                        backdrop_filter,
+                    ),
+                    None => self.layer_manager.maybe_push_layer(
+                        scene,
+                        effect_layer_used,
+                        BlendMode::default(),
+                        opacity,
+                        cx.transform,
+                        &effect_layer_clip,
+                        filter,
+                        backdrop_filter,
+                    ),
+                };
+                {
                         if paints_own_box {
                             cx.draw_background(scene);
                             cx.draw_inset_box_shadow(scene);
@@ -744,8 +755,9 @@ impl<'dom, 'a> BlitzDomPainter<'dom, 'a> {
                             cx.transform = unscrolled_transform;
                             cx.draw_scrollbars(scene);
                         }
-                    },
-                );
+                }
+                self.layer_manager
+                    .maybe_pop_layer(scene, effect_layer_pushed);
 
                 // Apply the CSS `mask` (if any) to the content drawn above
                 cx.transform = unscrolled_transform;

@@ -179,3 +179,20 @@ fn process_custom_widget_node(
 
     Some(widget_scene)
 }
+
+/// lfm: the filter graph of an element's `filter`, as it paints it over a box of `bounds` (in the
+/// element's own coordinates); `None` without one.
+pub fn element_filter(
+    doc: &BaseDocument,
+    node_id: blitz_dom::NodeId,
+    bounds: kurbo::Rect,
+) -> Option<anyrender::Filter> {
+    use blitz_dom::CopyStyleGetters as _;
+    let styles = doc.get_node(node_id)?.primary_styles()?;
+    filters::convert_filters(
+        &styles.get_effects().filter.0,
+        bounds,
+        &styles.clone_color(),
+        doc,
+    )
+}

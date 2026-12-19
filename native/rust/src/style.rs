@@ -30,7 +30,8 @@
 //!   and L byte ranges in the text, run count K and K runs: byte range, owning element, line, and
 //!   x, y, width, height (f32) on the page, then the luminance of the ground under it where that is
 //!   more than flat colours (10th, 50th and 90th percentile of its painted pixels, f32, -1 where not
-//!   measured);
+//!   measured); then ink count I and I inks: an element whose runs filters show in another colour
+//!   than its `color`, and that colour as straight sRGB RGBA from 0 to 1 (f32);
 //! - what first families lack: count M, then each as the element, the family its `font-family`
 //!   names first (declared with `@font-face`), the font that drew instead ("" for lfm's fallback)
 //!   and the characters, as string ids.
@@ -532,6 +533,9 @@ struct RootText {
     /// Per run, the relative luminance of what it stands on, when that is more than flat colours:
     /// the 10th, 50th and 90th percentile of the painted pixels under it; -1 where not measured.
     grounds: Vec<[f32; 3]>,
+    /// The elements owning runs here whose ink filters around them change: each with the colour
+    /// it shows in (see [`filter_inks`]).
+    inks: Vec<(u32, [f32; 4])>,
     /// Characters the element's first family (declared with `@font-face`) has no glyph for, so
     /// another font draws them: owning element, that family, the font that drew them ("" for the
     /// fallback), the characters.
@@ -754,7 +758,7 @@ fn inline_layout(doc: &BaseDocument, ids: &[NodeId], index: &HashMap<NodeId, u32
         let k = owner(root_id);
         if k != u32::MAX {
             let grounds = vec![[-1.0; 3]; runs.len()];
-            texts.push(RootText { root: k, text: text.text.clone(), lines: local.lines.clone(), runs, grounds, misses: local.misses.clone() });
+            texts.push(RootText { root: k, text: text.text.clone(), lines: local.lines.clone(), runs, grounds, inks: Vec::new(), misses: local.misses.clone() });
         }
     }
     (out, texts)
@@ -787,6 +791,45 @@ fn paint_order(doc: &BaseDocument) -> HashMap<NodeId, u32> {
     out
 }
 
+/// The colour each run's ink shows in where filters change it: its element's `color` as the
+/// filters of the element and of the boxes around it, innermost first, make a flat field of it
+/// ([`crate::effects::tint`]). Elements under no filter, or one a flat field cannot say, keep
+/// their `color` and are left out.
+fn filter_inks(doc: &BaseDocument, ids: &[NodeId], parent: &[u32], texts: &mut [RootText]) {
+    use blitz_dom::util::ToColorColor as _;
+    use blitz_dom::CopyStyleGetters as _;
+    let n = ids.len();
+    let filtered: Vec<bool> = ids.iter().map(|&id| {
+        doc.get_node(id).and_then(|nd| nd.primary_styles()).is_some_and(|st| !st.get_effects().filter.0.is_empty())
+    }).collect();
+    if !filtered.contains(&true) { return; }
+    let ink = |el: u32| -> Option<[f32; 4]> {
+        let mut chain = Vec::new();
+        let mut k = el;
+        while (k as usize) < n {
+            if filtered[k as usize] { chain.push(k); }
+            k = parent[k as usize];
+        }
+        if chain.is_empty() { return None; }
+        let mut c = doc.get_node(ids[el as usize])?.primary_styles()?.clone_color().as_color_color().components;
+        for k in chain {
+            let graph = blitz_paint::element_filter(doc, ids[k as usize], kurbo::Rect::new(0.0, 0.0, 100.0, 100.0))?;
+            c = crate::effects::tint(&graph, c)?;
+        }
+        Some(c)
+    };
+    let mut known: HashMap<u32, Option<[f32; 4]>> = HashMap::default();
+    for t in texts.iter_mut() {
+        t.inks.clear();
+        let mut owners: Vec<u32> = t.runs.iter().map(|r| r.2).filter(|&el| (el as usize) < n).collect();
+        owners.sort_unstable();
+        owners.dedup();
+        for el in owners {
+            if let Some(c) = *known.entry(el).or_insert_with(|| ink(el)) { t.inks.push((el, c)); }
+        }
+    }
+}
+
 /// Whether an element paints more than a flat colour where it stands: a background image or
 /// gradient, media, a filter, a backdrop filter or a blend mode.
 fn rich(doc: &BaseDocument, id: NodeId) -> bool {
@@ -811,6 +854,7 @@ struct Laid<'a> { ids: &'a [NodeId], parent: &'a [u32], boxes: &'a [f32], paints
 
 fn measure_grounds(doc: &mut BaseDocument, laid: Laid, texts: &mut [RootText], width: f32, dark_canvas: bool) {
     let Laid { ids, parent, boxes, paints } = laid;
+    filter_inks(doc, ids, parent, texts);
     use anyrender::ImageRenderer;
     const SCALE: f64 = 0.5;
     let n = ids.len();
@@ -864,13 +908,21 @@ fn measure_grounds(doc: &mut BaseDocument, laid: Laid, texts: &mut [RootText], w
     // An opaque pixel's channels are whole numbers: their linear values, once each.
     let lin_u8: [f32; 256] = std::array::from_fn(|v| lin(v as f32));
     blitz_paint::set_paint_text(false);
+    let filtered = crate::effects::wanted(doc);
     for (top, bottom, list) in bands {
         let top = top.max(0.0).floor();
         let pw = ((width as f64) * SCALE).ceil().max(1.0) as u32;
         let ph = (((bottom - top) as f64) * SCALE).ceil().max(1.0) as u32;
         let mut renderer = anyrender_vello_cpu::VelloCpuImageRenderer::new(pw, ph);
         let mut buf = vec![0u8; (pw * ph * 4) as usize];
-        renderer.render(|sc| blitz_paint::paint_region(sc, doc, SCALE, pw, ph, 0.0, top as f64), &mut buf);
+        if filtered {
+            let mut rec = anyrender::recording::Scene::new();
+            blitz_paint::paint_region(&mut rec, doc, SCALE, pw, ph, 0.0, top as f64);
+            let flat = crate::effects::flatten(&rec.commands, kurbo::Rect::new(0.0, 0.0, pw as f64, ph as f64), 1.0);
+            renderer.render(|sc| crate::effects::replay(&flat, sc, kurbo::Affine::IDENTITY), &mut buf);
+        } else {
+            renderer.render(|sc| blitz_paint::paint_region(sc, doc, SCALE, pw, ph, 0.0, top as f64), &mut buf);
+        }
         for (ti, ri, r) in list {
             // The pixels wholly under the run (it hugs its glyphs, so a pixel it only touches shows
             // what is around it); a run thinner than a pixel takes the pixels it touches.
@@ -1622,6 +1674,11 @@ impl Encoded {
                 for ((a, b, el, line, rect), g) in r.runs.into_iter().zip(r.grounds) {
                     for v in [a, b, el, line] { u32s(&mut out, v); }
                     for f in rect.into_iter().chain(g) { out.extend_from_slice(&f.to_le_bytes()); }
+                }
+                u32s(&mut out, r.inks.len() as u32);
+                for (el, c) in r.inks {
+                    u32s(&mut out, el);
+                    for f in c { out.extend_from_slice(&f.to_le_bytes()); }
                 }
             }
         }

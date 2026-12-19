@@ -1,4 +1,4 @@
-type gap = { feature : string; root : int; geometry : bool }
+type gap = { feature : string; root : int }
 
 type t = {
   c : Ctx.t;
@@ -46,23 +46,18 @@ let projective transform =
       | _ -> true)
   | _ -> false
 
-(* What lfm cannot lay out or paint yet, where an element uses it: findings there would be
-   guesses, so the area is reported as unverified instead (6.5). [get] reads a computed value by
-   its CSS name. *)
+(* What lfm cannot lay out yet, where an element uses it: findings there would be guesses, so the
+   area is reported as unverified instead (6.5). [get] reads a computed value by its CSS name. *)
 let unsupported get =
   let starts p prefix = String.starts_with ~prefix (String.trim (get p)) in
   if starts "grid-template-columns" "subgrid" || starts "grid-template-rows" "subgrid" then
-    Some ("subgrid", true)
+    Some "subgrid"
   else if String.trim (get "perspective") <> "none" || projective (get "transform") then
-    Some ("3D perspective", true)
+    Some "3D perspective"
   else if
     let c = String.trim (get "column-count") and w = String.trim (get "column-width") in
     (c <> "" && c <> "auto") || (w <> "" && w <> "auto")
-  then Some ("multi-column layout (columns)", true)
-  else if
-    Lfm_base.Text.contains (get "filter") "url("
-    || Lfm_base.Text.contains (get "backdrop-filter") "url("
-  then Some ("SVG filters (filter: url())", false)
+  then Some "multi-column layout (columns)"
   else None
 
 let unsupported_props =
@@ -73,8 +68,6 @@ let unsupported_props =
     "transform";
     "column-count";
     "column-width";
-    "filter";
-    "backdrop-filter";
   ]
 
 (* The properties {!unsupported} reads, resolved once: their names to the style model's props. *)
@@ -167,7 +160,7 @@ let build c v =
                 Hashtbl.replace gaps row g;
                 g
           in
-          Option.map (fun (feature, geometry) -> { feature; root = i; geometry }) own
+          Option.map (fun feature -> { feature; root = i }) own
       | None -> None);
     let own_paint = Styles.paint c v i in
     paint.(i) <- (if own_paint >= 0 || p < 0 then own_paint else paint.(p));

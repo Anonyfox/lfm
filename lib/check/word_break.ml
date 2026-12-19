@@ -93,7 +93,7 @@ let shown text w =
 (* ── Tests ── *)
 
 let%fixture text s lines : Lfm_native.Style.text =
-  { root = 0; text = s; lines = Array.of_list lines; runs = [||] }
+  { root = 0; text = s; lines = Array.of_list lines; runs = [||]; inks = [||] }
 
 let%fixture words s lines =
   let t = text s lines in
