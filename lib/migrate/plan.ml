@@ -459,10 +459,56 @@ let make root =
        text, so this settles in a few rounds. [inline_set] holds (page, name), ("", name) for
        every page. *)
     let differing = Hashtbl.create 8 in
+    (* Copies that are one component once their links are site paths and what differs is an
+       input: the component's template, and what each page's calls pass. *)
+    let unified = Hashtbl.create 8 in
+    let page_of = Hashtbl.create 16 in
+    List.iter (fun ((_ : project), (pg : page)) -> Hashtbl.replace page_of pg.new_dir pg) placed;
+    let is_page p =
+      let p = match String.index_opt p '#' with Some k -> String.sub p 0 k | None -> p in
+      let p = match String.index_opt p '?' with Some k -> String.sub p 0 k | None -> p in
+      let bare =
+        if String.ends_with ~suffix:"/" p && p <> "/" then String.sub p 0 (String.length p - 1)
+        else p
+      in
+      List.mem bare page_paths
+    in
+    let unite ~args_of uses =
+      let copies =
+        List.filter_map
+          (fun (d, html) ->
+            Option.map
+              (fun (pg : page) ->
+                let resolve h =
+                  match Unify.resolve_path ~base:pg.path h with
+                  | Some p when is_page p -> Some (in_form p)
+                  | _ -> None
+                in
+                (d, in_form pg.path, Unify.links ~resolve html, args_of d))
+              (Hashtbl.find_opt page_of d))
+          uses
+      in
+      if List.length copies <> List.length uses then None
+      else
+        match List.sort_uniq compare (List.map (fun (_, _, h, _) -> h) copies) with
+        | [ one ] ->
+            Some { Unify.template = one; args = List.map (fun (d, _, _, _) -> (d, [])) copies }
+        | _ -> Unify.unify copies
+    in
     let rec settle inline_set round =
       let outs = List.map (translate inline_set) placed in
       if not site then outs
       else begin
+        Hashtbl.reset unified;
+        (* A component another component calls cannot be given the page's values. *)
+        let nested name =
+          List.exists
+            (fun ((_ : project), _, _, (out : T.output)) ->
+              List.exists
+                (fun (c : T.component) -> c.name <> name && Unify.calls name c.html)
+                out.components)
+            outs
+        in
         let texts = Hashtbl.create 32 in
         List.iter
           (fun ((_ : project), (pg : page), _, (out : T.output)) ->
@@ -492,6 +538,26 @@ let make root =
                 match versions with
                 | [ (_, [ _ ]) ] | [] -> ("", name) :: acc
                 | [ _ ] -> acc
+                | _
+                  when (not (nested name))
+                       &&
+                       match
+                         unite
+                           ~args_of:(fun d ->
+                             List.find_map
+                               (fun ((_ : project), (pg : page), _, (out : T.output)) ->
+                                 if pg.new_dir = d then Some (Unify.call_args name out.html)
+                                 else None)
+                               outs
+                             |> Option.value ~default:[])
+                           uses
+                       with
+                       | Some r ->
+                           Hashtbl.replace unified name r;
+                           Hashtbl.remove differing name;
+                           true
+                       | None -> false ->
+                    acc
                 | (_, shared) :: others when List.length shared >= 2 ->
                     let own = List.concat_map snd others in
                     Hashtbl.replace differing name (shared, own);
@@ -515,7 +581,27 @@ let make root =
         else settle (List.sort_uniq compare (inline_set @ more)) (round + 1)
       end
     in
-    let page_outputs = settle [] 0 in
+    let page_outputs =
+      List.map
+        (fun (p, (pg : page), urls, (out : T.output)) ->
+          let html, components =
+            Hashtbl.fold
+              (fun name (r : Unify.result) (html, comps) ->
+                if not (List.exists (fun (c : T.component) -> c.name = name) comps) then
+                  (html, comps)
+                else
+                  ( Unify.add_args name
+                      (Option.value ~default:[] (List.assoc_opt pg.new_dir r.args))
+                      html,
+                    List.map
+                      (fun (c : T.component) ->
+                        if c.name = name then { c with html = r.template } else c)
+                      comps ))
+              unified (out.html, out.components)
+          in
+          (p, pg, urls, { out with html; components }))
+        (settle [] 0)
+    in
     List.iter
       (fun ((_ : project), _, _, (out : T.output)) ->
         List.iter

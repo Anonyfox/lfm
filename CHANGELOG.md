@@ -12,6 +12,8 @@ Notable changes per release. Older releases: https://github.com/Anonyfox/lfm/rel
 
 - `lfm check <url>`, URL inputs of `lfm tools` and `lfm paper cite` fetch through rustls in lfm's Rust engine. Trust roots and proxies are found as before (`SSL_CERT_FILE`, the macOS keychains or the distribution's bundle; `HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY`), and the messages for bad certificates, timeouts and limits read the same. The macOS binary links only the system again (no GMP), and every command, each agent hook included, starts about 1.5 ms sooner.
 
+- `lfm migrate` merges copies of a partial that differ only in which link is marked current (`aria-current` on the link, or a marked `<span>` in its place), in relative links, or in up to four values: one component in `_shared/`, called with `current=page.path` and each page's values. A site footer copied into 21 pages by a sync script becomes one component. The proof now compares a relative link by the page it reaches.
+
 - Feeds: `"feed": true` in a page's `lfm.json` writes an Atom feed of its child pages at `feed.xml` in its folder, newest `updated` first, and links it from the page's head. Each child needs `updated`. The compile report counts the feeds.
 
 - Mixed sites: `mounts` in `lfm-root.json` names paths of the host lfm does not build. `{"/docs/": {"folder": "../docs/dist"}}` ships a folder there as it is, its pages valid link targets and in the sitemap; `{"/app/": {"sitemap": "/app/sitemap.xml"}}` is a route another server answers, so links under it pass and robots.txt lists its sitemap. `lfm check` of the output leaves the mounted pages out and says so.

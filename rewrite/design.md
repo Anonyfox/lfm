@@ -2155,6 +2155,19 @@ unless the template links a feed itself, and the compile report counts the feeds
 base URL or without children is `config.invalid` at its key, a child without `updated` at its
 `lfm.json`. Atom only: every reader takes it, and it requires the ids and dates RSS leaves loose.
 
+`lfm migrate` merges copies of a partial (decided 2026-12-19). Each copy's relative links that land
+on a site page are resolved against the copy's page and written as site paths. Copies then equal are
+one component. Otherwise, copies with the same element structure are unified position by position:
+`aria-current` that sits exactly on the link to the copy's own page becomes
+`{% if current == "/x/" %}aria-current="page"{% endif %}` with a `current` input every page passes
+as `page.path`; a link that one page replaces with a marked element (`<span aria-current="page">`)
+becomes `{% if current == … %}<span …>…</span>{% else %}<a …>…</a>{% endif %}`. A link printed
+from an input compares with the value the calls pass, and a page whose copy did not read that input
+is given it. Each other attribute value or text that differs becomes an input (at most four)
+each page passes as a string. A component another component calls is not merged, since its caller
+has no page values. The rest keep today's `migrate.variant`. The proof compares a relative link that
+lands on a site page by the page it reaches.
+
 ### Next steps and deploy notes — Decided (2026-12-06)
 
 Carry over: the deliverable sequence in the next-step logic, the Google master step, `listing.md` steps,
@@ -5231,5 +5244,5 @@ each host several libraries; C libraries build alongside them (section 10).
    - ~~*Mixed sites*~~: Decided with the owner and built 2026-12-19: `mounts` in `lfm-root.json`
      (section 6.2). `_shared/` components for HTML lfm did not build stay out: the other build
      would still need its own loader, so lfm would gain an output format without removing it.
-   - *`lfm migrate`*: variants of a partial that differ only in `aria-current` or URLs stay per page
-     with `migrate.variant`; they could become one component with inputs.
+   - ~~*`lfm migrate` variants*~~: Decided with the owner and built 2026-12-19: copies of one
+     structure become one component with inputs (section 7).

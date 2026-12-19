@@ -51,10 +51,13 @@ let variant =
   Rule.define "migrate.variant" ~severity:Severity.Warning
     "Copies of one partial across pages are one component."
     ~help:
-      "Warns when copies of a partial differ between pages after translation: the version most \
-       pages share becomes the shared component, and each page whose copy differs keeps its own \
-       copy written into the page; the finding names those pages. Make them call the shared \
-       component, passing what differs as inputs, and remove the copies."
+      "Warns when copies of a partial differ between pages after translation in ways migrate \
+       cannot merge. Copies that differ only in which link is marked current (aria-current on it, \
+       or a marked element in its place), in relative links, or in up to four attribute values or \
+       texts become one component with those as inputs; copies whose element structure differs do \
+       not. Then the version most pages share becomes the shared component, and each page whose \
+       copy differs keeps its own copy written into the page; the finding names those pages. Make \
+       them call the shared component, passing what differs as inputs, and remove the copies."
 
 let write =
   Rule.define "migrate.write" "lfm migrate --write changes only what git can undo."

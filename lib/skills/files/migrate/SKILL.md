@@ -29,7 +29,11 @@ It writes nothing. Read the whole report:
 
 - **pages**: each page's URL path and its folder before and after. Several projects become one site,
   placed by URL; a folder that holds other things too gets the site in `web/`, `site/` or `www/`.
-- **shared components**: partials that read the same on several pages, now in `_shared/`.
+- **shared components**: partials that read the same on several pages, now in `_shared/`. Copies
+  that differ only in which link is marked current (`aria-current` on it, or a marked `<span>` in
+  its place), in relative links, or in a few values
+  become one component too: it takes `current` and those values as inputs, and each page passes
+  `current=page.path` and its own values.
 - **kept**: files that are not lfm's (notes, QA folders, scripts). They stay where they are.
 - **rule levels dropped**: levels for rules lfm no longer has.
 - **findings**, and how many pages were compared with their old output.
@@ -108,9 +112,9 @@ the migration handed you:
 2. **Kept files.** Each is the author's, not lfm's. Delete what is junk (old QA screenshots, review
    copies, Go-era notes about the build), keep what is still used, and update docs that name Go
    paths.
-3. **`migrate.variant`.** A partial whose copies differ, usually because a script wrote each page's
-   values into its copy (its own URL marked current, its own heading). Make one component that reads
-   them (`page.path`, its inputs) and call it from every page.
+3. **`migrate.variant`.** A partial whose copies differ in their structure, or in more than four
+   values, so migrate could not merge them. Make one component that takes what differs as inputs
+   (`current=page.path` for the page's own link) and call it from every page.
 4. **`migrate.deliverable`.** Decisions only the owner can make, such as a product Go sold both on
    the page and in shops. Make each one as the message says.
 5. **Skills.** Run `lfm skills install` so agents read this lfm's guides.

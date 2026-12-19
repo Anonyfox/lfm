@@ -99,7 +99,7 @@ let landmarks =
   [ "header"; "nav"; "main"; "footer"; "h1"; "h2"; "h3"; "form"; "button"; "select"; "textarea" ]
 
 (* A page body as a visitor meets it: words, links, media, controls and landmarks, in order. *)
-let signature ~origin_ (nodes : Lfm_html.Html.node list) =
+let signature ?(page = fun _ -> None) ~origin_ (nodes : Lfm_html.Html.node list) =
   let out = ref [] in
   let add t = out := t :: !out in
   let rec go = function
@@ -117,7 +117,8 @@ let signature ~origin_ (nodes : Lfm_html.Html.node list) =
         else begin
           if List.mem name landmarks then add ("<" ^ name ^ ">");
           (match (name, attr "href") with
-          | "a", Some h -> add ("a " ^ normal_href ~origin_ h)
+          | "a", Some h ->
+              add ("a " ^ normal_href ~origin_ (Option.value ~default:h (page (String.trim h))))
           | _ -> ());
           (match (name, attr "src") with
           | ("img" | "source" | "video" | "iframe"), Some s ->
@@ -297,7 +298,26 @@ let prove (p : Plan.t) =
                       incr compared;
                       match (parse old_html, parse new_html) with
                       | Some a, Some b -> (
-                          let sa = signature ~origin_ a and sb = signature ~origin_ b in
+                          (* A relative link that lands on one of the site's pages is that page,
+                             written either way. *)
+                          let page h =
+                            match Unify.resolve_path ~base:pg.path h with
+                            | Some r ->
+                                let bare =
+                                  match String.index_opt r '#' with
+                                  | Some k -> String.sub r 0 k
+                                  | None -> r
+                                in
+                                if
+                                  List.exists
+                                    (fun (q : Plan.page) ->
+                                      normal_href ~origin_ q.path = normal_href ~origin_ bare)
+                                    p.pages
+                                then Some r
+                                else None
+                            | None -> None
+                          in
+                          let sa = signature ~page ~origin_ a and sb = signature ~page ~origin_ b in
                           match first_difference sa sb with
                           | None -> ()
                           | Some i ->
@@ -534,3 +554,64 @@ let%test "media compare by stem: lfm's size and hash suffixes, Go's widths" =
   media_name "/_assets/hof-breit-768-768-972bda9776.webp" = "hof-breit.webp"
   && media_name "assets/images/hof-breit-768.webp?v=2" = "hof-breit.webp"
   && media_name "seite-01.webp" = "seite.webp"
+
+let%test
+    "copies of a partial that differ in aria-current and relative links become one component \
+     called with the page's path, proven against Go's output [budget 1500ms: a site compiled in \
+     memory]" =
+  Lfm_testkit.with_temp_dir "migrate-unify" (fun dir ->
+      let put path text =
+        Fs.mkdir_p (Filename.dirname (dir / path));
+        Out_channel.with_open_bin (dir / path) (fun oc -> output_string oc text)
+      in
+      let nav ~here links =
+        "<nav>"
+        ^ String.concat " "
+            (List.map
+               (fun (href, label, target) ->
+                 Printf.sprintf {|<a href="%s"%s>%s</a>|} href
+                   (if target = here then {| aria-current="page"|} else "")
+                   label)
+               links)
+        ^ "</nav>"
+      in
+      let project folder url here links =
+        let d = if folder = "" then "" else folder ^ "/" in
+        put (d ^ "lfm.json")
+          (Printf.sprintf
+             {|{"title": "%s", "description": "A page.", "url": "https://s.dev%s", "language": "en"}|}
+             here url);
+        put (d ^ "partials/header.html.tmpl") (nav ~here links);
+        put (d ^ "index.html.tmpl")
+          {|<!doctype html><html lang="en"><head><meta charset="utf-8"><title>{{.title}}</title></head><body>{{template "partials/header.html.tmpl" .}}<main><h1>{{.title}}</h1></main></body></html>|};
+        put (d ^ "output/index.html")
+          (Printf.sprintf
+             {|<!doctype html><html lang="en"><head><meta charset="utf-8"><title>%s</title></head><body>%s<main><h1>%s</h1></main></body></html>|}
+             here (nav ~here links) here)
+      in
+      project "home" "/" "Home"
+        [ ("./", "Home", "Home"); ("kits/", "Kits", "Kits"); ("about/", "About", "About") ];
+      project "kits" "/kits/" "Kits"
+        [ ("../", "Home", "Home"); ("./", "Kits", "Kits"); ("../about/", "About", "About") ];
+      project "about" "/about/" "About"
+        [ ("../", "Home", "Home"); ("../kits/", "Kits", "Kits"); ("./", "About", "About") ];
+      match Plan.make dir with
+      | Error _ -> false
+      | Ok p ->
+          let proof = prove p in
+          let written suffix =
+            List.filter_map
+              (fun (path, s) -> if Filename.check_suffix path suffix then Some s else None)
+              p.writes
+          in
+          let header = written "header.html" in
+          let pages = written "page.html" in
+          (not
+             (List.exists
+                (fun (d : Diagnostic.t) -> Rule_id.to_string d.rule = "migrate.variant")
+                p.findings))
+          && proof.ran && proof.findings = [] && proof.compared = 3
+          && List.length header = 1
+          && List.for_all (fun s -> Text.contains s "{% if current == \"/kits/\" %}") header
+          && List.length pages = 3
+          && List.for_all (fun s -> Text.contains s "header(current=page.path)") pages)
