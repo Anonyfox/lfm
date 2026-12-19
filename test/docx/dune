@@ -1,0 +1,25 @@
+; rdocx, an independent .docx reader, as a test oracle (spec/design.md 6.6, layer 4): lfm's
+; document tests ask it to read every package the writer makes. Built for tests only, never in
+; the release profile, so the binary lfm ships carries none of it.
+
+(rule
+ (enabled_if
+  (<> %{profile} release))
+ (target rdocx)
+ (deps
+  ../../native/rust/rust-toolchain.toml
+  ../../native/rust/docx-oracle/Cargo.toml
+  ../../native/rust/docx-oracle/Cargo.lock
+  (source_tree ../../native/rust/docx-oracle/src))
+ (action
+  (progn
+   (chdir
+    ../../native/rust/docx-oracle
+    (run
+     cargo
+     build
+     --offline
+     --locked
+     --target-dir
+     ../../../test/docx/cargo))
+   (run cp cargo/debug/lfm-docx-oracle %{target}))))

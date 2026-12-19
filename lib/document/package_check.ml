@@ -163,8 +163,8 @@ let%fixture png =
    \x1a\n\
    \x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00\x1f\x15\xc4\x89\x00\x00\x00\x00IEND\xaeB`\x82"
 
-(* The features document in the accent-headings look on A4, written twice from one embedding. *)
-let%fixture written () =
+(* A writer for any document in the accent-headings look on A4, its faces embedded once. *)
+let%fixture writer () =
   let fonts = lora () in
   let theme =
     Lfm_office.Theme.resolve
@@ -181,16 +181,20 @@ let%fixture written () =
   in
   let regular = Lfm_office.Fonts.regular fonts "Lora" in
   let metrics = Lfm_office.Theme.layout theme Lfm_office.Paper.a4 ~text:regular ~heading:regular in
-  let src, _ = Source.read ~key:"everything" ~lang:"en" ~file:"en/everything.md" everything in
   let pictures = Hashtbl.create 1 in
   Hashtbl.replace pictures "images/pattern.png"
     { Lfm_office.Images.src = "images/pattern.png"; bytes = png; ext = "png"; px = 900; py = 300 };
   let embedded = Docx.embed fonts ~families:(Lfm_office.Theme.families theme) in
-  let write () =
+  let write ~key text =
+    let src, _ = Source.read ~key ~lang:"en" ~file:("en/" ^ key ^ ".md") text in
     Docx.write ~metrics ~embedded ~pictures ~product:"Feature Kit" ~seller:"Riverside Press" src
   in
-  let a = write () in
-  (a, write (), regular)
+  (write, regular)
+
+(* The features document, written twice from one embedding. *)
+let%fixture written () =
+  let write, regular = writer () in
+  (write ~key:"everything" everything, write ~key:"everything" everything, regular)
 
 let%fixture part docx name =
   match Zip.read docx with
@@ -318,3 +322,146 @@ let%test "a number column's cells take the tabular style, text columns the plain
   && Text.contains body {|w:val="TableText"|}
   && Text.contains (style "TableFigures") "numSpacing"
   && not (Text.contains (style "TableText") "numSpacing")
+
+(* ── An independent reader ── *)
+
+(* rdocx (test/docx), a .docx library that shares no code with lfm, reads each package: its body's
+   text, or why it refuses the package. One process for a whole test, the paths streamed in. *)
+let%fixture rdocx docs =
+  Lfm_testkit.with_temp_dir "lfm-rdocx" @@ fun dir ->
+  let paths =
+    List.mapi
+      (fun k docx ->
+        let path = Filename.concat dir (Printf.sprintf "%d.docx" k) in
+        Fs.write_atomic path docx;
+        path)
+      docs
+  in
+  List.map
+    (fun line ->
+      match Json.of_string line with
+      | Ok (`Assoc [ ("text", `String text) ]) -> Ok text
+      | Ok (`Assoc [ ("error", `String e) ]) -> Error e
+      | _ -> failwith "malformed rdocx answer")
+    (Lfm_testkit.oracle "../../test/docx/rdocx" paths)
+
+(* The words lfm wrote in the body: each paragraph's text runs joined, paragraphs, line breaks and
+   tabs apart. *)
+let%fixture written_words docx =
+  let p =
+    List.fold_left
+      (fun p sub -> Text.replace_all p ~sub ~by:("<w:t> </w:t>" ^ sub))
+      (part docx "word/document.xml") [ "</w:p>"; "<w:br"; "<w:tab" ]
+  in
+  let b = Buffer.create 4096 in
+  let rec go i =
+    match Text.find ~from:i p "<w:t" with
+    | None -> ()
+    | Some s -> (
+        match String.index_from_opt p s '>' with
+        | Some gt when p.[gt - 1] <> '/' && (p.[s + 4] = '>' || p.[s + 4] = ' ') -> (
+            match Text.find ~from:gt p "</w:t>" with
+            | Some e ->
+                Buffer.add_string b (Lfm_html.Html.unescape (String.sub p (gt + 1) (e - gt - 1)));
+                go e
+            | None -> ())
+        | Some gt -> go gt
+        | None -> ())
+  in
+  go 0;
+  Text.words (Buffer.contents b)
+
+let%fixture agrees docx answer =
+  match answer with Ok text -> Text.words text = written_words docx | Error _ -> false
+
+let%test
+    "rdocx, an independent reader, opens the features documents and reads the words lfm wrote \
+     [budget 400ms: the rdocx oracle started, two documents written]" =
+  let write, _ = writer () in
+  let ceremony = Option.get (Fs.read "testdata/features/en/ceremony.md") in
+  let docs = [ write ~key:"everything" everything; write ~key:"ceremony" ceremony ] in
+  (* A body cut in half is refused: the reader is a check, not an echo. *)
+  let cut =
+    repack (List.hd docs) (fun name x ->
+        if name = "word/document.xml" then String.sub x 0 (String.length x / 2) else x)
+  in
+  match rdocx (cut :: docs) with
+  | Error _ :: answers -> List.for_all2 agrees docs answers
+  | _ -> false
+
+(* Random documents: every block and inline the format has, nested where it nests, with words that
+   need escaping, other scripts, combining marks and emoji. *)
+let%fixture random_document rng =
+  let pick l = List.nth l (Random.State.int rng (List.length l)) in
+  let word () =
+    pick
+      [
+        "plot";
+        "fee";
+        "Ä";
+        "naïve";
+        "e\u{0301}";
+        "日本語";
+        "عربي";
+        "😀";
+        "a&b";
+        "<tag>";
+        "\"q\"";
+        "it's";
+        "x]]>y";
+        "&amp;";
+        "75\u{a0}€";
+        "§";
+        "--";
+        "...";
+        "{page}";
+        "Tab\tbed";
+        "12.50";
+      ]
+  in
+  let words n = String.concat " " (List.init (1 + Random.State.int rng n) (fun _ -> word ())) in
+  let inline () =
+    match Random.State.int rng 6 with
+    | 0 -> "**" ^ words 3 ^ "**"
+    | 1 -> "*" ^ words 3 ^ "*"
+    | 2 -> "==" ^ words 2 ^ "=="
+    | 3 -> "[" ^ words 2 ^ "](https://example.org/" ^ string_of_int (Random.State.int rng 9) ^ ")"
+    | _ -> words 6
+  in
+  let line () = String.concat " " (List.init (1 + Random.State.int rng 4) (fun _ -> inline ())) in
+  let rec block depth =
+    match Random.State.int rng (if depth > 0 then 9 else 14) with
+    | 0 -> String.make (1 + Random.State.int rng 3) '#' ^ " " ^ words 4
+    | 1 -> "- " ^ line () ^ "\n  - " ^ line () ^ "\n- " ^ line ()
+    | 2 -> "1. " ^ line () ^ "\n   1. " ^ line () ^ "\n2. " ^ line ()
+    | 3 -> "- [ ] " ^ line () ^ "\n- [x] " ^ line ()
+    | 4 ->
+        let cells () = "| " ^ words 2 ^ " | " ^ words 2 ^ " | " ^ words 1 ^ " |" in
+        String.concat "\n" [ cells (); "| :-- | :-: | --: |"; cells (); cells () ]
+    | 5 -> "> " ^ line () ^ "\n>\n> " ^ line ()
+    | 6 -> "* * *"
+    | 7 -> "![" ^ words 2 ^ "](images/pattern.png \"40%\")"
+    | 8 -> line () ^ "\n" ^ line ()
+    | 9 -> "::: center\n" ^ line () ^ "\n:::"
+    | 10 -> "::: columns 1 1\n" ^ block (depth + 1) ^ "\n+++\n" ^ block (depth + 1) ^ "\n:::"
+    | 11 -> "::: form\n" ^ words 1 ^ ": ==" ^ words 2 ^ "==\n" ^ words 1 ^ ":\n:::"
+    | 12 -> "::: signature\n" ^ words 1 ^ "\n" ^ words 1 ^ "\n:::"
+    | _ -> "---"
+  in
+  let blocks = List.init (2 + Random.State.int rng 10) (fun _ -> block 0) in
+  "---\ntitle: " ^ words 3 ^ "\n---\n::: title\n" ^ words 4 ^ "\n:::\n\n"
+  ^ String.concat "\n\n" blocks
+
+let%test
+    "any document the writer makes, rdocx opens, reading the words lfm wrote [budget 1500ms: 40 \
+     random documents written and read]" =
+  let write, _ = writer () in
+  let rng = Random.State.make [| 0xd0c5 |] in
+  let docs =
+    List.init 40 (fun k -> write ~key:(Printf.sprintf "random-%d" k) (random_document rng))
+  in
+  let answers = rdocx docs in
+  List.for_all2 agrees docs answers
+  && List.for_all
+       (function Ok text -> List.length (Text.words text) >= 10 | Error _ -> false)
+       answers

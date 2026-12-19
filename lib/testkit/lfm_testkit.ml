@@ -43,6 +43,20 @@ let unzip archive =
 
 (* Pieces that make template syntax, HTML, JS and CSS likely to meet: random bytes almost never
    form "{%", "<script>" or a nested block. *)
+let oracle exe requests =
+  let ic, oc = Unix.open_process_args exe [| exe |] in
+  let writer =
+    Domain.spawn (fun () ->
+        List.iter (fun r -> output_string oc (r ^ "\n")) requests;
+        close_out oc)
+  in
+  let answers =
+    Fun.protect ~finally:(fun () -> Domain.join writer) @@ fun () ->
+    List.map (fun _ -> input_line ic) requests
+  in
+  if Unix.close_process (ic, oc) <> Unix.WEXITED 0 then failwith (exe ^ " exited unsuccessfully");
+  answers
+
 let pieces =
   [|
     "{{ ";

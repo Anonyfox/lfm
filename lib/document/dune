@@ -21,6 +21,7 @@
   (deps
    (glob_files_rec testdata/**)
    (glob_files ../book/data/fonts/*.bin)
-   (glob_files ../deck/testdata/briefing/images/*)))
+   (glob_files ../deck/testdata/briefing/images/*)
+   ../../test/docx/rdocx))
  (preprocess
   (pps fennec_hunt_ppx)))

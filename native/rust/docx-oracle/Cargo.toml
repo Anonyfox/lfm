@@ -1,0 +1,18 @@
+[package]
+name = "lfm-docx-oracle"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+# rdocx, an independent .docx reader (spec/design.md 6.6, layer 4), for lfm's tests only: a
+# separate dependency graph, never a member or dependency of lfm-native, so it adds nothing to
+# the binary lfm ships.
+[workspace]
+
+[dependencies]
+rdocx = { version = "=0.18.0", default-features = false }
+serde_json = "1"
+
+# The oracle reads every document a test run writes.
+[profile.dev]
+opt-level = 3
