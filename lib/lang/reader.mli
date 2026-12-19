@@ -1,4 +1,4 @@
-(** The reader model's verdicts (rewrite/storytelling.md): a text's cohesion counts set against the
+(** The reader model's verdicts (spec/storytelling.md): a text's cohesion counts set against the
     range of human text of the same kind and language ({!Reader_bands}). A measure is judged only
     where held-out validation showed it separates without false alarms (storytelling.md §7.2), only
     in the direction that harms reading, and only past the outer 2.5 % of human texts; the rest are

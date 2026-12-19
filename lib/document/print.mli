@@ -1,4 +1,4 @@
-(** A document's print (rewrite/document.md 7.3): the document as HTML that mirrors its [.docx] line
+(** A document's print (spec/document.md 7.3): the document as HTML that mirrors its [.docx] line
     for line (the same paper, margins, styles, spacing, breaks and running text), laid out by Blitz
     with the theme's real faces and cut into pages by the paginator. It is the shipped PDF and the
     proof that a document prints on the pages its front matter plans. *)

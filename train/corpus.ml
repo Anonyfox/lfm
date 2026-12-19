@@ -1,11 +1,11 @@
 (* The corpus copy.machine is fitted on (design section 13), rebuilt from public sources. Never shipped.
 
-     dune exec rewrite/train/corpus.exe -- fetch [--small] [--out DIR]
+     dune exec train/corpus.exe -- fetch [--small] [--out DIR]
 
    Writes one JSON line per document to DIR/human/<source>-<lang>.jsonl (default
    ~/.cache/lfm-corpus): {"source", "lang", "group", "genre", "label", "ref", "paragraphs"}. label 0
    is human, 1 generated (COLING's older models). Each source is a group: evaluation holds out whole
-   groups. The repository keeps the manifest (rewrite/train/manifest.jsonl): every document's source,
+   groups. The repository keeps the manifest (train/manifest.jsonl): every document's source,
    reference and BLAKE2 hash, so the same corpus can be fetched again and checked. *)
 open Lfm_base
 
@@ -335,7 +335,7 @@ let fetch ~small ~out =
           ("coling", (fun ~n lang -> Ok (coling ~n lang)), 600);
         ])
     langs;
-  Fs.write_atomic "rewrite/train/manifest-human.jsonl"
+  Fs.write_atomic "train/manifest-human.jsonl"
     (String.concat "" (List.rev_map (fun j -> Json.to_string j ^ "\n") !manifest))
 
 (* The Wikipedia rows the corpus holds for a language, read from its file: references never use them. *)

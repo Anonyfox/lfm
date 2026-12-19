@@ -1,5 +1,5 @@
-(** A book folder read whole (rewrite/book.md): the plan, the written chapters and the ledger,
-    checked together, and the context packet for the next chapter. *)
+(** A book folder read whole (spec/book.md): the plan, the written chapters and the ledger, checked
+    together, and the context packet for the next chapter. *)
 
 val folder : string
 (** [deliverables/book], relative to the page. *)
@@ -39,7 +39,7 @@ val check :
 
 val packet : lang:string -> dir:string -> ?row:int -> unit -> (string, string) result
 (** The context packet for the next chapter (or chapter [row]): everything the writer needs, in the
-    order recall favours (rewrite/book.md §6), as Markdown. *)
+    order recall favours (spec/book.md §6), as Markdown. *)
 
 val show : dir:string -> string -> (string, string) result
 (** What the plan and the ledger hold on one name ([lfm book next --show]): its cast and canon

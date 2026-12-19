@@ -42,7 +42,7 @@ let starter dir =
   | None -> false
 
 (* The products a page plans in its concept's Deliverables: its folders in deliverables/, by name.
-   A book plans its Spark in its own concept (rewrite/book.md §3), so it is not asked twice. *)
+   A book plans its Spark in its own concept (spec/book.md §3), so it is not asked twice. *)
 let products dir =
   let d = Filename.concat dir "deliverables" in
   Fs.entries d

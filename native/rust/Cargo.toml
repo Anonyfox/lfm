@@ -5,7 +5,7 @@ edition = "2024"
 publish = false
 
 # One umbrella crate, one static archive: every Rust engine lfm links lives behind this crate
-# (rewrite/design.md, section 10). Engines are added one at a time, each measured.
+# (spec/design.md, section 10). Engines are added one at a time, each measured.
 [lib]
 name = "lfm_native"
 crate-type = ["staticlib"]

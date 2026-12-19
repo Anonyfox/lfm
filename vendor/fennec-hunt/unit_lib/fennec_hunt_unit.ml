@@ -127,7 +127,7 @@ let in_roots roots file =
 
 (* lfm: every test has a time budget (LFM_TEST_BUDGET_MS, default 50 ms). A test that needs more says so
    in its name, with its own budget and a reason: [let%test "parses a 200-page book [budget 300ms: real
-   corpus]" = ...]. A test over budget fails: a slow test is a naive test (rewrite/design.md, C9).
+   corpus]" = ...]. A test over budget fails: a slow test is a naive test (spec/design.md, C9).
    One wall-clock sample is noisy when dune runs every library's tests at once, so a passing test over
    budget runs once more and is judged by its faster run: a test that is slow, sleeps included, is
    slow both times. *)

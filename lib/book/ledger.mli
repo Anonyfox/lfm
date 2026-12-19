@@ -1,4 +1,4 @@
-(** The ledger (rewrite/book.md §6): [deliverables/book/ledger.md], one row per written chapter, the
+(** The ledger (spec/book.md §6): [deliverables/book/ledger.md], one row per written chapter, the
     book's memory between chapters. Checked against the chapters ([book.ledger]); read into the
     context packet. *)
 

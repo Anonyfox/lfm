@@ -1,5 +1,5 @@
-(** Each edition laid out as printed (rewrite/printable.md 5, steps 3–4): Blitz at the paper's size
-    in the print media type, the same engine and fonts as every page, ready for the checks
+(** Each edition laid out as printed (spec/printable.md 5, steps 3–4): Blitz at the paper's size in
+    the print media type, the same engine and fonts as every page, ready for the checks
     ({!Paper_checks}) as a printed page ({!Lfm_check.Page.paper}). *)
 
 val origin : string

@@ -393,7 +393,7 @@ let next (s : summary) =
     }
   else
     (* A book in progress comes before the page: a book sold in stores needs no page, and its plan
-       already stands on research (rewrite/book.md §4). *)
+       already stands on research (spec/book.md §4). *)
     match (book_step s, earliest, shelved s) with
     | Some d, _, _ ->
         let kind = Lfm_deliver.Kind.name d.kind in

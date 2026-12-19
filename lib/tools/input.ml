@@ -1,4 +1,4 @@
-(* What a tool reads (rewrite/tools.md, section 4): one argument, a file, a folder, a URL or "-" for
+(* What a tool reads (spec/tools.md, section 4): one argument, a file, a folder, a URL or "-" for
    stdin, resolved once here so every tool reads inputs the same way. *)
 open Lfm_base
 module F = Lfm_compile.Foreign

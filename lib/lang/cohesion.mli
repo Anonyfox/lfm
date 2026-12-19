@@ -1,4 +1,4 @@
-(** How a text's sentences hang together (the reader model, rewrite/storytelling.md §4.1): lexical
+(** How a text's sentences hang together (the reader model, spec/storytelling.md §4.1): lexical
     links between neighbouring sentences, restated sentences, and the density of connectives and
     restating phrases. Counts only: what is too little or too much is decided against human text of
     the same kind, by the rules that read these. *)

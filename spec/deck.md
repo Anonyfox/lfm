@@ -3,7 +3,7 @@
 Status: designed and built 2026-12-13. Step 7 of design.md's order of work, after the document.
 Inputs: Go lfm's `internal/deck` and the slide parts of `markup`, `office` and `typeface` (about 3,600
 lines, surveyed whole on 2026-12-13, scratchpad `deck-survey.md`), the document deliverable it shares
-its office layer with (rewrite/document.md), and buyer and shop research (section 2). design.md 6.6
+its office layer with (spec/document.md), and buyer and shop research (section 2). design.md 6.6
 decided the shape: `.pptx` with a master, six layouts, notes and embedded fonts; slide, notes and quiz
 prints; text that fits its box, checked with the real fonts.
 

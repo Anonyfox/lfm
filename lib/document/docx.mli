@@ -1,8 +1,8 @@
-(** The .docx writer (rewrite/document.md 6): one document on one paper as WordprocessingML whose
-    look lives in Word's own styles, numbering and theme, with the theme's faces embedded. Every
-    element is written in ECMA-376 transitional schema order as it is made, so Word never meets one
-    out of order; flowing text and borderless tables only, never text boxes. Deterministic: the same
-    input is the same bytes. *)
+(** The .docx writer (spec/document.md 6): one document on one paper as WordprocessingML whose look
+    lives in Word's own styles, numbering and theme, with the theme's faces embedded. Every element
+    is written in ECMA-376 transitional schema order as it is made, so Word never meets one out of
+    order; flowing text and borderless tables only, never text boxes. Deterministic: the same input
+    is the same bytes. *)
 
 type embedded
 (** The faces of a set's families, obfuscated with their family's key and deflated once, for every

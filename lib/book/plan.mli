@@ -1,5 +1,5 @@
-(** The book's concept (rewrite/book.md §3): [deliverables/book/concept.md], one format for fiction
-    and nonfiction, parsed with the plan checks ([book.concept], [book.plan], [book.evidence]). *)
+(** The book's concept (spec/book.md §3): [deliverables/book/concept.md], one format for fiction and
+    nonfiction, parsed with the plan checks ([book.concept], [book.plan], [book.evidence]). *)
 
 type kind = Fiction | Nonfiction
 type status = Planned | Draft | Done

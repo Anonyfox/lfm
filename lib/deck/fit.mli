@@ -1,5 +1,5 @@
-(** Whether every slide's text fits its box (rewrite/deck.md 5): Blitz lays out the slides print's
-    own HTML ({!Slide_html}, the embedded faces, the design's lines) once per deck, with every notes
+(** Whether every slide's text fits its box (spec/deck.md 5): Blitz lays out the slides print's own
+    HTML ({!Slide_html}, the embedded faces, the design's lines) once per deck, with every notes
     page's text box beside the slides, and each marked box is held to what its blocks need. A title
     wraps to at most three lines on the cover and two elsewhere; a body, a column, a statement or a
     subtitle needs at most its box less the inset; the notes at most their box under the slide on

@@ -1,8 +1,8 @@
 (* Runs the chapter checks on a folder of chapters with a plan made from the files themselves, to
-   measure what the checks report on real books (rewrite/book.md §5.2): the names book.canon would
+   measure what the checks report on real books (spec/book.md §5.2): the names book.canon would
    report, every finding by rule, and the time.
 
-     dune exec rewrite/train/book_probe.exe -- LANG fiction|nonfiction FOLDER [KNOWN,NAMES] *)
+     dune exec train/book_probe.exe -- LANG fiction|nonfiction FOLDER [KNOWN,NAMES] *)
 open Lfm_base
 
 let () =

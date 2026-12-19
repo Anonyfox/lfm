@@ -1,8 +1,8 @@
-(** The .xlsx writer (rewrite/spreadsheet.md 5), our own: every part written in ECMA-376's schema
-    order by construction, so nothing is put in order afterwards. An edition filled with a dataset
-    becomes content types, relationships, the workbook with its defined names (named cells, each
-    table's print titles and a print area that grows with its rows), one worksheet per sheet with
-    its true dimension, columns, panes, cells with typed cached values, merges, conditional formats,
+(** The .xlsx writer (spec/spreadsheet.md 5), our own: every part written in ECMA-376's schema order
+    by construction, so nothing is put in order afterwards. An edition filled with a dataset becomes
+    content types, relationships, the workbook with its defined names (named cells, each table's
+    print titles and a print area that grows with its rows), one worksheet per sheet with its true
+    dimension, columns, panes, cells with typed cached values, merges, conditional formats,
     validation and page setup, shared strings, styles, a theme, comments with their VML, drawings
     with native charts, and core and app properties. Same input, same bytes. *)
 

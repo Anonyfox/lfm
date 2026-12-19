@@ -1,4 +1,4 @@
-# The toolchains for lfm's static Linux binaries (rewrite/design.md, section 10): OCaml with the opam
+# The toolchains for lfm's static Linux binaries (spec/design.md, section 10): OCaml with the opam
 # dependencies, Rust and Go at the versions the sources pin, on Debian.
 #
 # Linked fully static against glibc, not musl: a Go c-archive reads argc and argv from the arguments

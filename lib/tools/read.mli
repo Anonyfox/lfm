@@ -1,4 +1,4 @@
-(** [lfm tools read] (rewrite/storytelling.md): the reader model on prose files, URLs or stdin. Each
+(** [lfm tools read] (spec/storytelling.md): the reader model on prose files, URLs or stdin. Each
     text's continuity, pace and signposting, set against the range of human text of the same kind
     (fiction, or prose such as copy and nonfiction) and language, with the passages to redraft. *)
 

@@ -1,10 +1,10 @@
-(** The start guide (rewrite/spreadsheet.md 7): [<slug>-<edition>-start.pdf], one or two pages a
-    buyer opens first. The Google Sheets copy button and its address, the filled example's link,
-    then the guide sheet's own steps (so the PDF and the workbook say the same), what the buyer
-    needs, that downloads open in a browser and setup happens on a computer, what Excel, LibreOffice
-    and Numbers do, the licence, and the seller and version. Printed by lfm's own PDF path (Blitz
-    lays it out, Krilla writes it); the copy button is a link the buyer taps. Factual and about this
-    file only: Etsy bans AI-written "functional guides", and this is the file's own setup sheet. *)
+(** The start guide (spec/spreadsheet.md 7): [<slug>-<edition>-start.pdf], one or two pages a buyer
+    opens first. The Google Sheets copy button and its address, the filled example's link, then the
+    guide sheet's own steps (so the PDF and the workbook say the same), what the buyer needs, that
+    downloads open in a browser and setup happens on a computer, what Excel, LibreOffice and Numbers
+    do, the licence, and the seller and version. Printed by lfm's own PDF path (Blitz lays it out,
+    Krilla writes it); the copy button is a link the buyer taps. Factual and about this file only:
+    Etsy bans AI-written "functional guides", and this is the file's own setup sheet. *)
 
 type guide = {
   file : string;  (** [<slug>-<edition>-start.pdf], the slug from the edition's own {!product}. *)

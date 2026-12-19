@@ -1,4 +1,4 @@
-(* What lfm tools report besides the checks' own findings (rewrite/tools.md). *)
+(* What lfm tools report besides the checks' own findings (spec/tools.md). *)
 open Lfm_base
 
 let input =

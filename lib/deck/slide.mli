@@ -1,4 +1,4 @@
-(** A deck's slides (rewrite/deck.md 4): each slide's title, layout, body and speaker notes, as the
+(** A deck's slides (spec/deck.md 4): each slide's title, layout, body and speaker notes, as the
     slides dialect of {!Lfm_lang.Markdown} gives them. The shared model of the writer, the print and
     the checks. *)
 

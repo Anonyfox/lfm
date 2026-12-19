@@ -1,5 +1,5 @@
-(** A slide as HTML (rewrite/deck.md 5, survey 5.1): the shared rendering of the prints, the shots
-    and the preview, on a 960 × 540 pt page with exactly {!Design}'s boxes and sizes. Text sets at
+(** A slide as HTML (spec/deck.md 5, survey 5.1): the shared rendering of the prints, the shots and
+    the preview, on a 960 × 540 pt page with exactly {!Design}'s boxes and sizes. Text sets at
     {!Design.t.line} and titles at {!Design.t.head_line}, the line every app may give it, so the fit
     check is this layout and nothing else. Every text box a slide or a notes page holds is reported
     through [mark] as it is written, in document order, and carries [data-fit]: what {!Fit} reads

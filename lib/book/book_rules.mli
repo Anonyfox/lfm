@@ -1,4 +1,4 @@
-(** The book's rules (rewrite/book.md §5). *)
+(** The book's rules (spec/book.md §5). *)
 
 val concept : Lfm_base.Rule.t
 val config : Lfm_base.Rule.t

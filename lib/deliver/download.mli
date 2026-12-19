@@ -1,4 +1,4 @@
-(** The page buyers and readers download from (design 6.6, rewrite/bundle.md): the links to follow
+(** The page buyers and readers download from (design 6.6, spec/bundle.md): the links to follow
     first (a spreadsheet's copy links), then each file with its size and a line on how to use it, in
     sections for a bundle's units. A paid product's page is unlisted: [noindex], sending no
     referrer, so its address does not travel. A freebie's is public: indexed, canonical, described

@@ -1,8 +1,7 @@
-(** The book in print (rewrite/book.md §7): the screen PDF (contents with page numbers, outline,
-    links) and the paperback interior (mirrored margins, a gutter that grows with the page count as
-    KDP asks, chapters on right-hand pages, an even page count), laid out by
-    {!Lfm_native.Print.book}. Set in Lora, bundled (SIL Open Font License), unless the book's own
-    CSS names its fonts. *)
+(** The book in print (spec/book.md §7): the screen PDF (contents with page numbers, outline, links)
+    and the paperback interior (mirrored margins, a gutter that grows with the page count as KDP
+    asks, chapters on right-hand pages, an even page count), laid out by {!Lfm_native.Print.book}.
+    Set in Lora, bundled (SIL Open Font License), unless the book's own CSS names its fonts. *)
 
 val trims : (string * (float * float)) list
 (** The trims lfm prints, in points: 5x8in, 5.5x8.5in, 6x9in, A5, A4, letter. *)

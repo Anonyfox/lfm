@@ -1,4 +1,4 @@
-; lfm migrate (rewrite/migrate.md): Go lfm projects, single pages and sites, read, translated,
+; lfm migrate (spec/migrate.md): Go lfm projects, single pages and sites, read, translated,
 ; proven against their old output and written in the new layout.
 
 (library

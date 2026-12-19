@@ -1,4 +1,4 @@
-(** The checks on written chapters (rewrite/book.md §5.2): each chapter against its row
+(** The checks on written chapters (spec/book.md §5.2): each chapter against its row
     ([book.chapter]), the names the plan knows ([book.canon]), the plan's own wording
     ([book.bleed]), the reader model ([book.reader]) and, in nonfiction, its sources
     ([book.sources]) and the AI-text estimate ([copy.machine]). *)

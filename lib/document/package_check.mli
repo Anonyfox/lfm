@@ -1,4 +1,4 @@
-(** [document.package] (rewrite/document.md 7.1 and 7.2): a written .docx re-read as Word reads it.
+(** [document.package] (spec/document.md 7.1 and 7.2): a written .docx re-read as Word reads it.
     Every defect it finds is lfm's own.
 
     - every XML part against ECMA-376 transitional and Microsoft's extensions ({!Lfm_native.Xsd});

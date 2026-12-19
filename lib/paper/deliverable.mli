@@ -1,4 +1,4 @@
-(** A paper, checked and built in memory (rewrite/paper.md): lfm.json's [deliverables.paper], the
+(** A paper, checked and built in memory (spec/paper.md): lfm.json's [deliverables.paper], the
     concept, the fonts, paper.md, its references against references.lock, the data its charts are
     drawn from and its figures; then, when it parses and the Look's faces are present, its math laid
     out, its charts drawn, its numbers and citations resolved ({!Numbering}), the print HTML laid

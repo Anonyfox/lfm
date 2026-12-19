@@ -108,12 +108,12 @@ val slide_directives : string list
 (** title, columns, notes *)
 
 val slides : ?first_line:int -> lang:string -> string array -> slide list * problem list
-(** A deck's body, cut into slides before block parsing (rewrite/deck.md 4): a line [---] outside
-    [:::] blocks and code fences starts the next slide, even right under text, so a deck has no
-    setext heading under [---]; each part is then {!parse}d with {!slide_directives}. Another rule
-    ([***], [___], [* * *], [- - -], [----]) or a [---] inside a [:::] block is a problem and reads
-    as a blank line, never a slide break, page break, ornament or heading. A [::: notes] inside
-    another [:::] block is a problem. Problems in line order. *)
+(** A deck's body, cut into slides before block parsing (spec/deck.md 4): a line [---] outside [:::]
+    blocks and code fences starts the next slide, even right under text, so a deck has no setext
+    heading under [---]; each part is then {!parse}d with {!slide_directives}. Another rule ([***],
+    [___], [* * *], [- - -], [----]) or a [---] inside a [:::] block is a problem and reads as a
+    blank line, never a slide break, page break, ornament or heading. A [::: notes] inside another
+    [:::] block is a problem. Problems in line order. *)
 
 val read_slides : lang:string -> string -> setting list * slide list * problem list
 (** {!lines}, {!front_matter} and {!slides} of a whole deck file. *)
@@ -149,10 +149,10 @@ val widths : table -> float list
 
 (** {1 The book profile} *)
 
-(** A chapter's Markdown as XHTML (rewrite/book.md §7), read by the same block and inline parser:
-    [#] headings (the first level-one heading is the title, the rest one level deeper), paragraphs,
-    [>] quotations, lists, scene breaks ([***], [---], [* * *], [___], under a paragraph too: no
-    setext headings), images alone in their paragraph as figures, fenced code, footnote definitions
+(** A chapter's Markdown as XHTML (spec/book.md §7), read by the same block and inline parser: [#]
+    headings (the first level-one heading is the title, the rest one level deeper), paragraphs, [>]
+    quotations, lists, scene breaks ([***], [---], [* * *], [___], under a paragraph too: no setext
+    headings), images alone in their paragraph as figures, fenced code, footnote definitions
     ([[^1]: …], one line) closing the chapter in the order first referred to. No indented code (an
     indented line is a paragraph's), no HTML: comments are dropped, other HTML is text. Inline:
     emphasis, strong, code, links, autolinks, images, footnote references and the language's
@@ -175,9 +175,9 @@ end
 
 (** {1 The paper profile} *)
 
-(** A paper's Markdown (rewrite/paper.md 4), read by the same block and inline parser as the book
-    (no indented code, no HTML, no setext headings, one-line footnote definitions) into a tree of
-    its own: Pandoc's syntax for citations ([[@key]], [[@key, p. 12]], [[@a; @b]], [@key] in running
+(** A paper's Markdown (spec/paper.md 4), read by the same block and inline parser as the book (no
+    indented code, no HTML, no setext headings, one-line footnote definitions) into a tree of its
+    own: Pandoc's syntax for citations ([[@key]], [[@key, p. 12]], [[@a; @b]], [@key] in running
     text), cross-references ([@fig:id], [@tbl:id], [@eq:id], [@sec:id]), LaTeX math kept as source
     ([$…$], [$$…$$ {#eq:id}]), figures ([![Caption.](src){#fig:id}]), [```chart] blocks with their
     caption line, tables with a caption line [: Caption. {#tbl:id}] above or below, sections with

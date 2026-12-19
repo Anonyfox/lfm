@@ -1,4 +1,4 @@
-(** What a buyer never reads (rewrite/book.md §5.2), in every language lfm writes products in: AI,
+(** What a buyer never reads (spec/book.md §5.2), in every language lfm writes products in: AI,
     unless AI is the product's subject; how the product was made; hedges and liability boilerplate;
     that its people are invented; text left from drafting. Books, shop listings, workbooks and
     printables report each as an error, wherever a reader or a buyer meets the text. *)

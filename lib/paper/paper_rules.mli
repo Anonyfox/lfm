@@ -1,4 +1,4 @@
-(** The paper's rules (rewrite/paper.md 9). Errors: config, source, references, fonts, structure,
+(** The paper's rules (spec/paper.md 9). Errors: config, source, references, fonts, structure,
     figures. Warnings: concept, faces, length, figure-resolution, writing, layout, design. *)
 
 val config : Lfm_base.Rule.t

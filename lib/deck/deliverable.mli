@@ -1,4 +1,4 @@
-(** A set of slide decks, checked and built in memory (rewrite/deck.md): lfm.json's
+(** A set of slide decks, checked and built in memory (spec/deck.md): lfm.json's
     [deliverables.deck], the concept, the fonts, every language's decks read and checked; then, when
     they parse and the Look's faces are present, every deck laid out once ({!Fit}: its overflows
     become [deck.design] warnings, its geometry places the .pptx's shapes), written as a .pptx

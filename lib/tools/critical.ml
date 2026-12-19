@@ -1,4 +1,4 @@
-(* lfm tools critical (rewrite/tools.md): the rules a page's first screen needs at phone, tablet and
+(* lfm tools critical (spec/tools.md): the rules a page's first screen needs at phone, tablet and
    desktop width, verified by laying the page out again with only them. The CSS on stdout, or with
    --inline the page itself, changed only where its head links its stylesheets. *)
 open Lfm_base

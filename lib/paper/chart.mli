@@ -1,5 +1,5 @@
-(** Charts drawn from a paper's data (rewrite/paper.md 5): the spec of a ```chart block, the chart
-    as HTML (marks in an inline SVG, every label HTML text over it, since the painter outlines SVG
+(** Charts drawn from a paper's data (spec/paper.md 5): the spec of a ```chart block, the chart as
+    HTML (marks in an inline SVG, every label HTML text over it, since the painter outlines SVG
     text), the design findings, and the statistics the marks rest on. Nature's figure guide sets the
     sizes (text 7–9 pt, lines 0.5–1 pt), Wong (2011) the colours, Weissgerber et al. (2015) the
     findings on small samples. Same spec and data, same bytes. *)

@@ -1,10 +1,10 @@
-(** The start guide (rewrite/deck.md 8, survey 7.5): one or two pages per language a buyer opens
-    first, in that language and on its first paper, set in the Look's faces and accent. The decks as
-    their files with their facts; how to open them in PowerPoint, Google Slides (a "Make my Google
-    Slides copy" button per deck whose master is linked), Keynote and LibreOffice; presenting with
-    the notes and the prints; making it theirs through the highlights and the slide master; the
-    licence, the seller and version. Printed by lfm's own PDF path. Every sentence is lfm's fixed
-    wording (held to the copy rules by {!Wording}'s test) or a deck's title. *)
+(** The start guide (spec/deck.md 8, survey 7.5): one or two pages per language a buyer opens first,
+    in that language and on its first paper, set in the Look's faces and accent. The decks as their
+    files with their facts; how to open them in PowerPoint, Google Slides (a "Make my Google Slides
+    copy" button per deck whose master is linked), Keynote and LibreOffice; presenting with the
+    notes and the prints; making it theirs through the highlights and the slide master; the licence,
+    the seller and version. Printed by lfm's own PDF path. Every sentence is lfm's fixed wording
+    (held to the copy rules by {!Wording}'s test) or a deck's title. *)
 
 type deck = {
   key : string;  (** The Markdown file's name, [briefing]. *)

@@ -37,7 +37,7 @@ let first_sentence ~lang source =
   | [] -> ""
 
 (* How many of the latest ledger rows a cast member may miss before the packet names them as absent
-   (rewrite/book.md §6: "anyone absent for a long time"). Five: the packet already looks back five
+   (spec/book.md §6: "anyone absent for a long time"). Five: the packet already looks back five
    chapters for repeated openings, and a person gone that long has left a reader's working memory of
    the book; a shorter book names nobody, since five chapters there are most of it. *)
 let absent_after = 5

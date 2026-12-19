@@ -1,4 +1,4 @@
-(* Provenance from an image's metadata (rewrite/defaults.md 3). The container is walked by its
+(* Provenance from an image's metadata (spec/defaults.md 3). The container is walked by its
    segment and chunk headers; only the segments that can hold provenance are read, each bounded, and
    image data is skipped by position. Every read goes through [at], so the same walk serves a file
    on disk (seeking) and bytes in memory. *)

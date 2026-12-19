@@ -1,4 +1,4 @@
-(** office.theme (rewrite/defaults.md 4): one rule for decks and documents, read from the theme lfm
+(** office.theme (spec/defaults.md 4): one rule for decks and documents, read from the theme lfm
     writes into every .pptx and .docx. *)
 
 val theme : Lfm_base.Rule.t

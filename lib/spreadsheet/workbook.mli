@@ -1,6 +1,6 @@
-(** deliverables/spreadsheet/workbook.json (rewrite/spreadsheet.md 3.1): the sheets of the product,
-    its editions, the datasets it is checked with and what they must compute. Go lfm's schema, read
-    with positions: every problem points at its JSON path and line. *)
+(** deliverables/spreadsheet/workbook.json (spec/spreadsheet.md 3.1): the sheets of the product, its
+    editions, the datasets it is checked with and what they must compute. Go lfm's schema, read with
+    positions: every problem points at its JSON path and line. *)
 
 type text =
   | One of string

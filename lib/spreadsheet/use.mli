@@ -1,4 +1,4 @@
-(** [spreadsheet.use] (rewrite/spreadsheet.md 6.3): what buyers do to a template, checked on it.
+(** [spreadsheet.use] (spec/spreadsheet.md 6.3): what buyers do to a template, checked on it.
 
     - {b Inputs look like inputs.} Every input cell carries the input style and no formula cell
       does: buyers type where the tint is and nowhere else.

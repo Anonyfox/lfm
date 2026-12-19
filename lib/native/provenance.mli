@@ -1,5 +1,5 @@
-(** Where an image says it comes from (rewrite/defaults.md 3), read from its metadata without
-    decoding a pixel: a C2PA manifest (JUMBF in JPEG APP11, PNG [caBX], WebP [C2PA]) or an XMP
+(** Where an image says it comes from (spec/defaults.md 3), read from its metadata without decoding
+    a pixel: a C2PA manifest (JUMBF in JPEG APP11, PNG [caBX], WebP [C2PA]) or an XMP
     [DigitalSourceType] (JPEG APP1, PNG [iTXt] [XML:com.adobe.xmp], WebP [XMP ]) naming
     [trainedAlgorithmicMedia] or [compositeWithTrainedAlgorithmicMedia]; a generator's signature
     (the [parameters] text Stable Diffusion tools write into a PNG, ComfyUI's and InvokeAI's

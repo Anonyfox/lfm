@@ -1,4 +1,4 @@
-(** An edition (rewrite/document.md 3): one language on one paper, the unit a buyer downloads as one
+(** An edition (spec/document.md 3): one language on one paper, the unit a buyer downloads as one
     ZIP. *)
 
 type t = { key : string;  (** [en-letter], [de-a4] *) lang : string; paper : Lfm_office.Paper.t }

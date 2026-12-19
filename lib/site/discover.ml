@@ -105,7 +105,7 @@ let underscore fs ~at_root p name =
          | Some b -> Printf.sprintf "Did you mean %s/? lfm's folders are %s." b known
          | None -> Printf.sprintf "lfm's folders are %s; page and group folders are slugs." known))
 
-(* A Go lfm project (rewrite/migrate.md 4.1): its template where page.html would be. lfm reads none
+(* A Go lfm project (spec/migrate.md 4.1): its template where page.html would be. lfm reads none
    of it, and lfm migrate translates it. *)
 let go_project entries =
   has entries "lfm.json" && has entries "index.html.tmpl" && not (has entries "page.html")

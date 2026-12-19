@@ -155,7 +155,7 @@ let ids source =
 
 let sourced raw = Text.contains raw "http" || Text.contains raw "[^"
 
-(* copy.machine on nonfiction chapters (rewrite/book.md §5.2), where it is calibrated: the AI-text
+(* copy.machine on nonfiction chapters (spec/book.md §5.2), where it is calibrated: the AI-text
    estimate a page's copy gets, one finding per chapter at its strongest passage. Fiction is left out
    until the model's corpus covers it. Each chapter is estimated in its own domain with the rest of
    its checks: counting features and ranking passages are OCaml work that one call would do on one
@@ -355,7 +355,7 @@ let check ?(par = Lfm_par.sequential) ~lang ~(plan : Plan.t) ~concept ~known tex
       (Hashtbl.fold (fun w n acc -> if n >= min_mentions then (w, n) :: acc else acc) unknown [])
   in
   (* German capitalises every noun, so a rare noun and a name look alike: its unknown names go to
-     the context packet, not to a finding (rewrite/book.md §5.2: measured precision 2 of 9). *)
+     the context packet, not to a finding (spec/book.md §5.2: measured precision 2 of 9). *)
   let canon =
     if not (names_are_capitalised lang) then []
     else

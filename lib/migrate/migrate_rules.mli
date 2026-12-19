@@ -1,4 +1,4 @@
-(** The rules of lfm migrate (rewrite/migrate.md 8). *)
+(** The rules of lfm migrate (spec/migrate.md 8). *)
 
 val nested : Lfm_base.Rule.t
 val duplicate : Lfm_base.Rule.t

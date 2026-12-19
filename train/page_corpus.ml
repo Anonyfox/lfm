@@ -1,5 +1,5 @@
-(* design.machine's page corpus as the training tool reads it (rewrite/defaults.md 5, corpora); written
-   by rewrite/train/pages.ml. Every page is a folder under ~/.cache/lfm-corpus/pages holding
+(* design.machine's page corpus as the training tool reads it (spec/defaults.md 5, corpora); written
+   by train/pages.ml. Every page is a folder under ~/.cache/lfm-corpus/pages holding
    page.html, page.json and the files the page loads:
 
      human/<domain>/                  2019 Wayback snapshots of home pages

@@ -17,7 +17,7 @@ type agent = Attach | Detach | Status | Hook | Wait
 (** What [lfm skills] does: print the list or one skill, or [install] them. *)
 type skills = Print | Install
 
-(** What [lfm tools] does: one tool (rewrite/tools.md). *)
+(** What [lfm tools] does: one tool (spec/tools.md). *)
 type tool = Score | Critical | Slop | Read | Shot | Images | Icons | Inspect
 
 type book = Next

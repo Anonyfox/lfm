@@ -1,4 +1,4 @@
-; The paper deliverable (rewrite/paper.md): a scientific paper or research whitepaper from one
+; The paper deliverable (spec/paper.md): a scientific paper or research whitepaper from one
 ; Markdown file, its references verified against registry records that lfm paper cite fetched.
 
 (library

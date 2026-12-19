@@ -1,4 +1,4 @@
-(** How an edition writes money, dates and paper (rewrite/spreadsheet.md 3.1): one money format per
+(** How an edition writes money, dates and paper (spec/spreadsheet.md 3.1): one money format per
     currency with its symbol pinned by a locale tag, so a copy opened anywhere shows the edition's
     money (digit grouping still follows the viewer's locale), zero shown as a dash; one date table
     by language and currency, shared by the file, the preview and the images. *)

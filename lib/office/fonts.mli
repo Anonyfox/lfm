@@ -1,5 +1,5 @@
-(** A deliverable's fonts folder (rewrite/document.md 5): the static faces of the Look's families,
-    read by {!Sfnt}, and their licences. Documents and decks share it; each names its own rules. *)
+(** A deliverable's fonts folder (spec/document.md 5): the static faces of the Look's families, read
+    by {!Sfnt}, and their licences. Documents and decks share it; each names its own rules. *)
 
 type rules = {
   fonts : Lfm_base.Rule.t;  (** What makes the files unusable: errors. *)

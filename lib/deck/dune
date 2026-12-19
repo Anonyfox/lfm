@@ -1,4 +1,4 @@
-; The deck deliverable (rewrite/deck.md): slide decks from one Markdown file per deck and language,
+; The deck deliverable (spec/deck.md): slide decks from one Markdown file per deck and language,
 ; the concept's Look as a master and six layouts, every slide's text measured against its box by
 ; the layout of its print, shipped as one ZIP per language.
 

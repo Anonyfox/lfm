@@ -4,7 +4,7 @@
     are the same bytes on every platform. *)
 
 val level : int
-(** The level lfm's archives use (rewrite/spreadsheet.md 5.1 has the measurements behind it). *)
+(** The level lfm's archives use (spec/spreadsheet.md 5.1 has the measurements behind it). *)
 
 val compress : ?level:int -> string list -> ((string * int32) list, string) result
 (** [compress inputs]: each input deflated ([level] 1 to 9, default {!level}), with its CRC-32, in

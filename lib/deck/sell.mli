@@ -1,8 +1,8 @@
-(** How a set of decks reaches buyers (rewrite/deck.md 8, survey 7.3, 7.6, 7.8): one ZIP per
-    language; on its page, the download page with the Google Slides copy links first and then each
-    language's ZIP; in shops, a package for Etsy, Gumroad, Payhip and Ko-fi ({!Lfm_deliver.Shops})
-    with the ZIPs, the listing images, the facts the build proved and the Google Slides step to
-    decide once. *)
+(** How a set of decks reaches buyers (spec/deck.md 8, survey 7.3, 7.6, 7.8): one ZIP per language;
+    on its page, the download page with the Google Slides copy links first and then each language's
+    ZIP; in shops, a package for Etsy, Gumroad, Payhip and Ko-fi ({!Lfm_deliver.Shops}) with the
+    ZIPs, the listing images, the facts the build proved and the Google Slides step to decide once.
+*)
 
 type download = { name : string; lang : string; bytes : string; decks : int }
 (** A language's ZIP and how many decks it holds. *)

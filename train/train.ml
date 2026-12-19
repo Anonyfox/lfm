@@ -1,6 +1,6 @@
 (* copy.machine's fit (design section 13). Never shipped.
 
-     dune exec rewrite/train/train.exe -- [--corpus DIR] [--write]
+     dune exec train/train.exe -- [--corpus DIR] [--write]
 
    Reads the corpus (corpus.exe, generate.exe), measures every 500-word window with the code the rule
    runs (Machine.measure), and fits two logistic profiles over features standardized against each
@@ -10,7 +10,7 @@
    it; the thresholds come from those unseen scores: per language, at most 1 % of human windows and
    2 % of human windows in lfm's genres (web copy and books) above them, the same for whole
    documents. --write replaces lib/lang/machine_model.ml with the fit on everything and
-   rewrite/train/report.md with the measured rates. *)
+   train/report.md with the measured rates. *)
 open Lfm_base
 module M = Lfm_lang.Machine
 module MM = Lfm_lang.Machine_model
@@ -580,7 +580,7 @@ let () =
     langs_and_other;
   print_string (Buffer.contents b);
   if !write then begin
-    Fs.write_atomic "rewrite/train/report.md" (Buffer.contents b);
+    Fs.write_atomic "train/report.md" (Buffer.contents b);
     Fs.write_atomic "lib/lang/machine_model.ml" (Lfm_train.Model_source.render model);
-    print_endline "wrote lib/lang/machine_model.ml and rewrite/train/report.md"
+    print_endline "wrote lib/lang/machine_model.ml and train/report.md"
   end

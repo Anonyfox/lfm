@@ -1,6 +1,6 @@
-(** references.bib as the checks read it (rewrite/paper.md 6.1): entries, their keys, types and
-    fields, and the reference checks over a parsed paper and its lock. A small reader of its own:
-    formatting references is the native formatter's job. *)
+(** references.bib as the checks read it (spec/paper.md 6.1): entries, their keys, types and fields,
+    and the reference checks over a parsed paper and its lock. A small reader of its own: formatting
+    references is the native formatter's job. *)
 
 type entry = {
   key : string;

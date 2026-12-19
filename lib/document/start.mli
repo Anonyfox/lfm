@@ -1,7 +1,7 @@
-(** The start guide (rewrite/document.md 8): one or two pages per edition a buyer opens first, in
-    the edition's language and on its paper, set in the Look's faces and accent. The documents as
-    their files, how to open them in Word, Google Docs (a "Make my Google Docs copy" button per
-    document whose master is linked), Pages and LibreOffice, filling in and clearing the highlights,
+(** The start guide (spec/document.md 8): one or two pages per edition a buyer opens first, in the
+    edition's language and on its paper, set in the Look's faces and accent. The documents as their
+    files, how to open them in Word, Google Docs (a "Make my Google Docs copy" button per document
+    whose master is linked), Pages and LibreOffice, filling in and clearing the highlights,
     restyling through styles, printing at 100 % on the edition's paper, the licence, the seller and
     version. Printed by lfm's own PDF path. Every sentence is lfm's fixed wording (held to the copy
     rules by {!Wording}'s test) or a document's title: nothing the agent writes is judged here. *)

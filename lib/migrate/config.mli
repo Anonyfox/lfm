@@ -1,7 +1,7 @@
-(** A Go lfm page's config in the new format (rewrite/migrate.md 4.2): its [lfm.json] and
-    [data/*.json] become one new [lfm.json]; what the new config has no key for ([urls],
-    [build.browserData], the built-in [footer]) is handed to the stages that write it into
-    templates. Pure: the caller reads the files. *)
+(** A Go lfm page's config in the new format (spec/migrate.md 4.2): its [lfm.json] and [data/*.json]
+    become one new [lfm.json]; what the new config has no key for ([urls], [build.browserData], the
+    built-in [footer]) is handed to the stages that write it into templates. Pure: the caller reads
+    the files. *)
 
 type page = {
   config : Lfm_base.Json.t;
@@ -39,7 +39,7 @@ type site = {
 }
 
 val site : base_url:string -> Lfm_base.Json.t list -> site
-(** Several pages' new configs as a site's (rewrite/migrate.md 4.1): the root takes every value all
+(** Several pages' new configs as a site's (spec/migrate.md 4.1): the root takes every value all
     pages share exactly, objects key by key (an offer only whole, as it is one compact value),
     arrays and scalars only when equal everywhere; each page keeps the rest, without its [url].
     Merging the root with a page gives that page's config back, but for [url]. *)

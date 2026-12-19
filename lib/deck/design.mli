@@ -1,5 +1,5 @@
-(** A deck's design on its 960 × 540 pt slide (rewrite/deck.md 5, Go's newDesign): the sizes the
-    Look gives, the boxes every layout places, and the notes page on a paper. Points throughout. The
+(** A deck's design on its 960 × 540 pt slide (spec/deck.md 5, Go's newDesign): the sizes the Look
+    gives, the boxes every layout places, and the notes page on a paper. Points throughout. The
     writer, the print and the fit share it, so they cannot disagree. *)
 
 type box = { x : float; y : float; w : float; h : float }

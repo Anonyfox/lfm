@@ -1,4 +1,4 @@
-(* lfm tools read (rewrite/storytelling.md): the reader model's verdicts on prose, with the passages
+(* lfm tools read (spec/storytelling.md): the reader model's verdicts on prose, with the passages
    that carry them. *)
 open Lfm_base
 module R = Lfm_lang.Reader

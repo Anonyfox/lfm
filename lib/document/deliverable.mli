@@ -1,4 +1,4 @@
-(** A set of editable documents, checked and built in memory (rewrite/document.md): lfm.json's
+(** A set of editable documents, checked and built in memory (spec/document.md): lfm.json's
     [deliverables.document], the concept, the fonts, every language's documents read and checked;
     then, when they parse and the Look's faces are present, every document of every edition written
     as a .docx ({!Docx}), proven against the schemas ({!Package_check}) and printed ({!Print}) to

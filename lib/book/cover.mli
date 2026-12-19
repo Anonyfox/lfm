@@ -1,6 +1,6 @@
-(** The book's cover (rewrite/book.md §7): images/cover.jpg or .png, checked as stores take it,
-    passed on as the store cover, and laid out as the paperback's one-piece cover: back, spine and
-    front with bleed, the spine as wide as the printer's formula makes it for the page count. *)
+(** The book's cover (spec/book.md §7): images/cover.jpg or .png, checked as stores take it, passed
+    on as the store cover, and laid out as the paperback's one-piece cover: back, spine and front
+    with bleed, the spine as wide as the printer's formula makes it for the page count. *)
 
 val find : string -> (string * string) option
 (** The book folder's cover: its name under images/ and its path. *)

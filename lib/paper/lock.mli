@@ -1,4 +1,4 @@
-(** references.lock (rewrite/paper.md 3, 8): the registry record [lfm paper cite] fetched for each
+(** references.lock (spec/paper.md 3, 8): the registry record [lfm paper cite] fetched for each
     BibTeX key, as JSON. Compile reads it and never fetches: a reference is verified when its entry
     matches its record. *)
 

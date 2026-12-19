@@ -1,4 +1,4 @@
-(** The spreadsheet's rules (rewrite/spreadsheet.md 8): Go's nine, with [spreadsheet.compat] now the
+(** The spreadsheet's rules (spec/spreadsheet.md 8): Go's nine, with [spreadsheet.compat] now the
     second opinion's agreement, and the new [spreadsheet.package] and [spreadsheet.use]. *)
 
 val config : Lfm_base.Rule.t

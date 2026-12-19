@@ -26,8 +26,8 @@ type running = {
   distance : float;  (** Points from the paper's edge to the header's top and the footer's foot. *)
   bare_first : bool;  (** The first page carries neither: a cover. *)
 }
-(** A document's running text (rewrite/document.md 7.3): the header at the left of the top margin,
-    the footer at the right of the bottom one, in the body's font. *)
+(** A document's running text (spec/document.md 7.3): the header at the left of the top margin, the
+    footer at the right of the bottom one, in the body's font. *)
 
 val book :
   ?running:running ->
@@ -66,7 +66,7 @@ val book :
     language. Calling it twice gives the same pages when the contents page keeps its length, so a
     contents page can be filled from [starts] of a first call.
 
-    The paper's page (rewrite/paper.md 5), each part off unless asked for, every page still painted
+    The paper's page (spec/paper.md 5), each part off unless asked for, every page still painted
     through the same replay (tags, links, text):
     - [running]'s text fills [{section}] with the last [h1] begun on the page or before it; [even]:
       the header and footer of even pages; [mirror]: both at the outer edge.

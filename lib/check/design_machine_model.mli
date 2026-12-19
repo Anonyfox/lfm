@@ -1,5 +1,5 @@
-(** The fitted model of design.machine, written by the training tool (rewrite/train/design_train.ml)
-    with its corpus report (rewrite/train/design-report.md). [fitted] is its last fit. *)
+(** The fitted model of design.machine, written by the training tool (train/design_train.ml) with
+    its corpus report (train/design-report.md). [fitted] is its last fit. *)
 
 type t = {
   features : string array;

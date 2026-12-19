@@ -1,4 +1,4 @@
-(** Embedded OpenType 2.1, uncompressed: the [.fntdata] a .pptx embeds (rewrite/deck.md 6). A
+(** Embedded OpenType 2.1, uncompressed: the [.fntdata] a .pptx embeds (spec/deck.md 6). A
     little-endian header that repeats the face's OS/2, head and name facts, then the TrueType file
     unchanged. PowerPoint for Windows and Mac show a deck in its own faces from it. *)
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Link flags as dune sexps (rewrite/design.md, section 10).
+# Link flags as dune sexps (spec/design.md, section 10).
 #   emit_flags.sh           the system libraries the native archives need
 #   emit_flags.sh exe PROF  the executable's flags: release builds on Linux link fully static (glibc;
 #                           release/linux.Dockerfile says why not musl), so the binary runs on any

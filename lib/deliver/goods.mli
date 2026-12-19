@@ -1,7 +1,7 @@
 (** What a buyer or reader receives, the same record for every kind and independent of how it sells
-    (rewrite/bundle.md 1): its files with their labels, the copy links, what it is and holds, its
-    cover and its listing images. {!Product} places goods by [sell]: an unlisted download page, a
-    public one for a freebie, or the page's bundle. *)
+    (spec/bundle.md 1): its files with their labels, the copy links, what it is and holds, its cover
+    and its listing images. {!Product} places goods by [sell]: an unlisted download page, a public
+    one for a freebie, or the page's bundle. *)
 
 type file = { name : string; bytes : string; label : string; note : string }
 (** A download: its file name, its bytes, what the button says and the line under it. *)

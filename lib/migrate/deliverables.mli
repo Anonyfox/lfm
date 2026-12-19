@@ -1,4 +1,4 @@
-(** A Go page's deliverables in the new formats (rewrite/migrate.md 4.2 and 4.5, and each format's
+(** A Go page's deliverables in the new formats (spec/migrate.md 4.2 and 4.5, and each format's
     "changed from Go"): the printable's template translated and its concept's editions and look
     moved into config and CSS; documents, decks, spreadsheets, books and bundles as their new
     readers take them. Read from the page folder; nothing is written. *)

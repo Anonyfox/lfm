@@ -1,4 +1,4 @@
-; The printable (6.6, rewrite/printable.md): fixed-size pages from one template, in every edition.
+; The printable (6.6, spec/printable.md): fixed-size pages from one template, in every edition.
 
 (library
  (name lfm_printable)

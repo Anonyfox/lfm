@@ -1,7 +1,7 @@
-(** What lfm migrate will do to a folder (rewrite/migrate.md 3–4), worked out entirely in memory:
-    the Go projects found, where each page goes, the components, every file written, moved and
-    removed, the files kept because they are not lfm's, and the findings. Nothing here touches the
-    disk except to read. *)
+(** What lfm migrate will do to a folder (spec/migrate.md 3–4), worked out entirely in memory: the
+    Go projects found, where each page goes, the components, every file written, moved and removed,
+    the files kept because they are not lfm's, and the findings. Nothing here touches the disk
+    except to read. *)
 
 type page = {
   old_dir : string;  (** The Go project's folder, relative to the root ([""] for the root). *)

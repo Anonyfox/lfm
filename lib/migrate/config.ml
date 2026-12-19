@@ -1,4 +1,4 @@
-(* Go lfm's config to the new lfm.json (rewrite/migrate.md 4.2), and several pages' configs to a
+(* Go lfm's config to the new lfm.json (spec/migrate.md 4.2), and several pages' configs to a
    site's root and remainders (4.1). *)
 open Lfm_base
 module J = Json_src
@@ -271,7 +271,7 @@ let page ~file (src : J.t) ~data =
                             (fun ((f : J.key), (x : J.t)) ->
                               match (kind.name, f.name, x.value, lang) with
                               (* One list for every language became a list per language
-                                 (rewrite/document.md 3): the deliverable's. *)
+                                 (spec/document.md 3): the deliverable's. *)
                               | ("document" | "deck"), "papers", J.Array _, Some l ->
                                   Some ("papers", `Assoc [ (l, plain x) ])
                               | "book", "kind", _, _ ->

@@ -1,4 +1,4 @@
-//! Images (rewrite/design.md, 6.2): a header-only probe, and an encoder that decodes each source once,
+//! Images (spec/design.md, 6.2): a header-only probe, and an encoder that decodes each source once,
 //! applies EXIF orientation, converts its colour profile to sRGB, drops every piece of metadata, and
 //! returns its compressed variants as framed blobs. No filesystem handles cross the boundary.
 //!

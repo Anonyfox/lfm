@@ -1,5 +1,5 @@
-(** The fitted model of copy.machine, written by the training tool (rewrite/train) with its corpus
-    report. The types are what the tool writes; [fitted] is its last fit. *)
+(** The fitted model of copy.machine, written by the training tool (train) with its corpus report.
+    The types are what the tool writes; [fitted] is its last fit. *)
 
 type profile = { weights : float array; bias : float }
 (** One logistic profile over standardized features. *)

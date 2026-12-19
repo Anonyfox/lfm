@@ -1,4 +1,4 @@
-(** [lfm tools inspect] (rewrite/tools.md): DevTools for agents, from the model [lfm check] judges
+(** [lfm tools inspect] (spec/tools.md): DevTools for agents, from the model [lfm check] judges
     with. *)
 
 type width = Phone | Tablet | Desktop

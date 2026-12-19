@@ -1,5 +1,5 @@
-(** An Office package re-read as Word or PowerPoint reads it (rewrite/document.md 7.1, deck.md 7):
-    what every OOXML file lfm writes must hold, whatever its format. Each format adds its own checks
+(** An Office package re-read as Word or PowerPoint reads it (spec/document.md 7.1, deck.md 7): what
+    every OOXML file lfm writes must hold, whatever its format. Each format adds its own checks
     through [more].
 
     - every XML part against ECMA-376 transitional and Microsoft's extensions ({!Lfm_native.Xsd});

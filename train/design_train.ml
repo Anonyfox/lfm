@@ -1,10 +1,10 @@
-(* design.machine's fit (rewrite/defaults.md 5): every corpus page through lfm's own style engine and
+(* design.machine's fit (spec/defaults.md 5): every corpus page through lfm's own style engine and
    Design_features, a logistic model over features standardized against the human pages, every
    group of pages held out in turn, a threshold that keeps at most 1 % of unseen human pages above
    it, and the report. Never shipped.
 
-     dune exec rewrite/train/design_train.exe              # fit and print the report
-     dune exec rewrite/train/design_train.exe -- --write   # also write the model and the report
+     dune exec train/design_train.exe              # fit and print the report
+     dune exec train/design_train.exe -- --write   # also write the model and the report
 
    Pages come from Lfm_train.Page_corpus (~/.cache/lfm-corpus/pages). Features are cached beside the
    corpus by page and feature names, so a refit after a change to the model reads no page again. *)
@@ -12,7 +12,7 @@ open Lfm_base
 module F = Lfm_check.Design_features
 module C = Lfm_train.Page_corpus
 
-let here = "rewrite/train"
+let here = "train"
 
 (* ── Features ── *)
 
@@ -317,8 +317,7 @@ let () =
     let src =
       Printf.sprintf
         "(* The fitted model of design.machine. [fitted] is written by the training tool\n\
-        \   (rewrite/train/design_train.ml) with the corpus report; until a fit exists it is \
-         [None]. *)\n\n\
+        \   (train/design_train.ml) with the corpus report; until a fit exists it is [None]. *)\n\n\
          type t = {\n\
         \  features : string array;\n\
         \  mean : float array;\n\

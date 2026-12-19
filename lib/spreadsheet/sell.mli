@@ -1,6 +1,6 @@
-(** How a spreadsheet reaches buyers (rewrite/spreadsheet.md 7), from the files the build made: on
-    its page, the download page with the Google Sheets copy links first and then every file with a
-    line on what it is; in shops, a package for Etsy, Gumroad, Payhip and Ko-fi (lfm_deliver's
+(** How a spreadsheet reaches buyers (spec/spreadsheet.md 7), from the files the build made: on its
+    page, the download page with the Google Sheets copy links first and then every file with a line
+    on what it is; in shops, a package for Etsy, Gumroad, Payhip and Ko-fi (lfm_deliver's
     {!Lfm_deliver.Shops}) with a ZIP per edition when Etsy's five files do not hold them, the
     listing images, the facts the build proved, and what the owner keeps in mind about the Google
     Sheets masters. *)

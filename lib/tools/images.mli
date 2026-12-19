@@ -1,4 +1,4 @@
-(** [lfm tools images] (rewrite/tools.md): responsive WebP variants made as [lfm compile] makes them
+(** [lfm tools images] (spec/tools.md): responsive WebP variants made as [lfm compile] makes them
     ({!Lfm_compile.Media_plan.fixed_widths}, {!Lfm_compile.Media_plan.fluid_widths}), written into
     [out], and an [<img>] tag per image on stdout. *)
 

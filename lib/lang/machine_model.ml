@@ -1,4 +1,4 @@
-(* The fitted model of copy.machine. [fitted] is written by the training tool (rewrite/train) with
+(* The fitted model of copy.machine. [fitted] is written by the training tool (train) with
    the corpus report; until a fit exists it is [None] and the estimate is silent. *)
 
 type profile = { weights : float array; bias : float }

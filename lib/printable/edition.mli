@@ -1,4 +1,4 @@
-(** A printable's editions (rewrite/printable.md 3, 4): every paper times every variant value, from
+(** A printable's editions (spec/printable.md 3, 4): every paper times every variant value, from
     [deliverables.printable]. Each is what the template sees as [edition] and the classes on
     [<html>], so most variants are plain CSS. *)
 

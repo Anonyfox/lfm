@@ -1,4 +1,4 @@
-(* Proof and writing (rewrite/migrate.md 5, 6). The plan's tree is staged in a temporary folder
+(* Proof and writing (spec/migrate.md 5, 6). The plan's tree is staged in a temporary folder
    (lfm's files only, hard-linked where they exist), compiled in memory as lfm compile would, and
    each page's body compared with the old output/ of its Go project. Writing goes through a staging
    folder beside the project, then moves into place; nothing is left behind either way. *)

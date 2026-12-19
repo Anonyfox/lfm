@@ -1,6 +1,6 @@
-(** [lfm tools score] (rewrite/tools.md): Lighthouse's four category scores without Chrome, for a
-    page, a folder or a sitemap. [--min] makes it a gate; [--lhr] gives Lighthouse's own report JSON
-    per page. *)
+(** [lfm tools score] (spec/tools.md): Lighthouse's four category scores without Chrome, for a page,
+    a folder or a sitemap. [--min] makes it a gate; [--lhr] gives Lighthouse's own report JSON per
+    page. *)
 
 type category = Performance | Accessibility | Best_practices | Seo
 

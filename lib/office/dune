@@ -1,4 +1,4 @@
-; The document deliverable's office layer (rewrite/document.md, sections 4 and 5): font faces read
+; The document deliverable's office layer (spec/document.md, sections 4 and 5): font faces read
 ; by our own bounded sfnt reader, the theme a concept's Look resolves to, and the office papers.
 
 (library

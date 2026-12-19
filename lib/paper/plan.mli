@@ -1,4 +1,4 @@
-(** deliverables/paper/concept.md (rewrite/paper.md 3): the argument and the evidence, not a buyer.
+(** deliverables/paper/concept.md (spec/paper.md 3): the argument and the evidence, not a buyer.
 
     {v
     # Paper: <working title>

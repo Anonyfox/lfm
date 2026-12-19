@@ -1,4 +1,4 @@
-(** One deck of one language (rewrite/deck.md 3, 4): its front matter and its slides, read in the
+(** One deck of one language (spec/deck.md 3, 4): its front matter and its slides, read in the
     slides dialect of {!Lfm_lang.Markdown} and shaped into {!Slide.t}: the title from the first
     heading or [::: title], the layout from what remains, the quiz, the notes. *)
 

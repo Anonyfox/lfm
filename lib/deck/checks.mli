@@ -1,6 +1,6 @@
-(** The checks on a deck's source (rewrite/deck.md 9): what a slide shows and how sharp, the pace,
-    the notes and the quiz, sample content, translations, the characters its faces draw, and the
-    theme. Whether text fits its box is the print's to measure (Fit), not these. *)
+(** The checks on a deck's source (spec/deck.md 9): what a slide shows and how sharp, the pace, the
+    notes and the quiz, sample content, translations, the characters its faces draw, and the theme.
+    Whether text fits its box is the print's to measure (Fit), not these. *)
 
 val design :
   Source.t ->

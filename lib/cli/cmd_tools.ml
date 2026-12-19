@@ -1,4 +1,4 @@
-(* lfm tools <tool> (rewrite/tools.md): the flags each tool takes, checked here, the work in
+(* lfm tools <tool> (spec/tools.md): the flags each tool takes, checked here, the work in
    Lfm_tools, and one way out for all of them: a text payload on stdout (or into -o), files written
    all or none, the report on stderr whenever stdout carries the payload. *)
 open Lfm_base

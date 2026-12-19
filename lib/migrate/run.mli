@@ -1,4 +1,4 @@
-(** Proof and writing (rewrite/migrate.md 5, 6). *)
+(** Proof and writing (spec/migrate.md 5, 6). *)
 
 type proof = {
   ran : bool;  (** [false] while errors in where pages go stand: there is no tree to build yet. *)

@@ -1,6 +1,6 @@
-(** A deck's prints (rewrite/deck.md 7.3, 8; survey 5.2 to 5.6): the slides, one 16:9 page a slide;
-    the speaker notes on each paper, one page a slide with the slide above its notes, never shrunk;
-    the quiz sheet with its answer key on each paper when the deck asks questions, flowing; the
+(** A deck's prints (spec/deck.md 7.3, 8; survey 5.2 to 5.6): the slides, one 16:9 page a slide; the
+    speaker notes on each paper, one page a slide with the slide above its notes, never shrunk; the
+    quiz sheet with its answer key on each paper when the deck asks questions, flowing; the
     attendance sheet on each paper when the front matter asks for it; the shots listing images start
     from; and the preview [lfm dev] shows. Laid out by Blitz from {!Slide_html}, written by Krilla:
     no Chrome, no LibreOffice. The same deck gives the same HTML. *)

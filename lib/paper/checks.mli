@@ -1,4 +1,4 @@
-(** The checks on a paper's text (rewrite/paper.md 6.2–6.4): its kind's sections in order and its
+(** The checks on a paper's text (spec/paper.md 6.2–6.4): its kind's sections in order and its
     statements, cross-references and captions, the writing conventions, what a reader must never
     read, the characters its faces draw and copy.machine. Files (figures, data) are the
     deliverable's. *)

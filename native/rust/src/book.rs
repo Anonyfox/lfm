@@ -51,7 +51,7 @@ pub(crate) enum Profile { Screen, Paperback }
 #[derive(Deserialize, Clone, Copy)]
 pub(crate) struct Margins { pub(crate) top: f32, pub(crate) bottom: f32, pub(crate) inner: f32, pub(crate) outer: f32 }
 
-/// A document's running text (rewrite/document.md 7.3): a header at the left of the top margin and
+/// A document's running text (spec/document.md 7.3): a header at the left of the top margin and
 /// a footer at the right of the bottom one, `{page}` and `{pages}` filled in, set in the body's
 /// font at `size` points in `color`, `distance` points from the paper's edge; with `bare_first`
 /// the first page carries neither (a cover).
@@ -76,7 +76,7 @@ pub(crate) struct Running {
     pub(crate) mirror: bool,
 }
 
-/// The paper's page layout (rewrite/paper.md 5), each part opt-in; all off is the book's paginator
+/// The paper's page layout (spec/paper.md 5), each part opt-in; all off is the book's paginator
 /// as it was. `columns`: 1, or 2 with `column_gap` points between them (default 18), elements of
 /// class `span` laid out at the full width and placed at the page's top. `footnotes`: every
 /// `aside.footnote` leaves the flow and is set at the foot of the column that holds its first
@@ -844,7 +844,7 @@ fn furniture(s: &mut Surface, face: &mut Folio, shared: &mut Shared, l: &Laid, l
     }
 }
 
-// The paper's paginator (rewrite/paper.md 5): pages assembled from several slices. A section's
+// The paper's paginator (spec/paper.md 5): pages assembled from several slices. A section's
 // column is read as bands as above, without what leaves the flow (footnotes, floats, and in two
 // columns the full-width `span` elements): those are holes, cut out of the column, which is then
 // measured in "flow" heights that run on over the holes. Each column of a page is a frame, filled

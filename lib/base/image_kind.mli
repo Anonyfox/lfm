@@ -1,5 +1,5 @@
-(** What an image planned in a concept's Imagery table is (rewrite/defaults.md 3): its [Kind]
-    column. A generated image may stand only where the plan says [generated]. *)
+(** What an image planned in a concept's Imagery table is (spec/defaults.md 3): its [Kind] column. A
+    generated image may stand only where the plan says [generated]. *)
 
 type t =
   | Photo  (** Photographed: people, the product, places as they are. *)

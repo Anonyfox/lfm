@@ -1,4 +1,4 @@
-; lfm, the OCaml rewrite (rewrite/design.md). The Go implementation still lives beside it until the
+; lfm, the OCaml rewrite (spec/design.md). The Go implementation still lives beside it until the
 ; cut-over. The template oracle reads legacy fixtures as data only.
 
 (dirs :standard \ cmd scripts spike node_modules)

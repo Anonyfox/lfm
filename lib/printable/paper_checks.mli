@@ -1,4 +1,4 @@
-(** The printable's own checks (rewrite/printable.md 6), engine checks on a printed document
+(** The printable's own checks (spec/printable.md 6), engine checks on a printed document
     ({!Lfm_check.Page.paper}): overflow and the safe margin, text, lines, images, fonts, the paper
     used and the page concept's look. Its rules share their detectors with the page's. *)
 

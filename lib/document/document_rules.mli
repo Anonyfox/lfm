@@ -1,4 +1,4 @@
-(** The document's rules (rewrite/document.md 9). *)
+(** The document's rules (spec/document.md 9). *)
 
 val config : Lfm_base.Rule.t
 val docs : Lfm_base.Rule.t

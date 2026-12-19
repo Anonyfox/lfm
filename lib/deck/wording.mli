@@ -1,4 +1,4 @@
-(** What lfm writes around a set of decks, in the buyer's language (rewrite/deck.md 8): the start
+(** What lfm writes around a set of decks, in the buyer's language (spec/deck.md 8): the start
     guide, the ZIP's folders and print names, the download page, the listing images and the shop
     facts. English, German, French and Spanish; any other language falls back to English. English
     and German are Go lfm's, word for word. Every sentence passes lfm's copy rules and

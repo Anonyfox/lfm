@@ -1,4 +1,4 @@
-(** The native verifiers over the written files (rewrite/spreadsheet.md 6.4 and 6.5), each a plain
+(** The native verifiers over the written files (spec/spreadsheet.md 6.4 and 6.5), each a plain
     function of the written files, which {!Deliverable.make} takes as its [verify] seam.
 
     - {b Second opinion} ([spreadsheet.compat]): Formualizer recalculates the bytes in memory and

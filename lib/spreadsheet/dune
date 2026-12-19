@@ -1,4 +1,4 @@
-; The spreadsheet deliverable (rewrite/spreadsheet.md): the formula language, its evaluator and the
+; The spreadsheet deliverable (spec/spreadsheet.md): the formula language, its evaluator and the
 ; workbook memo (slice 1); workbook.json, layout, the .xlsx writer and its checks (slices 2 and 3).
 
 (rule

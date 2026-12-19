@@ -1,4 +1,4 @@
-(** [lfm paper cite] (rewrite/paper.md 8) prepares the bibliography entry and registry record. The
+(** [lfm paper cite] (spec/paper.md 8) prepares the bibliography entry and registry record. The
     command supplies the fetch function and writes the result under the page lock. *)
 
 type id =

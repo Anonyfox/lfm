@@ -1,4 +1,4 @@
-(** The findings lfm tools report besides the checks' own (rewrite/tools.md). *)
+(** The findings lfm tools report besides the checks' own (spec/tools.md). *)
 
 val input : Lfm_base.Rule.t
 val output : Lfm_base.Rule.t

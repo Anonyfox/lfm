@@ -1,4 +1,4 @@
-(* lfm tools score (rewrite/tools.md): Lighthouse's four scores without Chrome, for one page, a
+(* lfm tools score (spec/tools.md): Lighthouse's four scores without Chrome, for one page, a
    folder or a sitemap; a gate with --min, Lighthouse's own report JSON with --lhr. *)
 open Lfm_base
 module L = Lfm_check.Lighthouse

@@ -1743,7 +1743,7 @@ spreadsheets stay `workbook.json`.
 | Spreadsheet | `.xlsx` per edition (blank, example), start PDF, listing images | Every formula computed on every build. Excel once offered repair over a broken formula highlight that LibreOffice and Numbers accepted |
 | Document | `.docx` per document, language and paper; edition ZIPs; prints | Real styles, theme, numbering, embedded fonts. Word never needs more pages than the print |
 | Deck | `.pptx` (master, six layouts, notes, embedded fonts); slide, notes and quiz prints | Text fits its box, at most one step stricter than Chrome (a font-measured check, 2.2 ms). Chrome once shrank speaker notes to 70 % |
-| Bundle | Download page, hero image, shop packages | Built from the units' goods, units from this page or others (rewrite/bundle.md) |
+| Bundle | Download page, hero image, shop packages | Built from the units' goods, units from this page or others (spec/bundle.md) |
 
 #### Print and PDF: one layout engine, one PDF writer
 
@@ -1946,7 +1946,7 @@ they answer). Measured on the same 22 workbooks, release build, one thread each:
 
 - Deliverables live in `deliverables/<kind>/` inside a page folder, as today.
 - `sell` (`page`, `shops`, `bundle`), `path` and `offer` carry over unchanged. A missing `path` prints a
-  fresh one, as today. Added 2026-12-14 (rewrite/bundle.md): `sell: free` puts a deliverable on a
+  fresh one, as today. Added 2026-12-14 (spec/bundle.md): `sell: free` puts a deliverable on a
   public, indexed page at a readable `path`, a page of the site's link graph and sitemap.
 - A page folder whose every deliverable sells through shops may omit `page.html`, as today.
 - A download `path` is checked against the whole site: no collision with a page, group or `_` name, and
@@ -1984,7 +1984,7 @@ no functions, and 5.5 has no raw markup.
   64 MB, 10 s per edition).
 - Refit 2026-12-10, no Go compatibility: the printable's own `concept.md` goes (parts and page counts are
   read from the pages; editions are `papers` and `variants` in config), every top-level `<section>` is a
-  page, and every print check runs on every build. The full spec is `rewrite/printable.md`.
+  page, and every print check runs on every build. The full spec is `spec/printable.md`.
 
 #### Markdown — Decided (2026-12-06)
 
@@ -2047,7 +2047,7 @@ paths and `doctor`. All of that goes (C1 and C4), which leaves few commands, eac
 Gone: `doctor` (no external tools to find); `--release`, `--validate`, `--browser-jobs`; `LFM_CHROME`,
 `LFM_LIGHTHOUSE`, `LFM_SOFFICE`, `LFM_BROWSER_JOBS`.
 
-`lfm migrate` (section 15, step 9; `rewrite/migrate.md`) moves Go projects over.
+`lfm migrate` (section 15, step 9; `spec/migrate.md`) moves Go projects over.
 
 ### Decisions
 
@@ -2765,7 +2765,7 @@ event-only handles and directory names for watch registration. Neither needs sou
 
 **Generated data.** The rules in `lib/lang/dune` run `gen/embed.exe` to build the frequency, class,
 vector, leak, tell and pack tables from `lib/lang/data/`. The checked-in Lighthouse table
-`lib/check/lighthouse_data.ml` comes from `rewrite/tools/lighthouse-data.mjs`.
+`lib/check/lighthouse_data.ml` comes from `scripts/lighthouse-data.mjs`.
 
 **Design goals**
 
@@ -2819,7 +2819,7 @@ unavailable.
 | --- | --- | --- |
 | eio, eio_main (and their dependencies) | Concurrency and IO | yes |
 | digestif | SHA-256 for reference documents, fonts, hooks and skills | yes |
-| chatoyant | Training corpus generator in `rewrite/train`, installed with the development setup | no |
+| chatoyant | Training corpus generator in `train`, installed with the development setup | no |
 | fennec-hunt's inline tests (`unit`, `ppx`, `prop`), with ppxlib and qcheck-core | `let%test` and `let%prop` next to the code, stripped from release builds | no |
 | MiniJinja 2.24.0 | Test-only differential oracle in a separate Rust workspace, outside `lfm-native` and release builds | no |
 | ocamlformat (pinned) | Formatting lfm's own code | no |
@@ -2958,7 +2958,7 @@ with its styles and layout instead of loaded again, and stylesheets shared betwe
   Since 2026-12-13 it also installs the skills into the new page where its agent loads them
   (`.agents/skills`, or `.claude/skills` under Claude Code): Codex's workspace-write sandbox keeps
   a project's `.agents/` read-only, so an agent sandboxed there can never install them itself
-  (rewrite/spreadsheet.md 12).
+  (spec/spreadsheet.md 12).
 - `install.sh` with checksums and the four platforms; a Homebrew tap; no `go install` fallback. After
   installing, it runs `lfm agent attach`, outside any agent's sandbox, so every harness on the machine is
   hooked before its next session starts.
@@ -3307,12 +3307,12 @@ close to the shared fit by an L2 penalty toward it. Languages without a pack are
 contribute most above a floor, each described in the direction it moved, against the human median.
 
 **Corpus.** Kept outside the repository (`~/.cache/lfm-corpus`); the repository holds the fetcher
-(`rewrite/train/corpus.ml`, sampling through Hugging Face's dataset API), the manifest of every human
-document with its hash, the prompts (`rewrite/train/prompts.jsonl`) and the generator.
+(`train/corpus.ml`, sampling through Hugging Face's dataset API), the manifest of every human
+document with its hash, the prompts (`train/prompts.jsonl`) and the generator.
 
 - *Human*: Wikipedia (2023-11), Project Gutenberg and multilingual C4 (crawled 2019) in all 8 languages,
   and the human texts of the COLING 2025 multilingual MGT set (English, German, Italian). C4 pages pass
-  the quality and repetition rules of Gopher's MassiveText (Rae et al. 2021, `rewrite/train/gopher.ml`),
+  the quality and repetition rules of Gopher's MassiveText (Rae et al. 2021, `train/gopher.ml`),
   and paragraphs two pages of a sample share are removed as template text. Web copy and books are
   tagged as lfm's genres.
 - *Generated*: 600 texts in lfm's genres (book chapters, landing pages, blog posts, shop listings,
@@ -3322,9 +3322,9 @@ document with its hash, the prompts (`rewrite/train/prompts.jsonl`) and the gene
   profile learns from COLING's older-model texts.
 - Each source is a group; no group is split across fitting and evaluation.
 
-**Training and calibration** (`rewrite/train/train.ml`, never shipped): features with the code the rule
+**Training and calibration** (`train/train.ml`, never shipped): features with the code the rule
 runs, a fit with every source group held out in turn, and `--write` for `lib/lang/machine_model.ml` and
-`rewrite/train/report.md`. Baselines (two moments a feature) come from all human text, so holding out a
+`train/report.md`. Baselines (two moments a feature) come from all human text, so holding out a
 large source does not move its language's baseline; weights and thresholds never see the held-out
 source. Thresholds keep at most 1% of unseen human windows above them (2% in lfm's genres), with the
 false-alarm budget split between the profiles where it catches the most generated text. The report's
@@ -4845,7 +4845,7 @@ These are what make immersive affordable: rich, and still fast, cool and accessi
      and weights for accessibility (58), best practices (13) and SEO (10), each audit answered by
      lfm's DOM, cascade, layout and script facts. ARIA roles and attributes come from axe-core
      4.14.1 (MPL-2.0) and the generic link texts from Lighthouse, generated into
-     `lighthouse_data.ml` by `rewrite/tools/lighthouse-data.mjs`. Audits a build cannot know (the
+     `lighthouse_data.ml` by `scripts/lighthouse-data.mjs`. Audits a build cannot know (the
      served headers, HTTPS, the console of the real network) pass.
    - **Reported**: a `lighthouse` line after every compile and `lfm check` (the four site-wide
      scores, the lowest page named), each page's scores and metrics in `--json`, and
@@ -4967,7 +4967,7 @@ These are what make immersive affordable: rich, and still fast, cool and accessi
    languages, image provenance and `images.generated`, every surface, `office.theme`, intensity
    measured and enforced, `design.machine` fitted, `design.cross-page`, `html.reason`). Horizon is
    balanced as built (owner, 2026-12-14) and is redone with the new lfm in production.
-9. **`lfm migrate`** for Go-lfm projects — Done (2026-12-14, `rewrite/migrate.md`): `lfm migrate
+9. **`lfm migrate`** for Go-lfm projects — Done (2026-12-14, `spec/migrate.md`): `lfm migrate
    [path] [--write]` plans, translates and proves every page against its old output in memory, and
    writes on a committed git tree only, leaving nothing of Go lfm or itself behind; `lfm skills
    migrate` (printed, never installed) covers the agent's part. Horizon and the shop migrate with

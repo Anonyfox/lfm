@@ -1,4 +1,4 @@
-(** Listing images (rewrite/document.md 8): 3000 × 2250 JPEGs (1500 × 1125 CSS pixels at twice the
+(** Listing images (spec/document.md 8): 3000 × 2250 JPEGs (1500 × 1125 CSS pixels at twice the
     density) painted by lfm's own engine around the real first pages of the showcase edition's
     documents, since Etsy wants previews that show the real item. In the order shops show them: the
     first document under the product's name (the thumbnail), every document together, each further

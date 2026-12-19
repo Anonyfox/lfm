@@ -3,8 +3,8 @@
     Sheets links, the listing; then, when every formula computes, the .xlsx files per edition (blank
     and example), each re-read by the package checks, the use checks tried on the first edition, and
     the [verify] seam run over the written files. Then what buyers and shops see besides them
-    (rewrite/spreadsheet.md 7): each edition's start guide ({!Start}, its copy rules run as on a
-    page), the previews lfm dev shows ({!Preview}), the listing images when it sells in shops
+    (spec/spreadsheet.md 7): each edition's start guide ({!Start}, its copy rules run as on a page),
+    the previews lfm dev shows ({!Preview}), the listing images when it sells in shops
     ({!Pictures}), and the download page or the shop package ({!Sell}). What compile calls for each
     page that has a [deliverables/spreadsheet] folder. *)
 

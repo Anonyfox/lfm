@@ -1,4 +1,4 @@
-(** [lfm tools slop] (rewrite/tools.md): whether prose shares the habits of generated text
+(** [lfm tools slop] (spec/tools.md): whether prose shares the habits of generated text
     (copy.machine), for Markdown, text and HTML files, URLs and stdin, with the signals and passages
     that weigh most and the stock phrases the copy rules find. *)
 

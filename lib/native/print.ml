@@ -336,7 +336,7 @@ let%test "a 60 000-word book prints in a fraction of a second [budget 300ms: abo
   | Ok b -> b.pages >= 180 && b.pages <= 260 && List.length b.starts = 20
   | Error _ -> false
 
-(* The paper's page (rewrite/paper.md 5): two columns under a title block across both, a footnote at
+(* The paper's page (spec/paper.md 5): two columns under a title block across both, a footnote at
    the foot of its reference's page, a figure floated to a page's top, numbered lines. *)
 let%test
     "a two-column paper with a footnote and a float prints [budget 200ms: a short paper laid out \

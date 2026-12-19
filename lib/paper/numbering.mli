@@ -1,4 +1,4 @@
-(** A paper's numbers (rewrite/paper.md 4): sections 1, 1.1, 1.1.1 ([{-}] unnumbered, as is a
+(** A paper's numbers (spec/paper.md 4): sections 1, 1.1, 1.1.1 ([{-}] unnumbered, as is a
     subsection before the first section: no 0.1; appendices lettered A, A.1 after
     [# Appendix {#appendix}]); figures, tables and labelled equations numbered in order of first
     callout, then of appearance; footnotes by their first reference; callouts written as "Fig. 2",

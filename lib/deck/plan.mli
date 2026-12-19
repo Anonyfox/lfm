@@ -1,5 +1,5 @@
-(** deliverables/deck/concept.md (rewrite/deck.md 3): the buyer, the promise, the decks and their
-    jobs, the Look.
+(** deliverables/deck/concept.md (spec/deck.md 3): the buyer, the promise, the decks and their jobs,
+    the Look.
 
     {v
     # Decks: <product name>

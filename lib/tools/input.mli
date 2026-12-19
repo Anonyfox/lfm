@@ -1,6 +1,6 @@
-(** What a tool reads (rewrite/tools.md, section 4): one argument, a file, a folder, a URL or [-]
-    for stdin, resolved the same way for every tool. Errors are [tools.input] findings that say what
-    was wrong and what to give instead. *)
+(** What a tool reads (spec/tools.md, section 4): one argument, a file, a folder, a URL or [-] for
+    stdin, resolved the same way for every tool. Errors are [tools.input] findings that say what was
+    wrong and what to give instead. *)
 
 val is_url : string -> bool
 

@@ -1,4 +1,4 @@
-(* lfm tools inspect (rewrite/tools.md): DevTools for agents. Where elements are at each width,
+(* lfm tools inspect (spec/tools.md): DevTools for agents. Where elements are at each width,
    whether they show on the first screen, what they compute to, their contrast and how assistive
    technology announces them; without a selector, what the first screen shows. Read from the same
    model lfm check judges with, so an answer here explains a finding there. *)

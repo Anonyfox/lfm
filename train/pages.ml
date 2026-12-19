@@ -1,23 +1,23 @@
-(* design.machine's page corpus (rewrite/defaults.md 5, corpora). Never shipped.
+(* design.machine's page corpus (spec/defaults.md 5, corpora). Never shipped.
 
-     dune exec rewrite/train/pages.exe -- fetch [--per-lang N] [--cap MB]   # human: 2019 Wayback home pages
-     dune exec rewrite/train/pages.exe -- generate [--prompts] [--limit N]  # generated: OpenAI pages
-     dune exec rewrite/train/pages.exe -- collect                           # Codex trials, horizon
-     dune exec rewrite/train/pages.exe -- paint [--sample N]                # paints pages, counts blank ones
-     dune exec rewrite/train/pages.exe -- stats
+     dune exec train/pages.exe -- fetch [--per-lang N] [--cap MB]   # human: 2019 Wayback home pages
+     dune exec train/pages.exe -- generate [--prompts] [--limit N]  # generated: OpenAI pages
+     dune exec train/pages.exe -- collect                           # Codex trials, horizon
+     dune exec train/pages.exe -- paint [--sample N]                # paints pages, counts blank ones
+     dune exec train/pages.exe -- stats
 
    Pages land in ~/.cache/lfm-corpus/pages in the layout Page_corpus reads. Human pages are the home
    pages of the domains in copy.machine's C4 sample (~/.cache/lfm-corpus/human/c4-*.jsonl), each
    from a 2019 capture with status 200 (Wayback CDX API), fetched raw through the [id_] URL form with
    their stylesheets, imports, images and fonts; scripts are not fetched. The repository keeps
-   rewrite/train/manifest-pages.jsonl (domain, capture, language, SHA-256 and size of page.html) and
-   rewrite/train/page-prompts.jsonl. Generated pages are written through chatoyant with
+   train/manifest-pages.jsonl (domain, capture, language, SHA-256 and size of page.html) and
+   train/page-prompts.jsonl. Generated pages are written through chatoyant with
    OPENAI_API_KEY, under a hard spending budget kept in generated/spend.jsonl. *)
 open Lfm_base
 module Html = Lfm_html.Html
 module C = Lfm_train.Page_corpus
 
-let here = "rewrite/train"
+let here = "train"
 let root = C.root ()
 let langs = [ "en"; "de"; "fr"; "es"; "it"; "pt"; "nl"; "pl" ]
 let say fmt = Printf.printf (fmt ^^ "\n%!")

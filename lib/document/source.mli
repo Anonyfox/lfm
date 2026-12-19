@@ -1,4 +1,4 @@
-(** One document of one language (rewrite/document.md 3.2): its front matter and its blocks in the
+(** One document of one language (spec/document.md 3.2): its front matter and its blocks in the
     office profile of {!Lfm_lang.Markdown}. *)
 
 type t = {

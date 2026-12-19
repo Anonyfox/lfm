@@ -1,4 +1,4 @@
-(* lfm tools shot (rewrite/tools.md): screenshots without a browser. The full page at phone, tablet
+(* lfm tools shot (spec/tools.md): screenshots without a browser. The full page at phone, tablet
    and desktop width by default, painted as a visitor leaves it after scrolling through; or with
    --scroll every screen of the scroll. *)
 open Lfm_base

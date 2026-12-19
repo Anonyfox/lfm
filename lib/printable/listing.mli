@@ -1,4 +1,4 @@
-(** Listing images (rewrite/printable.md 7) for shops and bundles: 3000 × 2250 JPEGs, the product in
+(** Listing images (spec/printable.md 7) for shops and bundles: 3000 × 2250 JPEGs, the product in
     their middle 900 CSS pixels so square and portrait crops keep it whole. In the order shops show
     them: the cover; everything included (up to 12 parts); a page or two of each part; the papers at
     true scale. Painted from the edition's own pages, captions in the printable's own font. *)

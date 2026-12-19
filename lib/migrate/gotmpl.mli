@@ -1,6 +1,6 @@
-(** Go's text/template syntax, as Go lfm's templates use it (rewrite/migrate.md 4.3): text and
-    actions, trim markers already applied to the text around them, comments, pipelines with
-    declarations, and the control structures. Only what migration reads; never executed. *)
+(** Go's text/template syntax, as Go lfm's templates use it (spec/migrate.md 4.3): text and actions,
+    trim markers already applied to the text around them, comments, pipelines with declarations, and
+    the control structures. Only what migration reads; never executed. *)
 
 type arg =
   | Dot  (** [.] *)

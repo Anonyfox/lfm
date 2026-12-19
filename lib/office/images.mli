@@ -1,5 +1,5 @@
-(** The pictures a deliverable places (rewrite/document.md 3.2): PNG and JPEG from its images
-    folder, referenced as [images/<name>]. Documents and decks share it. *)
+(** The pictures a deliverable places (spec/document.md 3.2): PNG and JPEG from its images folder,
+    referenced as [images/<name>]. Documents and decks share it. *)
 
 type picture = {
   src : string;

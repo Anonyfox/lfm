@@ -2,7 +2,7 @@ open Lfm_base
 module S = Split
 module P = Prose
 
-(* What a buyer never reads (rewrite/book.md §5.2), in a book, a listing, a workbook or a printable:
+(* What a buyer never reads (spec/book.md §5.2), in a book, a listing, a workbook or a printable:
    AI, unless AI is the product's subject; how it was made; hedges and liability boilerplate; that
    its people are invented; text left from drafting. Each leaked into the trial products on its
    own, so each is an error wherever a reader or a buyer meets the text. *)

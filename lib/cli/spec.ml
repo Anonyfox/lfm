@@ -86,7 +86,7 @@ let global = flag "global" "install into the home directory"
 let force = flag "force" "also replace copies the project changed"
 let write = flag "write" "apply the plan; only on a clean git tree, and only when no error stands"
 
-(* The tools' flags (rewrite/tools.md). *)
+(* The tools' flags (spec/tools.md). *)
 let out = flag ~short:'o' ~value:"PATH" "out" "where to write: a file, a folder, or - for stdout"
 let base = flag ~value:"URL|DIR" "base" "with - (stdin): where the page's relative links resolve"
 

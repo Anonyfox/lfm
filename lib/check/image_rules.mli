@@ -1,4 +1,4 @@
-(** images.generated (rewrite/defaults.md 3): an image whose metadata says it was generated
+(** images.generated (spec/defaults.md 3): an image whose metadata says it was generated
     ({!Lfm_native.Provenance}) where the concept plans no generated image, or standing in for a
     person, the product or a place. *)
 

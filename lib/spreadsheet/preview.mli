@@ -1,4 +1,4 @@
-(** An edition's sheets as the apps show them (rewrite/spreadsheet.md 7, Go's html.go): a grid with
+(** An edition's sheets as the apps show them (spec/spreadsheet.md 7, Go's html.go): a grid with
     column letters and row numbers, every cell computed and formatted as the edition's money, date
     and percent formats show it, the workbook's styles and highlights (the first rule that holds
     colours a cell, as Excel ranks them), charts drawn as SVG where the file anchors them. The

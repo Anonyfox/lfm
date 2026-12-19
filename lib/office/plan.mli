@@ -1,5 +1,5 @@
-(** The concept.md of a set of office files (documents, decks: rewrite/document.md 3.1, deck.md 3):
-    the buyer and who it is not for, the promise, one table row per file with its job and, when not
+(** The concept.md of a set of office files (documents, decks: spec/document.md 3.1, deck.md 3): the
+    buyer and who it is not for, the promise, one table row per file with its job and, when not
     every language has it, its languages, and the Look.
 
     {v

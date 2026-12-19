@@ -1,4 +1,4 @@
-(** A printable's editions, rendered and numbered in memory (rewrite/printable.md 5, steps 1–2): the
+(** A printable's editions, rendered and numbered in memory (spec/printable.md 5, steps 1–2): the
     template checked once, rendered for every edition in parallel, its top-level sections the pages,
     page numbers, counts and references filled in, each edition wrapped in its document. *)
 

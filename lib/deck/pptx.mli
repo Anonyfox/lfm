@@ -1,8 +1,8 @@
-(** The .pptx writer (rewrite/deck.md 6): one deck in one language as PresentationML whose look
-    lives in a slide master, six layouts and the shared DrawingML theme, every slide with its notes
-    page, the theme's faces embedded as EOT. Every part is written in ECMA-376 schema order as it is
-    made; the shapes stand in exactly {!Design}'s boxes. Deterministic: the same input is the same
-    bytes. *)
+(** The .pptx writer (spec/deck.md 6): one deck in one language as PresentationML whose look lives
+    in a slide master, six layouts and the shared DrawingML theme, every slide with its notes page,
+    the theme's faces embedded as EOT. Every part is written in ECMA-376 schema order as it is made;
+    the shapes stand in exactly {!Design}'s boxes. Deterministic: the same input is the same bytes.
+*)
 
 type embedded
 (** The faces of a set's families as EOT, deflated once for every deck of a compile, and the faces

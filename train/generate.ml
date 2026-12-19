@@ -1,9 +1,9 @@
 (* The generated half of copy.machine's corpus (design section 13), through chatoyant. Never shipped.
 
-     dune exec rewrite/train/generate.exe -- prompts         # writes rewrite/train/prompts.jsonl
-     dune exec rewrite/train/generate.exe -- claude-submit   # one Message Batch, at half price
-     dune exec rewrite/train/generate.exe -- claude-collect  # waits for it, writes the texts
-     dune exec rewrite/train/generate.exe -- gpt [--models a,b]
+     dune exec train/generate.exe -- prompts         # writes train/prompts.jsonl
+     dune exec train/generate.exe -- claude-submit   # one Message Batch, at half price
+     dune exec train/generate.exe -- claude-collect  # waits for it, writes the texts
+     dune exec train/generate.exe -- gpt [--models a,b]
 
    480 prompts: 8 languages x the 6 genres lfm checks x 5 topics x 2 styles (plain, or asked to sound
    like a person), each sent to one model in turn: Claude Opus 5.5, Sonnet 5.5, Haiku 5.5 and two GPT
@@ -12,7 +12,7 @@
    corpus.ml's format. *)
 open Lfm_base
 
-let here = "rewrite/train"
+let here = "train"
 let prompts_file = Filename.concat here "prompts.jsonl"
 
 let out =

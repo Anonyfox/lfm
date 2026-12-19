@@ -1,4 +1,4 @@
-(** How a set of documents reaches buyers (rewrite/document.md 8): one ZIP per edition, handed on as
+(** How a set of documents reaches buyers (spec/document.md 8): one ZIP per edition, handed on as
     goods with the Google Docs copy links first; in shops, a package for Etsy, Gumroad, Payhip and
     Ko-fi ({!Lfm_deliver.Shops}) with the ZIPs, the listing images, the facts the build proved and
     the Google Docs step to decide once. *)

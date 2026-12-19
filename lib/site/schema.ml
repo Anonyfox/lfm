@@ -31,10 +31,10 @@ let offer =
       ("stripe", Any);
     ]
 
-(* The paper sizes a printable is made in (rewrite/printable.md 5). *)
+(* The paper sizes a printable is made in (spec/printable.md 5). *)
 let papers = [ "a4"; "letter"; "a5"; "half-letter"; "tablet" ]
 
-(* How every deliverable sells (rewrite/bundle.md 1): its own keys come after these. *)
+(* How every deliverable sells (spec/bundle.md 1): its own keys come after these. *)
 let selling_with sells =
   [
     ("sell", One_of sells);
@@ -56,7 +56,7 @@ let printable =
      ]
     @ selling)
 
-(* A book (rewrite/book.md): what the plan in its concept does not hold. Its title, kind and
+(* A book (spec/book.md): what the plan in its concept does not hold. Its title, kind and
    language live in deliverables/book/concept.md. *)
 let book =
   Object_k
@@ -83,12 +83,12 @@ let book =
                ]) );
       ])
 
-(* A spreadsheet (rewrite/spreadsheet.md 3): its editions, sheets and datasets live in
+(* A spreadsheet (spec/spreadsheet.md 3): its editions, sheets and datasets live in
    deliverables/spreadsheet/workbook.json; [sheets] maps an edition key, or [<key>-example], to its
    Google Sheets master. *)
 let spreadsheet = Object_k (selling @ [ ("version", String_k); ("sheets", Map_of String_k) ])
 
-(* A set of editable documents (rewrite/document.md 3): its documents live in
+(* A set of editable documents (spec/document.md 3): its documents live in
    deliverables/document/<lang>/<key>.md; [papers] maps a language to its papers (a language it
    leaves out takes its default);
    [docs] maps "<lang>/<key>" to its Google Docs master. *)
@@ -101,7 +101,7 @@ let document =
         ("docs", Map_of String_k);
       ])
 
-(* A set of slide decks (rewrite/deck.md 3): its decks live in deliverables/deck/<lang>/<key>.md;
+(* A set of slide decks (spec/deck.md 3): its decks live in deliverables/deck/<lang>/<key>.md;
    [papers] maps a language to the papers its notes and quiz sheets print on; [slides] maps
    "<lang>/<key>" to its Google Slides master. *)
 let deck =
@@ -113,7 +113,7 @@ let deck =
         ("slides", Map_of String_k);
       ])
 
-(* A paper (rewrite/paper.md 3): its article lives in deliverables/paper/paper.md; [style] is the
+(* A paper (spec/paper.md 3): its article lives in deliverables/paper/paper.md; [style] is the
    citation style, [paper] the paper size (by the language without it), [columns] 1 or 2, [review]
    numbers the lines for a review copy. *)
 let paper =
@@ -127,7 +127,7 @@ let paper =
         ("review", Bool_k);
       ])
 
-(* A bundle (rewrite/bundle.md 3): the deliverables it holds, by kind on this page or by
+(* A bundle (spec/bundle.md 3): the deliverables it holds, by kind on this page or by
    "<page path>/<kind>" on another; a bundle is never inside another. *)
 let bundle =
   Object_k
@@ -766,7 +766,7 @@ let tighten ~root ~own ~page =
   in
   budgets @ levels @ intensity @ lists
 
-(* Go lfm's keys (rewrite/migrate.md 4.2): each is answered with where it went, never read. *)
+(* Go lfm's keys (spec/migrate.md 4.2): each is answered with where it went, never read. *)
 let retired_keys = [ "schemaVersion"; "data"; "urls"; "links"; "footer"; "build" ]
 
 let retired (c : Config.t) =

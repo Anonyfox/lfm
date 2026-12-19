@@ -1,10 +1,10 @@
-(** Listing images (rewrite/deck.md 8, survey 7.7): 3000 × 2250 JPEGs (1500 × 1125 CSS pixels at
-    twice the density) painted by lfm's own engine around the real slides of the showcase language,
-    since shops want previews that show the real item. In the order shops show them: the first
-    deck's cover under the product's name (the thumbnail), every deck's cover together, each further
-    deck's cover, a notes page beside the quiz sheet's first page, and what the decks work with.
-    Captions in the listing's language, set in the Look's heading face on its accent's tint. Each
-    image is at most 1 MB ({!Lfm_deliver.Painted.listing}). Images are kept by their content
+(** Listing images (spec/deck.md 8, survey 7.7): 3000 × 2250 JPEGs (1500 × 1125 CSS pixels at twice
+    the density) painted by lfm's own engine around the real slides of the showcase language, since
+    shops want previews that show the real item. In the order shops show them: the first deck's
+    cover under the product's name (the thumbnail), every deck's cover together, each further deck's
+    cover, a notes page beside the quiz sheet's first page, and what the decks work with. Captions
+    in the listing's language, set in the Look's heading face on its accent's tint. Each image is at
+    most 1 MB ({!Lfm_deliver.Painted.listing}). Images are kept by their content
     ({!Lfm_deliver.Painted}), in memory and in the project's [.lfm/listing], so an unchanged image
     is never painted twice. *)
 

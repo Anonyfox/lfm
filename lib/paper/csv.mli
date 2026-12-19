@@ -1,4 +1,4 @@
-(** The data files charts are drawn from (rewrite/paper.md 3, 5): CSV as RFC 4180 writes it, read
+(** The data files charts are drawn from (spec/paper.md 3, 5): CSV as RFC 4180 writes it, read
     strictly. A header row names the columns; fields are separated by commas, quoted with double
     quotes (a quote inside doubled), and may hold commas and line breaks when quoted; records end in
     CRLF or LF. Numbers in data files use the point as decimal mark ([1.5], [-2], [3e-4]), whatever

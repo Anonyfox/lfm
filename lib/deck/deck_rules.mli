@@ -1,4 +1,4 @@
-(** The deck's rules (rewrite/deck.md 9). *)
+(** The deck's rules (spec/deck.md 9). *)
 
 val config : Lfm_base.Rule.t
 val concept : Lfm_base.Rule.t

@@ -1,4 +1,4 @@
-(** paper.md's front matter (rewrite/paper.md 4): title, authors, keywords, abstract, as the paper
+(** paper.md's front matter (spec/paper.md 4): title, authors, keywords, abstract, as the paper
     states them, and the checks on them. *)
 
 type author = {

@@ -1,4 +1,4 @@
-(* lfm tools slop (rewrite/tools.md): whether prose shares the habits of generated text, for
+(* lfm tools slop (spec/tools.md): whether prose shares the habits of generated text, for
    Markdown, text, HTML, URLs and stdin, with the passages that weigh most and the stock phrases.
    One call to each engine for every text. *)
 open Lfm_base

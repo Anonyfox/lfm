@@ -1,5 +1,5 @@
-(** How a printable reaches buyers (rewrite/printable.md 7): its PDFs as goods, which the spine
-    places by [sell] (a download page, a freebie's page, a bundle), and in shops a package in the
+(** How a printable reaches buyers (spec/printable.md 7): its PDFs as goods, which the spine places
+    by [sell] (a download page, a freebie's page, a bundle), and in shops a package in the
     distribution. *)
 
 type t = {

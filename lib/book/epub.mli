@@ -1,4 +1,4 @@
-(** The book as EPUB 3 (rewrite/book.md §7): XHTML chapters with front and back matter, navigation,
+(** The book as EPUB 3 (spec/book.md §7): XHTML chapters with front and back matter, navigation,
     EPUB Accessibility 1.1 metadata, stored in order with the mimetype first, the same bytes for the
     same book. Checked before it is written, as EPUBCheck would and under its message IDs: every
     image, link and footnote resolves, ids are unique, the mimetype comes first, every manifest item

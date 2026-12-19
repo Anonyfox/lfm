@@ -1,4 +1,4 @@
-(* lfm tools icons (rewrite/tools.md): every favicon from one logo, drawn as lfm compile draws a
+(* lfm tools icons (spec/tools.md): every favicon from one logo, drawn as lfm compile draws a
    site's set (Lfm_compile.Icons), the web manifest, and the <head> tags on stdout. *)
 open Lfm_base
 module I = Lfm_native.Image

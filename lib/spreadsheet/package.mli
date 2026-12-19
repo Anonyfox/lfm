@@ -1,4 +1,4 @@
-(** [spreadsheet.package] (rewrite/spreadsheet.md 6.2): a written .xlsx re-read part by part as an
+(** [spreadsheet.package] (spec/spreadsheet.md 6.2): a written .xlsx re-read part by part as an
     outside reader would, held to what Excel enforces with its repair prompt. It checks the writer,
     so every defect it finds is lfm's own. Native schema validation (libxml2) comes on top of this,
     not instead of it.

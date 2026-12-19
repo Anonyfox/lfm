@@ -2,7 +2,7 @@
 
 Status: designed and built 2026-12-14, on the owner's go: step 8 end to end, refactoring what stands in the
 way. It finishes design sections 13 and 14. What is already built is not repeated: the copy engine's
-17 rules, copy.machine (refit, `rewrite/train/report.md`), the 22 design rules on computed styles,
+17 rules, copy.machine (refit, `train/report.md`), the 22 design rules on computed styles,
 `data-reason`, the tells vocabulary in 8 languages, the intensity key with its tighten-only merge,
 and the concept's motion fields.
 
@@ -95,9 +95,9 @@ The visual twin of copy.machine: does the page look like what generators produce
   - type: display scale, the number of faces, weight contrast.
   Every feature is described in words for the finding, as copy.machine's signals are.
 - **Model**: one logistic model over standardized features, fitted with every source group held out
-  in turn (`rewrite/train/design_train.ml`), `--write` for `lib/check/design_machine_model.ml` and
-  `rewrite/train/design-report.md`. Threshold: at most 1 % of unseen human pages above it.
-- **Corpora** (`rewrite/train/pages.ml`, never shipped): human pages are 2019 Wayback snapshots
+  in turn (`train/design_train.ml`), `--write` for `lib/check/design_machine_model.ml` and
+  `train/design-report.md`. Threshold: at most 1 % of unseen human pages above it.
+- **Corpora** (`train/pages.ml`, never shipped): human pages are 2019 Wayback snapshots
   (`id_` URLs, raw bytes) of the home pages of domains in the C4 sample, with their CSS and images,
   stored as `page.html` plus files, each domain a group; the owner's horizon pages as a check set.
   Generated pages: about 120 single-file landing pages from two OpenAI models over lfm's genres and
@@ -323,7 +323,7 @@ never read either, are gone.
 - **Left out, on evidence**: media share (the generated pages had none, so it would have learned
   that pictures are human), page length and section count (they tell a genre, long 2019 home
   pages against landing pages, not a generator).
-- **Corpus** (`rewrite/train/pages.ml`, `manifest-pages.jsonl`): human pages are Design2Code's 484
+- **Corpus** (`train/pages.ml`, `manifest-pages.jsonl`): human pages are Design2Code's 484
   pages from C4's 2019 crawl (SALT-NLP/Design2Code-hf, ODC-By, approved by the owner when the
   Wayback Machine throttled the fetch to some twenty pages an hour), 55 Wayback snapshots of the
   same C4 domains' 2019 home pages (HTML and stylesheets only: what the style call reads), and the
@@ -331,7 +331,7 @@ never read either, are gone.
   pages: 118 single-file landing pages from gpt-6.2-sol and gpt-6.3-astra over lfm's genres and
   eight languages, half asked to avoid the generated look ($13.25 of $15), and the Codex trials'
   compiled pages.
-- **Fit** (`rewrite/train/design_train.ml`, `design-report.md`): one logistic model, centred on
+- **Fit** (`train/design_train.ml`, `design-report.md`): one logistic model, centred on
   human pages and scaled by every page's spread, ten folds by group; the signals generators are
   known for keep weights of zero or above (a 2019 page with blue default links is no evidence
   that violet is human). Out of fold at a threshold keeping 1 % of unseen human pages above it:

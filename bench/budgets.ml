@@ -97,7 +97,7 @@ let site150 =
   done;
   dir
 
-(* A generated printable binder (rewrite/printable.md 5): 72 pages of forms in two editions, every
+(* A generated printable binder (spec/printable.md 5): 72 pages of forms in two editions, every
    page laid out, checked, printed to PDF and proven, cold within 1 s. Twelve months of six pages
    each, a 31-row table on every page, numbered and referenced from the contents. *)
 let binder =
@@ -126,7 +126,7 @@ let binder =
 {% for month in calendar("2027", months=12).months %}{% for log in ["Fridges", "Freezers", "Deliveries", "Cleaning", "Hot holding", "Notes"] %}<section data-part="{{ month.name }}"{% if loop.first %} id="{{ month.id }}"{% endif %}><h2>{{ log }} · {{ month.name }} {{ month.year }}</h2><table><tr><th>Day</th><th>Reading</th><th>Time</th><th>Initials</th><th>Action</th></tr>{% for day in month.days %}<tr><td>{{ day.day }}</td><td></td><td></td><td></td><td></td></tr>{% endfor %}</table><footer><span>Kitchen binder · {{ log }}</span><span><span class="page-number"></span> / <span class="page-count"></span></span></footer></section>{% endfor %}{% endfor %}|};
   dir
 
-(* A generated book (rewrite/book.md): 20 chapters of about 3,000 words with their plan and ledger.
+(* A generated book (spec/book.md): 20 chapters of about 3,000 words with their plan and ledger.
    [written] chapters are written: below 20 it is the compile an agent runs after each chapter
    (checks, ledger, a preview EPUB); at 20 the book is whole and prints its PDF and paperback too.
    A nonfiction book also gets the AI-text estimate on every chapter (copy.machine). *)
@@ -244,12 +244,12 @@ let book_writing = book ~written:18 ()
 let guide_writing = book ~kind:"nonfiction" ~written:18 ()
 let book_whole = book ~written:20 ()
 
-(* A generated spreadsheet (rewrite/spreadsheet.md 9): a seller's sales log of 1,000 prepared rows
+(* A generated spreadsheet (spec/spreadsheet.md 9): a seller's sales log of 1,000 prepared rows
    with three computed columns, a settings form and a summary report, in two editions (en USD, de
    EUR): about 3,000 formulas an edition. Each compile reads it, computes every formula blank and
    with the example, writes four .xlsx files, re-reads them, has Formualizer recompute them and
    libxml2 validate them against the schemas, and prints both start guides. Sold on its page, so no
-   listing images are painted (those are memoized by content and measured in rewrite/spreadsheet.md
+   listing images are painted (those are memoized by content and measured in spec/spreadsheet.md
    7.1). *)
 let sheet =
   let dir = temp "sheet" in
@@ -319,7 +319,7 @@ let sheet =
        ]);
   dir
 
-(* A set of editable documents (rewrite/document.md 10): Go's club fixture, three documents in
+(* A set of editable documents (spec/document.md 10): Go's club fixture, three documents in
    Lora on US Letter and A4. Each compile reads and checks them, writes six .docx files, validates
    each against the schemas, prints each to its pages, prints two start guides and packs two ZIPs.
    Sold on its page, so no listing images are painted. *)
@@ -346,7 +346,7 @@ let docs =
   Out_channel.with_open_bin (Filename.concat dir "page.html") (fun oc -> output_string oc page_html);
   dir
 
-(* A set of slide decks (rewrite/deck.md 11): Go's briefing fixture, an 11-slide fire safety briefing
+(* A set of slide decks (spec/deck.md 11): Go's briefing fixture, an 11-slide fire safety briefing
    with notes and a quiz in English (notes and quiz on US Letter and A4) and German (A4). Each compile
    lays every deck out, writes and validates both .pptx files, and prints and proves 61 pages: slides,
    notes per paper, quiz sheets. Sold on its page, so no listing images are painted. *)
@@ -373,7 +373,7 @@ let decks =
   Out_channel.with_open_bin (Filename.concat dir "page.html") (fun oc -> output_string oc page_html);
   dir
 
-(* A paper (rewrite/paper.md 10): the example, a 1,700-word empirical paper with seven verified
+(* A paper (spec/paper.md 10): the example, a 1,700-word empirical paper with seven verified
    references, two charts drawn from CSV, a table, three numbered equations and a footnote. Each
    compile reads and checks it (references against their lock, structure, figures, writing,
    copy.machine), lays out its math, draws its charts, prints and proves its six pages, and writes
@@ -441,20 +441,20 @@ let budgets =
       [ "compile"; sheet ],
       180.,
       cold sheet "output" );
-    (* rewrite/document.md 10: the whole set, prints included, under 150 ms on one core's share; a
+    (* spec/document.md 10: the whole set, prints included, under 150 ms on one core's share; a
        fresh process also compiles the docx schema set once (about 40 ms, beside the writing) and the
        page (50 ms). *)
     ( "compile three documents in two editions, printed",
       [ "compile"; docs ],
       250.,
       cold docs "output" );
-    (* rewrite/deck.md 11: printing and proving a page costs what the binder's do (about 6 ms on one
+    (* spec/deck.md 11: printing and proving a page costs what the binder's do (about 6 ms on one
        core); 61 pages on every core, two .pptx files and two layouts. *)
     ( "compile two decks of 11 slides, printed and proven",
       [ "compile"; decks ],
       1000.,
       cold decks "output" );
-    (* rewrite/paper.md 10: measured at 150 ms cold on an M5 under a load of 10 (2026-12-13): the
+    (* spec/paper.md 10: measured at 150 ms cold on an M5 under a load of 10 (2026-12-13): the
        paper's checks, copy.machine, math, charts and six printed pages, and the page (50 ms
        budget). Twice that, as the other print budgets leave room for a shared runner. *)
     ("compile a paper: 6 pages, charts, math", [ "compile"; paper ], 300., cold paper "output");

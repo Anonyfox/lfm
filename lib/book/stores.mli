@@ -1,7 +1,7 @@
-(** The book's store packages (rewrite/book.md §7): every file once, a guide per channel in
-    [stores/] naming the files it takes and every field to paste, and a README over them. Channels
-    that refuse the book as declared (generated text) are named in the README only. The rules are
-    those published in October 2026; the README asks the owner to confirm them. *)
+(** The book's store packages (spec/book.md §7): every file once, a guide per channel in [stores/]
+    naming the files it takes and every field to paste, and a README over them. Channels that refuse
+    the book as declared (generated text) are named in the README only. The rules are those
+    published in October 2026; the README asks the owner to confirm them. *)
 
 type channel = {
   key : string;

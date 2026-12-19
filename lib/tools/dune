@@ -1,4 +1,4 @@
-; lfm tools (rewrite/tools.md): single jobs on any page or text, from the engines the build and the
+; lfm tools (spec/tools.md): single jobs on any page or text, from the engines the build and the
 ; checks use. The command line (lib/cli) parses flags and prints; this library does the work.
 
 (library

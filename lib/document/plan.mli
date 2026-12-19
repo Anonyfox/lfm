@@ -1,5 +1,5 @@
-(** deliverables/document/concept.md (rewrite/document.md 3.1): the buyer, the promise, the
-    documents and their jobs, the Look.
+(** deliverables/document/concept.md (spec/document.md 3.1): the buyer, the promise, the documents
+    and their jobs, the Look.
 
     {v
     # Documents: <product name>

@@ -127,7 +127,7 @@ jobs:
         run: go vet ./... && go test ./...
 
   # A new key's archives become a release asset, so fresh clones and runners fetch instead of
-  # building them (rewrite/design.md, section 10). Published once per key, by a job of its own: the
+  # building them (spec/design.md, section 10). Published once per key, by a job of its own: the
   # tests never run with write access.
   publish-native:
     needs: [check, native-tests]

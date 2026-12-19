@@ -1,4 +1,4 @@
-(** The paper as HTML (rewrite/paper.md 5, 7): the print, which {!pdf} lays out with the paginator's
+(** The paper as HTML (spec/paper.md 5, 7): the print, which {!pdf} lays out with the paginator's
     paper page (title block across the columns, floats, footnotes, running heads), and the web
     version shipped beside the PDF. Both carry the same content: the title block (title, subtitle,
     authors with superscript affiliations, ORCID, the corresponding author's email, date, version),

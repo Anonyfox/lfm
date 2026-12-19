@@ -1,4 +1,4 @@
-(* The rules of lfm migrate (rewrite/migrate.md 8): each is a reason the migration cannot be written
+(* The rules of lfm migrate (spec/migrate.md 8): each is a reason the migration cannot be written
    as it stands, or (variant) a choice it leaves to the agent. *)
 open Lfm_base
 

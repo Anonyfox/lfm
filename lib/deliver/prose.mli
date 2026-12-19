@@ -1,5 +1,5 @@
 (** Every text a buyer reads that lfm builds from the author's words, beside the files and the sales
-    page (rewrite/defaults.md 4): a download page's name and description, a shop listing in each
+    page (spec/defaults.md 4): a download page's name and description, a shop listing in each
     language, a start guide's own lines (a workbook's guide sheet). One entry point, so a kind hands
     its text over ({!Goods.t}'s [prose], {!Shop_listing}) and never wires the copy rules itself.
     lfm's own fixed wording around it is held clean by each kind's wording test, not judged here:

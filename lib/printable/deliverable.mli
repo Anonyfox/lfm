@@ -1,4 +1,4 @@
-(** A printable, made and verified in memory (rewrite/printable.md 5): rendered and numbered
+(** A printable, made and verified in memory (spec/printable.md 5): rendered and numbered
     ({!Build}), laid out as printed and checked ({!Layout}), printed and proven
     ({!Lfm_native.Print}). What compile calls for each page that has one. *)
 

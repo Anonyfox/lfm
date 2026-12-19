@@ -1,5 +1,5 @@
-(** [lfm tools critical] (rewrite/tools.md): the rules a page's first screen needs at phone, tablet
-    and desktop width, matched by Stylo, and verified by laying the page out again with only those
+(** [lfm tools critical] (spec/tools.md): the rules a page's first screen needs at phone, tablet and
+    desktop width, matched by Stylo, and verified by laying the page out again with only those
     rules. The CSS, or with [inline_out] the page itself: changed only where its head links the
     stylesheets it splits, every other byte as written. *)
 

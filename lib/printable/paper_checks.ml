@@ -1,4 +1,4 @@
-(* The printable's own checks (rewrite/printable.md 6): engine checks on a printed document, beside
+(* The printable's own checks (spec/printable.md 6): engine checks on a printed document, beside
    the page's checks that hold on paper too. Each reads the paper's facts once per edition. *)
 
 module S = Lfm_native.Style

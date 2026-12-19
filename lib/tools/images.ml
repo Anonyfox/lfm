@@ -1,4 +1,4 @@
-(* lfm tools images (rewrite/tools.md): responsive WebP variants of photos, made as lfm compile makes
+(* lfm tools images (spec/tools.md): responsive WebP variants of photos, made as lfm compile makes
    them (orientation applied, sRGB, metadata stripped, never wider than the source), and the <img>
    tag that serves them, on stdout. *)
 open Lfm_base

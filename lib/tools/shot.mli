@@ -1,4 +1,4 @@
-(** [lfm tools shot] (rewrite/tools.md): screenshots without a browser, from lfm's painter
+(** [lfm tools shot] (spec/tools.md): screenshots without a browser, from lfm's painter
     ({!Lfm_native.Paint}). *)
 
 type width = { label : string; w : int; h : int }

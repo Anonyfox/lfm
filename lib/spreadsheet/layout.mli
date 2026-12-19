@@ -1,6 +1,6 @@
-(** An edition of the workbook placed on its grid (rewrite/spreadsheet.md 3.1, Go's layout.go):
-    guides one line a row, forms label, input and note from row 3, reports at their positions,
-    tables a header row and their prepared rows with every formula on each. Names are resolved here:
+(** An edition of the workbook placed on its grid (spec/spreadsheet.md 3.1, Go's layout.go): guides
+    one line a row, forms label, input and note from row 3, reports at their positions, tables a
+    header row and their prepared rows with every formula on each. Names are resolved here:
     [[sheet.col]] is the column's data rows as an absolute area, [[.col]] this row's cell, [[name]]
     a named cell (a defined name when Excel can define it), [[@word]] the edition's word. Defects
     are collected, never fatal, so one compile reports them all. *)

@@ -228,7 +228,7 @@ End-to-end trial: Codex with astra writes, unsupervised, a German novel from the
 English novella, and a landing page. We compare model calls, words kept against generated, and the
 measures before and after.
 
-### 7.1 Evidence so far (2026-12-12, `rewrite/train/probe.exe`)
+### 7.1 Evidence so far (2026-12-12, `train/probe.exe`)
 
 Groups compared:
 - 226 German and 232 English samples of human fiction, about 3,000 words each, from public-domain novels:

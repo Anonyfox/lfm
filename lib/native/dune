@@ -1,5 +1,5 @@
 ; The native archives are built once per version set by native/ensure.sh and kept outside _build
-; (rewrite/design.md, section 10); this rule only copies them in.
+; (spec/design.md, section 10); this rule only copies them in.
 
 (rule
  (targets liblfm_rs.a liblfm_go.a)

@@ -34,6 +34,6 @@
    (>= 0.36))
   (qcheck-core
    (>= 0.91))
-  ; copy.machine's corpus generator (rewrite/train), a dev tool: Anonyfox's LLM SDK, never linked
+  ; copy.machine's corpus generator (train), a dev tool: Anonyfox's LLM SDK, never linked
   ; into lfm.
   (chatoyant :with-dev-setup)))

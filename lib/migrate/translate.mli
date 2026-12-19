@@ -1,7 +1,7 @@
-(** Go lfm templates to lfm's Jinja subset (rewrite/migrate.md 4.3, 4.4): the dot resolved
-    statically, partials and defines to components (or inlined where the plan says), [style] and
-    [script] helpers to imports, [data] and [urls] folded as the config moves them. Every template
-    printed here is checked by lfm's own template parser. *)
+(** Go lfm templates to lfm's Jinja subset (spec/migrate.md 4.3, 4.4): the dot resolved statically,
+    partials and defines to components (or inlined where the plan says), [style] and [script]
+    helpers to imports, [data] and [urls] folded as the config moves them. Every template printed
+    here is checked by lfm's own template parser. *)
 
 type finding = { file : string; line : int; message : string; fix : string }
 (** A construct with no translation ([migrate.template]), where it is. *)

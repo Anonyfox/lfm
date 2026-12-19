@@ -1,4 +1,4 @@
-(** The checks on a document's source (rewrite/document.md 9): sample content and fields, tables and
+(** The checks on a document's source (spec/document.md 9): sample content and fields, tables and
     pictures, the characters its faces draw, and the theme on each paper. *)
 
 val content : Source.t -> Lfm_base.Diagnostic.t list
