@@ -69,7 +69,7 @@ if [ ! -f "$dir/.complete" ]; then
     if [ -f "$tmp/$asset.sha256" ] \
        && [ "$(cd "$tmp" && "${sha[@]}" "$asset" | cut -d' ' -f1)" = "$(cut -d' ' -f1 < "$tmp/$asset.sha256")" ] \
        && gh attestation verify "$tmp/$asset" --repo "$repo" \
-            --signer-workflow "$repo/.github/workflows/rewrite.yml" >/dev/null 2>&1 \
+            --signer-workflow "$repo/.github/workflows/ci.yml" >/dev/null 2>&1 \
        && tar -xzf "$tmp/$asset" -C "$tmp" && [ -f "$tmp/liblfm_rs.a" ] && [ -f "$tmp/liblfm_go.a" ]; then
       fetched=true
     fi
@@ -82,7 +82,8 @@ if [ ! -f "$dir/.complete" ]; then
     target="$here/_prebuilt/cargo-target-$os-$arch"
     # Check the library before producing an archive. The lint configuration
     # and the Fs platform layer are part of the attested archive key.
-    (cd "$here/rust" && cargo clippy --locked --quiet --no-deps -p lfm-native --lib)
+    # In cargo's build folder too, so a container's run keeps what it compiled for the next.
+    (cd "$here/rust" && CARGO_TARGET_DIR="$target" cargo clippy --locked --quiet --no-deps -p lfm-native --lib)
     # The key goes into the archive: image caches key on it, so a new encoder never serves old output.
     (cd "$here/rust" && LFM_NATIVE_KEY="$key" CARGO_TARGET_DIR="$target" cargo build --profile "$profile" --locked --quiet)
     cp "$target/$profile/liblfm_native.a" "$tmp/liblfm_rs.a"

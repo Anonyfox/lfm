@@ -1821,8 +1821,11 @@ spreadsheets stay `workbook.json`.
    - **Fit**: the print's layout by Blitz (Parley, harfrust, the ICU4X segmenter) with the embedded
      faces, every box measured against its height with PowerPoint's and Word's line-height rules
      (deck.md 5). This replaced Go's width arithmetic for every box in docx and pptx.
-   - **docx**: **rdocx** reads our files as an outside parser would and lays them out; it must accept
-     them.
+   - **docx**: **rdocx** reads our files as an outside parser would; it must accept them and read
+     the words lfm wrote (2026-12-20). A test oracle, not part of the binary: lfm's .docx bytes are a
+     deterministic function of the document's structure, so the writer's tests over every construct
+     and 40 random documents (`lib/document/package_check.ml`, `test/docx`) prove what a check in
+     every build would, without the 8 MB rdocx adds to a binary even with LTO.
    - **Google Sheets**: an allowlist lint over each formula's syntax tree, dated in the repository.
    - **Fonts**: `fsType` permissions, TrueType outlines only, full embedding for editable templates.
 
@@ -2844,7 +2847,7 @@ unavailable.
 | Archive | Holds |
 | --- | --- |
 | Go c-archive | esbuild, and nothing else. (`lfm check <url>` fetches in OCaml, see below: amended 2026-12-07 with the owner.) |
-| Rust staticlib (one umbrella crate) | Lightning CSS; `image`, moxcms, fast_image_resize, libwebp, mozjpeg, oxipng, resvg; Blitz (Stylo, Taffy, Parley, vello_cpu), which brings hypher, harfrust and ICU4X (segmenter, normaliser, case mapping for CSS `text-transform`); Krilla, which brings `subsetter`; hayro; rustls with ring for HTTPS (`src/fetch.rs`); `regex` (regex-automata: Go-compatible syntax, one automaton per language pack); zlib-rs (through flate2 and hayro); `notify`; rquickjs (quickjs-ng) with Lighthouse's Lantern bundled as JS; flate2; mimalloc as the allocator. Formualizer (default features off, `xlsx-recalc`), which brings Apache Arrow's compute crates and chrono. Planned, not linked yet (`native/rust/Cargo.toml`): rdocx, BLAKE3 |
+| Rust staticlib (one umbrella crate) | Lightning CSS; `image`, moxcms, fast_image_resize, libwebp, mozjpeg, oxipng, resvg; Blitz (Stylo, Taffy, Parley, vello_cpu), which brings hypher, harfrust and ICU4X (segmenter, normaliser, case mapping for CSS `text-transform`); Krilla, which brings `subsetter`; hayro; rustls with ring for HTTPS (`src/fetch.rs`); `regex` (regex-automata: Go-compatible syntax, one automaton per language pack); zlib-rs (through flate2 and hayro); `notify`; rquickjs (quickjs-ng) with Lighthouse's Lantern bundled as JS; flate2; mimalloc as the allocator. Formualizer (default features off, `xlsx-recalc`), which brings Apache Arrow's compute crates and chrono. Planned, not linked yet: BLAKE3. Test oracles only, never linked: MiniJinja (`native/rust/oracle`), rdocx (`native/rust/docx-oracle`) |
 | C, built with the archives | quickjs-ng (by rquickjs); libxml2 2.15.4 (vendored in `native/rust/vendor/libxml2`, only what XML Schema validation compiles, built by `build.rs` with `cc`; no system libxml2 on any platform) |
 
 **Selection: the best result first, the licence second.** A library is chosen because it is genuinely
@@ -3426,7 +3429,7 @@ These are what make immersive affordable: rich, and still fast, cool and accessi
      when one exists, and only copied into `_build`; `dune clean` keeps them.
    - Tests: inline `let%test` everywhere, a 50 ms budget per test, lean output with the slowest
      tests. `dune build @bench` checks the product budgets on the built binary.
-   - CI: `.github/workflows/rewrite.yml`, one Linux job (format, build, test, budgets) with the
+   - CI: `.github/workflows/rewrite.yml` (now `ci.yml`), one Linux job (format, build, test, budgets) with the
      archives and the opam switch cached.
    - Measured on the M5: process start 3.1 ms (budget 10 ms; the Go runtime adds 0.9 ms); clean
      build with archives present 2.1 s; incremental build after one edit 0.27 s; `dune test` 0.8 s.
@@ -5183,7 +5186,7 @@ each host several libraries; C libraries build alongside them (section 10).
 | Chrome: page images, listing pictures, social cards, book SVGs, bundle hero | Raster images | Social cards: **decided** as SVG templates through **resvg** (section 6.2). Page images, previews and listing art: **Decided (section 6.6)**, painted from the Blitz scene with **vello_cpu** (Rust staticlib, native, not WASM) | vello_cpu: 14 page images 3.5 s → 0.57 s; WASM is 3–4× slower for pixels |
 | Lighthouse CLI + Node 22 + its own Chrome | Perf, a11y, best-practices and SEO scores | Scores reported in every build: **Decided**; the engine: **Decided (section 6.5)**: Lighthouse's Lantern (bundled, BSD-3-Clause) and Lighthouse's scoring, reported as the four category scores in every build on our exact dependency graph, with CPU cost from executing the scripts in QuickJS; accessibility as our own DOM, cascade and pixel rules; no browser, no Node | lfm-engines: Lantern in QuickJS matches Lighthouse, 1 s vs 10–13 s |
 | LibreOffice (`office/`): docx/pptx → PDF, xlsx → CSV cross-check | Rendering check and formula second opinion | **Decided (section 6.6)**: prints come from Blitz and Krilla, never from converting our own files back. Formulas: **Formualizer** recalculates our `.xlsx` bytes and must agree cell by cell. Fit: **harfrust** + **ICU4X segmenter** with Word's and PowerPoint's box rules. Validity: our package and semantic checker plus **libxml2** XSD validation. LibreOffice moves to lfm's nightly canary | It is optional today (`LFM_SOFFICE=none`) |
-| Microsoft Word, Excel and PowerPoint on macOS (`office/`) | Repair prompts, recalculation | **Decided (section 6.6)**: the semantic checker ports the Open XML SDK constraints and every known repair trigger; **rdocx** reads our docx as an outside parser. Real Office runs only in lfm's nightly macOS canary, whose findings become checker rules | Repair detection exists today only in tests and behind env flags |
+| Microsoft Word, Excel and PowerPoint on macOS (`office/`) | Repair prompts, recalculation | **Decided (section 6.6)**: the semantic checker ports the Open XML SDK constraints and every known repair trigger; **rdocx** reads our docx as an outside parser, in tests. Real Office runs only in lfm's nightly macOS canary, whose findings become checker rules | Repair detection exists today only in tests and behind env flags |
 | epubcheck (Java) | EPUB validity | **Decided (section 6.6)**: our own validator, keyed to EPUBCheck's message IDs, covering everything our writer can get wrong; epubveri as checklist and linking candidate (AGPL; quality first, section 10). EPUBCheck runs in lfm's nightly canary | Needed in CI today; stores refuse files with EPUBCheck errors |
 | Chrome for `lfm check <url>` runtime parts | Same as audit | The same in-process tiers as the build (section 6.5): Blitz, quickjs-ng with a DOM bound to Blitz, Lantern | |
 | Image decode, resize, encode | Responsive images, social images, favicons (Go lfm does none of the pixel work today) | **Decided (section 6.2)**: `image`, moxcms, fast_image_resize, libwebp (WebP only), mozjpeg (social), oxipng (icons), resvg (SVG) in the Rust staticlib; about 4 MB | Benchmarked on an M5, 2026-12-06: WebP q75 m4 (measured at q75; the default is q78) 163 ms per 3.84 MP; mozjpeg 119 ms; resize 7 ms vs 36 ms |
@@ -5207,7 +5210,7 @@ each host several libraries; C libraries build alongside them (section 10).
 - **harfrust** and the **ICU4X segmenter** (Rust): shaping and line breaking for fit checks in Office files.
 - **libxml2** (C, MIT): XSD validation of OOXML parts.
 - **Formualizer** (Rust, MIT/Apache): the independent formula engine.
-- **rdocx** (Rust): an independent docx reader and layout.
+- **rdocx** (Rust): an independent docx reader, lfm's test oracle for every .docx the writer makes.
 - Real Word, Excel, PowerPoint, the Open XML SDK, EPUBCheck, veraPDF and LibreOffice run only in lfm's
   nightly macOS canary, never in the product.
 

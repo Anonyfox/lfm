@@ -87,6 +87,12 @@ jobs:
           opam-pin: false
       - run: opam install . --deps-only --with-test --yes
       - run: opam install ocamlformat.0.29.0 --yes
+      # The test oracles (MiniJinja, rdocx) build offline from their own lock files, apart from the
+      # engine's: their crates are fetched here, whatever the caches above restored.
+      - name: Fetch the test oracles' crates
+        run: |
+          cargo fetch --locked --manifest-path native/rust/oracle/Cargo.toml
+          cargo fetch --locked --manifest-path native/rust/docx-oracle/Cargo.toml
       - name: Format
         run: opam exec -- dune build @fmt
       - name: Build
