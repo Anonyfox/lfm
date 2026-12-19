@@ -69,9 +69,11 @@ let internal ~command e backtrace =
         Rule.report Cli_rules.internal
           ("lfm failed: " ^ Printexc.to_string e
           ^ if backtrace = "" then "" else "\n" ^ String.trim backtrace)
-          ~fix:"This is a bug in lfm. Report it with the command you ran and this message.";
+          ~fix:
+            "This is a bug in lfm. Report it at https://github.com/Anonyfox/lfm/issues with the \
+             command you ran, lfm version and this message.";
       ]
-    ~next:"report the bug; meanwhile, Go lfm 0.2.11 handles this command"
+    ~next:"report the bug at https://github.com/Anonyfox/lfm/issues"
 
 let run argv =
   Sys.set_signal Sys.sigpipe Sys.Signal_ignore;

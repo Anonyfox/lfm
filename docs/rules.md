@@ -1,6 +1,6 @@
 # Rule reference
 
-Written from the rule catalogue by `LFM_UPDATE_DOCS=1 dune test lib/cli`; edit the rule's definition, not this file. `lfm rules` lists the same 414 rules, `lfm rules <id>` explains one, and `lfm rules <former-id>` says where a rule of Go lfm went.
+Written from the rule catalogue by `LFM_UPDATE_DOCS=1 dune test lib/cli`; edit the rule's definition, not this file. `lfm rules` lists the same 408 rules, `lfm rules <id>` explains one, and `lfm rules <former-id>` says where a rule of Go lfm went.
 
 An error stops the output from being written; a warning is reported, and a page is done with none (`--strict-warnings` exits 1 on them). `rules` in `lfm.json` sets a rule's level by ID.
 
@@ -1364,12 +1364,6 @@ Warns when the page's CLS, simulated as Lighthouse simulates it (Lantern, slow 4
 
 Warns when Lighthouse's definition-list audit (accessibility) would fail on the page: <dl>'s contain only properly-ordered <dt> and <dd> groups, <script>, <template> or <div> elements is not met. lfm answers it from the page's markup, styles, layout and scripts, as Lighthouse 13 judges it, and counts it into the accessibility score the report shows. Keep only <dt>, <dd> and wrapping <div>s directly inside <dl>.
 
-### `lighthouse.deprecations` (warn)
-
-Avoids deprecated APIs.
-
-Warns when Lighthouse's deprecations audit (best practices) would fail on the page: avoids deprecated APIs is not met. lfm answers it from the page's markup, styles, layout and scripts, as Lighthouse 13 judges it, and counts it into the best-practices score the report shows. Replace the deprecated API.
-
 ### `lighthouse.dlitem` (warn)
 
 Definition list items are wrapped in <dl> elements.
@@ -1454,12 +1448,6 @@ Warns when Lighthouse's html-lang-valid audit (accessibility) would fail on the 
 
 Warns when Lighthouse's html-xml-lang-mismatch audit (accessibility) would fail on the page: <html> element has an [xml:lang] attribute with the same base language as the [lang] attribute is not met. lfm answers it from the page's markup, styles, layout and scripts, as Lighthouse 13 judges it, and counts it into the accessibility score the report shows. Let xml:lang and lang name the same language.
 
-### `lighthouse.http-status-code` (warn)
-
-Page has successful HTTP status code.
-
-Warns when Lighthouse's http-status-code audit (SEO) would fail on the page: page has successful HTTP status code is not met. lfm answers it from the page's markup, styles, layout and scripts, as Lighthouse 13 judges it, and counts it into the SEO score the report shows. Serve the page with 200.
-
 ### `lighthouse.image-alt` (warn)
 
 Image elements have [alt] attributes.
@@ -1489,12 +1477,6 @@ Warns when Lighthouse's input-button-name audit (accessibility) would fail on th
 <input type="image"> elements have [alt] text.
 
 Warns when Lighthouse's input-image-alt audit (accessibility) would fail on the page: <input type="image"> elements have [alt] text is not met. lfm answers it from the page's markup, styles, layout and scripts, as Lighthouse 13 judges it, and counts it into the accessibility score the report shows. Give the image input an alt.
-
-### `lighthouse.inspector-issues` (warn)
-
-No issues in the Issues panel in Chrome Devtools.
-
-Warns when Lighthouse's inspector-issues audit (best practices) would fail on the page: no issues in the Issues panel in Chrome Devtools is not met. lfm answers it from the page's markup, styles, layout and scripts, as Lighthouse 13 judges it, and counts it into the best-practices score the report shows. Fix the issues Chrome reports.
 
 ### `lighthouse.is-crawlable` (warn)
 
@@ -1598,18 +1580,6 @@ Elements with role="presentation" or role="none" are not focusable and have no g
 
 Warns when Lighthouse's presentation-role-conflict audit (accessibility) would fail on the page: elements with role="presentation" or role="none" are not focusable and have no global ARIA attributes is not met. lfm answers it from the page's markup, styles, layout and scripts, as Lighthouse 13 judges it, and counts it into the accessibility score the report shows. Drop the presentational role, or the focusability and ARIA attributes.
 
-### `lighthouse.redirects-http` (warn)
-
-Redirects HTTP traffic to HTTPS.
-
-Warns when Lighthouse's redirects-http audit (best practices) would fail on the page: redirects HTTP traffic to HTTPS is not met. lfm answers it from the page's markup, styles, layout and scripts, as Lighthouse 13 judges it, and counts it into the best-practices score the report shows. Let the host redirect HTTP to HTTPS.
-
-### `lighthouse.robots-txt` (warn)
-
-robots.txt is valid.
-
-Warns when Lighthouse's robots-txt audit (SEO) would fail on the page: robots.txt is valid is not met. lfm answers it from the page's markup, styles, layout and scripts, as Lighthouse 13 judges it, and counts it into the SEO score the report shows. Keep robots.txt valid.
-
 ### `lighthouse.select-name` (warn)
 
 Select elements have associated label elements.
@@ -1657,12 +1627,6 @@ Warns when Lighthouse's td-headers-attr audit (accessibility) would fail on the 
 <th> elements and elements with [role="columnheader"/"rowheader"] have data cells they describe.
 
 Warns when Lighthouse's th-has-data-cells audit (accessibility) would fail on the page: <th> elements and elements with [role="columnheader"/"rowheader"] have data cells they describe. is not met. lfm answers it from the page's markup, styles, layout and scripts, as Lighthouse 13 judges it, and counts it into the accessibility score the report shows. Remove headers without data, or give them data cells.
-
-### `lighthouse.third-party-cookies` (warn)
-
-Avoids third-party cookies.
-
-Warns when Lighthouse's third-party-cookies audit (best practices) would fail on the page: avoids third-party cookies is not met. lfm answers it from the page's markup, styles, layout and scripts, as Lighthouse 13 judges it, and counts it into the best-practices score the report shows. Drop third-party cookies.
 
 ### `lighthouse.total-blocking-time` (warn)
 

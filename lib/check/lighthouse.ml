@@ -11,7 +11,10 @@ module S = Lfm_native.Style
 
 let audits = Lighthouse_accessibility.audits @ Lighthouse_practices.audits @ Lighthouse_seo.audits
 
-(* Each audit and metric a rule of its own, a warning; config sets them all at once as lighthouse. *)
+(* Each audit lfm judges and each metric a rule of its own, a warning; config sets them all at once
+   as lighthouse. *)
+let judged = List.filter (fun a -> Option.is_some a.judge) audits
+
 let rule_of =
   let t = Hashtbl.create 100 in
   List.iter
@@ -36,7 +39,7 @@ let rule_of =
                   | Best_practices -> "best-practices"
                   | Seo -> "SEO")
                   a.fix)))
-    audits;
+    judged;
   List.iter
     (fun m ->
       Hashtbl.replace t m.mid
@@ -56,7 +59,7 @@ let rule_of =
   Hashtbl.find t
 
 let rules =
-  List.map (fun a -> rule_of a.id) audits @ List.map (fun m -> rule_of m.mid) metrics_table
+  List.map (fun a -> rule_of a.id) judged @ List.map (fun m -> rule_of m.mid) metrics_table
 
 let rules = List.sort_uniq (fun a b -> compare (Rule.id a) (Rule.id b)) rules
 
@@ -118,7 +121,13 @@ let metric_results (m : S.metrics) =
 
 let verdicts =
   Ctx.Fact.v "lighthouse.verdicts" (fun c ->
-      List.map (fun a -> (a, Lfm_base.Prof.tally ("audit " ^ a.id) (fun () -> a.judge c))) audits)
+      List.map
+        (fun a ->
+          ( a,
+            match a.judge with
+            | Some judge -> Lfm_base.Prof.tally ("audit " ^ a.id) (fun () -> judge c)
+            | None -> Pass ))
+        audits)
 
 let category_score c cat =
   let vs = List.filter (fun (a, _) -> a.category = cat) (Ctx.Fact.get c verdicts) in

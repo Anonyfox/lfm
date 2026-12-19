@@ -11,7 +11,8 @@ let generic =
   t
 
 let audits : audit list =
-  let a id weight title fix judge = { id; category = Seo; weight; title; fix; judge } in
+  let a id weight title fix judge = { id; category = Seo; weight; title; fix; judge = Some judge } in
+  let unseen id weight title fix = { id; category = Seo; weight; title; fix; judge = None } in
   [
     a "is-crawlable" 4.043478260869565 "Page isn't blocked from indexing" "Remove noindex where the page should be found." (fun c ->
         let d = Ctx.dom c in
@@ -26,7 +27,7 @@ let audits : audit list =
         let d = Ctx.dom c in
         if List.exists (fun i -> lower (attr d i "name") = "description" && String.trim (attr d i "content") <> "") (named c "meta")
         then Pass else Fail [ (None, "no meta description") ]);
-    a "http-status-code" 1. "Page has successful HTTP status code" "Serve the page with 200." (fun _ -> Pass);
+    unseen "http-status-code" 1. "Page has successful HTTP status code" "Serve the page with 200.";
     a "link-text" 1. "Links have descriptive text" "Say where each link leads instead of \"click here\" or \"more\"." (fun c ->
         let d = Ctx.dom c in
         let links = List.filter (fun i -> has d i "href" && not (String.starts_with ~prefix:"#" (attr d i "href"))
@@ -39,9 +40,11 @@ let audits : audit list =
         judge_each (List.filter (fun i -> (has d i "href" || has d i "onclick") && shown d i) (named c "a")) (fun i ->
             let h = lower (attr d i "href") in
             if String.starts_with ~prefix:"javascript:" h || (h = "" && has d i "onclick") then el i (Dom.label d i ^ " is not a crawlable link") else None));
-    a "robots-txt" 1. "robots.txt is valid" "Keep robots.txt valid." (fun _ -> Pass);
+    unseen "robots-txt" 1. "robots.txt is valid" "Keep robots.txt valid.";
     a "image-alt" 1. "Image elements have [alt] attributes" "Give each informative image an alt." (fun c ->
-        (List.find (fun x -> x.id = "image-alt") Lighthouse_accessibility.audits).judge c);
+        match (List.find (fun x -> x.id = "image-alt") Lighthouse_accessibility.audits).judge with
+        | Some judge -> judge c
+        | None -> Pass);
     a "hreflang" 1. "Document has a valid hreflang" "Use valid language codes (or x-default) in hreflang." (fun c ->
         let d = Ctx.dom c in
         judge_each (List.filter (fun i -> has d i "hreflang") (named c "link")) (fun i ->

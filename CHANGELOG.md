@@ -2,6 +2,12 @@ Notable changes per release. Older releases: https://github.com/Anonyfox/lfm/rel
 
 ## Unreleased (OCaml rewrite)
 
+- Licences travel with lfm: `lfm version --licenses` prints the notices of every crate, module, library, font and data set built into the binary, and each release archive carries `LICENSE` and `THIRD_PARTY_NOTICES.txt` beside `lfm`.
+
+- `lfm rules` lists only what lfm can find. Six Lighthouse audits a build cannot observe (the host's HTTP redirect, status code and robots.txt as served, deprecated APIs, third-party cookies, the browser's Issues panel) still count into the scores as passed, as Lighthouse counts them for a page served as built, but are no longer rules that could never fire.
+
+- A crash of lfm itself (exit code 3) names where to report it: https://github.com/Anonyfox/lfm/issues.
+
 - Faster compiles. A book being written compiles about a fifth faster: copy.machine and the cohesion checks look each word up once, and the preview EPUB links chapters, picks its typefaces and renders each chapter once for EPUB and PDF in one pass. A warm site compile is faster too: renderers keep their glyph caches from page to page, scripts are bundled in one pass, and design.machine reads a painted page in about half the time. Spreadsheets compile about a fifth faster and decks a tenth: the Office schemas compile while the files are being written, and parts are validated side by side without queuing on a lock. The binary is 9 MB smaller, since embedded fonts and word vectors are stored as bytes rather than base64 and need no decoding. Output is byte for byte the same.
 
 - Every rule ID of Go lfm is accounted for. `lfm rules <old-id>` says which rules took it over, or why it was retired, and config that names one is told the same. `lfm migrate` moves a former rule's level to each of its successors. `Open:` questions in a book's concept.md and in any listing.md are now reported as `concept.open`, as they are in the page's concept.md.
