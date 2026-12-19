@@ -27,6 +27,10 @@ val sitemap : summary list -> string -> Lfm_base.Diagnostic.t list
 (** A sitemap.xml of a site lfm did not build, against its pages: [seo.sitemap] and [seo.lastmod].
 *)
 
+val dates : ?fix:string -> summary -> string option -> Lfm_base.Diagnostic.t list
+(** [seo.lastmod] for one page: its WebPage or Article dateModified against the day its sitemap
+    entry gives, if any. A compile passes each page's [updated]. *)
+
 val machine_finding :
   justify:bool ->
   Lfm_lang.Machine.analysis ->

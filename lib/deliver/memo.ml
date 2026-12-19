@@ -8,7 +8,7 @@ let standalone m ~dir ?today ?valid_value ?(sources = fun () -> []) ~key make =
   (* During a compile the product stage already owns the result and all its reads. *)
   if Stage.active () then make ()
   else
-    let date = match today with None -> "" | Some day -> Lfm_research.Day.to_string day in
+    let date = match today with None -> "" | Some day -> Lfm_base.Day.to_string day in
     Stage.run ~scope:dir ~ambient:(Stage.ambient ~date ~options:[]) @@ fun () ->
     Stage.get ?valid_value m dir (key ()) @@ fun () ->
     Stage.sources dir;

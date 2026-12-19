@@ -7,7 +7,7 @@ type t = {
   config_file : string;
   taken : string -> bool;
   copy : Lfm_check.Page.copy option;
-  today : Lfm_research.Day.t;
+  today : Lfm_base.Day.t;
   base : Lfm_site.Url.base option;
   served : string;
 }
@@ -101,7 +101,7 @@ type input = {
   lang : string;
   seller : string option;
   copy : Lfm_check.Page.copy option;
-  today : Lfm_research.Day.t;
+  today : Lfm_base.Day.t;
   pictured : bool;
 }
 
@@ -122,8 +122,8 @@ let input (c : t) kind =
     pictured = pictured c kind;
   }
 
-let v ?config ?copy ?(taken = fun _ -> false) ?(today = Lfm_research.Day.today ()) ?base
-    ?(path = "/") dir =
+let v ?config ?copy ?(taken = fun _ -> false) ?(today = Lfm_base.Day.today ()) ?base ?(path = "/")
+    dir =
   {
     dir;
     path;

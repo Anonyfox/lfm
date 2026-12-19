@@ -83,6 +83,16 @@ let compaction =
        Compaction never touches text or white space and is proven on every page by parsing what \
        ships, so this points at an lfm bug. Report the page to lfm."
 
+let updated =
+  Rule.define "seo.updated" ~severity:warn "A page's updated date moves when its own content does."
+    ~help:
+      "Warns when a page's own words changed (its page.html or the content keys of its lfm.json, \
+       read in canonical form) since lfm last saw its updated date, and that date is before today. \
+       The date is the page's sitemap lastmod, which search engines trust only while it moves with \
+       real changes; edits to _shared/ components and lfm-root.json do not count. Set updated to \
+       today when readers would call the change significant. lfm keeps what it saw in \
+       .lfm/updated: without that record, as in a fresh clone, there is nothing to remind of."
+
 let stale =
   Rule.define "build.stale" ~severity:Severity.Warning
     "The checked output is what its source builds now."

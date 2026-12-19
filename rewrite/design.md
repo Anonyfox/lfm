@@ -656,7 +656,16 @@ rest of the page.
 
 **Gone by construction for sites lfm builds:**
 - The sitemap is generated from the page graph, without noindex pages, and its dates come from the pages'
-  own config. "Missing from the sitemap" and `lastmod` disagreements cannot happen.
+  own config: `updated` (`YYYY-MM-DD`), which only a page's `lfm.json` sets, so an edit to `_shared/`
+  or `lfm-root.json` dates no page. The author sets it; nothing derives it (decided 2026-12-19). It is
+  `page.updated` too, for a visible date and `"dateModified": "{{ page.updated }}"` in `jsonld`; a
+  dateModified on another day is `seo.lastmod`, a day after today `config.invalid`. "Missing from the
+  sitemap" cannot happen.
+- `seo.updated` (warning) reminds: lfm keeps per page, in `.lfm/updated`, the day it last saw and a
+  digest of the page's own words (its template in canonical form, white space squeezed, and its own
+  config without the tuning keys), written only at publish. While the words differ and the day, before
+  today, has not moved, it warns at the key. Edits on the day itself follow the record. A lost record
+  only skips a reminder; it never makes a date.
 - Those checks stay in `lfm check` for sites lfm did not build.
 
 ## 5. Template language
@@ -5136,9 +5145,10 @@ each host several libraries; C libraries build alongside them (section 10).
 9. **Open items of the box audit** (2026-12-08, re-read against the code 2026-12-18), each a decision:
    - ~~The `--json` file manifest~~: built 2026-12-19, a carry-over from Go lfm (6.1): `files` with
      output, name, bytes and SHA-256, read under the lock and only for `--json`.
-   - *Sitemap dates*: section 4 says they come from the pages' own config, but no config key holds a
-     date and the sitemap has no `lastmod`. Five consumers keep content-date ledgers so a shared-footer
-     edit does not move every page's date.
+   - ~~*Sitemap dates*~~: Decided with the owner and built 2026-12-19 (section 4): `updated`, a page-only
+     day, is the sitemap's `lastmod` and `page.updated`; `seo.updated` reminds from a local record.
+     Nothing derives a date: a ledger resets on a fresh clone, and git history cannot tell a typo
+     from a rewrite, while search engines trust `lastmod` only while it is right.
    - *Locales*: no alternates, `hreflang` or `x-default` model; `<link rel=alternate>` is not checked.
    - *Build profiles*: preview (noindex, test checkout) and production from one source, each verified.
    - *Verbatim regions and link tagging*: compaction changes a byte-exact third-party embed; buy-click

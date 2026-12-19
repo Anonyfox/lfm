@@ -65,7 +65,7 @@ let run ~research ~intensity ?source ?(deliverables = []) ?(page_optional = fals
 
 (* ── Tests (Go lfm's concept tests, carried over) ── *)
 
-let%fixture today () = Option.get (Lfm_research.Day.of_ymd 2026 10 20)
+let%fixture today () = Option.get (Lfm_base.Day.of_ymd 2026 10 20)
 
 (* 30 voices on 4 platforms and 6 peers. *)
 let%fixture fixture_research () =

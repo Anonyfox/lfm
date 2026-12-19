@@ -113,8 +113,9 @@ that sell.
 ## Output and deploy
 
 The whole site builds into `_output/`: every page at its path, shared files under `_assets/`, the
-sitemap and robots.txt generated from the page graph. Deploy `_output/` as it is, once lfm reports 0
-errors and 0 warnings and its next step says deploy.
+sitemap and robots.txt generated from the page graph, each page dated by its own `updated` (only a
+page's `lfm.json` sets it, so a shared footer edit dates nothing). Deploy `_output/` as it is, once
+lfm reports 0 errors and 0 warnings and its next step says deploy.
 
 ## Gotchas
 

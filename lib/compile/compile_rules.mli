@@ -36,6 +36,7 @@ val links_orphan : Lfm_base.Rule.t
 val links_relative : Lfm_base.Rule.t
 val links_syntax : Lfm_base.Rule.t
 val links_unknown : Lfm_base.Rule.t
+val updated : Lfm_base.Rule.t
 
 val metrics_failed : string -> Lfm_native.Style.doc -> Lfm_base.Diagnostic.t list
 (** A [build.engine] error for the file when Lantern could not simulate its Lighthouse metrics. *)

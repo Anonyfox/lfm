@@ -39,14 +39,14 @@ type mode = From_zero | Ongoing of string
 
 type batch = {
   line : int;
-  date : Day.t;
+  date : Lfm_base.Day.t;
   mode : mode;
   queries : string;
   unreachable : string;
   shortfall : string;  (** Why the minimums are not met, when they are not. *)
 }
 
-type import = { date : Day.t; origin : string }
+type import = { date : Lfm_base.Day.t; origin : string }
 
 type voice = {
   line : int;
@@ -54,15 +54,16 @@ type voice = {
   platform : string;
   place : string;
   author : string;
-  posted : (Day.t * [ `Year | `Month | `Day ]) option;
+  posted : (Lfm_base.Day.t * [ `Year | `Month | `Day ]) option;
       (** The first day of the posted period, and how precise it is; [None]: unknown. *)
-  fetched : Day.t option;
+  fetched : Lfm_base.Day.t option;
   via : string;
   quote : string;
   url : string;
   observer : string;
   imported : import option;
-  batch : Day.t option;  (** The date of its batch; [None] before the first batch heading. *)
+  batch : Lfm_base.Day.t option;
+      (** The date of its batch; [None] before the first batch heading. *)
 }
 
 type voices = { title : string; batches : batch list; entries : voice list }
@@ -72,11 +73,11 @@ type peer = {
   id : Id.t;
   name : string;
   url : string;
-  fetched : Day.t option;
+  fetched : Lfm_base.Day.t option;
   via : string;
   facts : (string * string) list;
   imported : import option;
-  batch : Day.t option;
+  batch : Lfm_base.Day.t option;
 }
 
 type grid_row = { line : int; column : string; value : string; peers : int }

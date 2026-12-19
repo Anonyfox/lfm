@@ -26,7 +26,7 @@ let () =
         {
           (Lfm_deliver.Context.input (Lfm_deliver.Context.v ".") "spreadsheet") with
           dir;
-          today = Option.get (Lfm_research.Day.parse "2026-10-19");
+          today = Option.get (Lfm_base.Day.parse "2026-10-19");
         }
       in
       let time verify =

@@ -179,7 +179,7 @@ let check ?(par = Lfm_par.sequential) ~today ~root
 (* ── For the report ── *)
 
 let to_json (b : page) =
-  let opt_day = function Some d -> `String (Lfm_research.Day.to_string d) | None -> `Null in
+  let opt_day = function Some d -> `String (Lfm_base.Day.to_string d) | None -> `Null in
   `Assoc
     [
       ("page", `String b.path);

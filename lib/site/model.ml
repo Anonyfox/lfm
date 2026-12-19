@@ -109,6 +109,15 @@ let key_rules ~in_site (pages : page_in list) (root : Config.t option) =
                     (Printf.sprintf "%s belongs to the whole site, so only lfm-root.json sets it." k)
                     (Printf.sprintf "Move %s to lfm-root.json." k);
                 ]
+              else if in_site && List.mem k Schema.page_only && m.key_origin.source = Config.Root
+              then
+                [
+                  key_finding m
+                    (Printf.sprintf
+                       "%s describes one page, so lfm-root.json would give every page the same one."
+                       k)
+                    (Printf.sprintf "Move %s to the lfm.json of each page it is true for." k);
+                ]
               else []))
           l
     | _ -> []
@@ -299,6 +308,14 @@ let%test "root-only keys and reserved names are errors at their key" =
     (fun (d : Diagnostic.t) -> match d.location with Some { at = Some p; _ } -> p.line | _ -> 0)
     m.findings
   = [ 2; 3 ]
+
+let%test "updated dates one page: its own lfm.json sets it, lfm-root.json may not" =
+  let root = cfg "lfm-root.json" {|{"url":"https://x.dev","updated":"2026-01-02"}|} in
+  let page = cfg "s/a/lfm.json" {|{"updated":"2026-03-04"}|} in
+  let m = build ~root:(Some root) [ { page = pg "/a" "s/a"; config = Config.merge ~root ~page } ] in
+  List.map (fun (d : Diagnostic.t) -> d.message) m.findings
+  = [ "updated describes one page, so lfm-root.json would give every page the same one." ]
+  && match m.pages with [ (_, v) ] -> str v "updated" = "2026-03-04" | _ -> false
 
 let%test "a pages key in the site-wide config is an error at the key" =
   let root = cfg "lfm-root.json" {|{"url":"https://x.dev","pages":[1]}|} in

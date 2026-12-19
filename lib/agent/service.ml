@@ -113,7 +113,7 @@ let verdict ?(par = Lfm_par.sequential) ?(on_wait = ignore) ?(wait = 60.) projec
 
 (* Discovery runs under the same ambient key as every stage of the build. *)
 let discover ?snapshot ?trace root f =
-  Stage.run ?trace ~scope:root ~ambient:(Lfm_compile.Build.ambient (Lfm_research.Day.today ()))
+  Stage.run ?trace ~scope:root ~ambient:(Lfm_compile.Build.ambient (Lfm_base.Day.today ()))
   @@ fun () ->
   Option.iter Stage.snapshot snapshot;
   f (Prof.stage "discover" (fun () -> Lfm_compile.Project.discover root))

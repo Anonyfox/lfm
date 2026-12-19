@@ -208,6 +208,8 @@ let held ?(publish = true) ?(manifest = false) ?schedule ?preview ~par project =
                 ~dir r.outputs)
         with
         | Ok warnings ->
+            (* The reminder's record moves only with what was published. *)
+            Updated.save root r.dated;
             (* After a full build, the cache keeps only what this site uses (6.3). *)
             if not r.partial then Media.sweep ~cache:r.images.cache ~used:r.images.used;
             (* Store packages (6.6), published the same way beside the output; a folder left from an
@@ -583,6 +585,46 @@ let%test
            files
   | _ -> false
 
+let%test
+    "a page's updated is its sitemap lastmod and page.updated; its JSON-LD must agree, and a later \
+     change to its words is a reminder [budget 600ms: three compiles]" =
+  site_with [ "a"; "b" ] @@ fun root ->
+  let w rel s = Fs.write_atomic (Filename.concat root rel) s in
+  let page modified words =
+    w "a/lfm.json"
+      (Printf.sprintf
+         {|{"title":"a","updated":"2026-01-02","jsonld":{"@context":"https://schema.org","@type":"WebPage","dateModified":"%s"}}|}
+         modified);
+    w "a/page.html"
+      (Printf.sprintf
+         {|<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{{ page.title }}</title><meta name="description" content="{{ page.description }}"><link rel="canonical" href="{{ page.url }}"></head><body><main><h1>T</h1><p>%s</p><p>Updated <time>{{ page.updated }}</time></p></main></body></html>|}
+         words)
+  in
+  page "{{ page.updated }}" "Old words.";
+  let dates (s : summary) =
+    List.filter_map
+      (fun (d : Diagnostic.t) ->
+        match Rule_id.to_string d.rule with
+        | ("seo.updated" | "seo.lastmod") as r -> Some r
+        | _ -> None)
+      s.findings
+  in
+  let first = targets [ root ] in
+  let out rel = Fs.read_exn (Filename.concat root ("_output/" ^ rel)) in
+  let sitemap = out "sitemap.xml" and html = out "a/index.html" in
+  page "{{ page.updated }}" "New words.";
+  let changed = targets [ root ] in
+  page "2025-05-05" "New words.";
+  let disagrees = targets [ root ] in
+  dates first = []
+  && Text.contains sitemap "<loc>https://c.dev/a/</loc><lastmod>2026-01-02</lastmod>"
+  && Text.contains sitemap "<loc>https://c.dev/b/</loc></url>"
+  && Text.contains html {|"dateModified":"2026-01-02"|}
+  && Text.contains html "<time>2026-01-02</time>"
+  && dates changed = [ "seo.updated" ]
+  && dates disagrees = [ "seo.updated"; "seo.lastmod" ]
+  && Text.contains (Fs.read_exn (Filename.concat root ".lfm/updated")) "/a\t2026-01-02\t"
+
 let%test "a symlink into lfm's output is refused like a path into it [budget 400ms: a compile]" =
   site_with [ "a" ] @@ fun root ->
   Fs.write_atomic (Filename.concat root "_output/_assets/x.png") "x";
@@ -910,7 +952,7 @@ let%test
   in
   let full () =
     let project = Result.get_ok (Discover.discover Project.fs root) in
-    Stage.run ~scope:root ~ambient:(Build.ambient (Lfm_research.Day.today ())) @@ fun () ->
+    Stage.run ~scope:root ~ambient:(Build.ambient (Lfm_base.Day.today ())) @@ fun () ->
     let s = held ~preview:ignore ~par:Lfm_par.sequential project in
     s.published <> []
   in

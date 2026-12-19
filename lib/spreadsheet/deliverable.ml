@@ -624,7 +624,7 @@ let%fixture run ?verify ?(config = {|{"path": "s7m2x9q4w8e3r6t5y1u0", "sheets": 
           dir;
           config;
           config_file = "lfm.json";
-          today = Option.get (Lfm_research.Day.parse "2025-12-09");
+          today = Option.get (Lfm_base.Day.parse "2025-12-09");
           seller = Some "Fox & Co";
         })
 

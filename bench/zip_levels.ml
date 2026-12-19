@@ -26,7 +26,7 @@ let archives path =
         {
           (Lfm_deliver.Context.input (Lfm_deliver.Context.v ".") "spreadsheet") with
           dir = path;
-          today = Option.get (Lfm_research.Day.parse "2026-10-19");
+          today = Option.get (Lfm_base.Day.parse "2026-10-19");
         }
     in
     List.map (fun (f : Deliverable.file) -> (f.name, f.written.parts)) t.files

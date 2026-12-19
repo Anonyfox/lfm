@@ -25,10 +25,11 @@ let lastmod =
   Rule.define "seo.lastmod" ~severity:Severity.Warning
     "Sitemap dates agree with the pages' own modification dates."
     ~help:
-      "Warns, for sites lfm did not build, when a sitemap lastmod and the page's WebPage or \
-       Article dateModified name different days, or either is not an ISO 8601 date. An entry is \
-       matched to the one page with that canonical URL, else by its path. Search engines use the \
-       dates to decide what to crawl again. Publish one date in both places."
+      "Warns when a sitemap lastmod and the page's WebPage or Article dateModified name different \
+       days, or either is not an ISO 8601 date. An entry is matched to the one page with that \
+       canonical URL, else by its path; on a site lfm builds, the lastmod is the page's updated. \
+       Search engines use the dates to decide what to crawl again. Publish one date in both \
+       places: in lfm's jsonld config, write dateModified as {{ page.updated }}."
 
 let triplets =
   Rule.define "copy.triplets" ~severity:Severity.Warning
@@ -619,6 +620,29 @@ let key u =
       else s
   | Error _ -> u
 
+(* A page's WebPage or Article dateModified against its sitemap lastmod: [seo.lastmod]. *)
+let dates ?(fix = "Publish one modification date in both places.") s last =
+  List.filter_map
+    (fun (m, at) ->
+      let day v = Option.map fst (Jsonld_rules.calendar (String.trim v)) in
+      match (Option.map String.trim last, day m) with
+      | None, Some _ -> None
+      | Some l, Some d when day l = Some d -> None
+      | Some l, Some _ when day l = None ->
+          report s lastmod at
+            (Printf.sprintf "The sitemap's lastmod %s is not an ISO 8601 date." (Text.quote l))
+            ~fix:"Write lastmod as YYYY-MM-DD."
+      | Some l, Some d ->
+          report s lastmod at
+            (Printf.sprintf
+               "The sitemap's lastmod %s and the page's dateModified %s are different days." l d)
+            ~fix
+      | _, None ->
+          report s lastmod at
+            (Printf.sprintf "The page's dateModified %s is not an ISO 8601 date." (Text.quote m))
+            ~fix:"Write it as an ISO 8601 date or date-time.")
+    s.modified
+
 let sitemap summaries xml =
   let out = ref [] in
   let add = function Some d -> out := d :: !out | None -> () in
@@ -678,33 +702,7 @@ let sitemap summaries xml =
                  (Printf.sprintf "The sitemap lists %s, a page marked noindex." loc)
                  ~fix:"Remove it from sitemap.xml, or allow indexing.")
           end;
-          List.iter
-            (fun (m, at) ->
-              let day v = Option.map fst (Jsonld_rules.calendar (String.trim v)) in
-              match (Option.map String.trim last, day m) with
-              | None, Some _ -> ()
-              | Some l, Some d when day l = Some d -> ()
-              | Some l, Some _ when day l = None ->
-                  add
-                    (report s lastmod at
-                       (Printf.sprintf "The sitemap's lastmod %s is not an ISO 8601 date."
-                          (Text.quote l))
-                       ~fix:"Write lastmod as YYYY-MM-DD.")
-              | Some l, Some d ->
-                  add
-                    (report s lastmod at
-                       (Printf.sprintf
-                          "The sitemap's lastmod %s and the page's dateModified %s are different \
-                           days."
-                          l d)
-                       ~fix:"Publish one modification date in both places.")
-              | _, None ->
-                  add
-                    (report s lastmod at
-                       (Printf.sprintf "The page's dateModified %s is not an ISO 8601 date."
-                          (Text.quote m))
-                       ~fix:"Write it as an ISO 8601 date or date-time."))
-            s.modified)
+          List.iter (fun d -> add (Some d)) (dates s last))
     es;
   (* Indexable pages on the sitemap's origin that it does not list. *)
   List.iter

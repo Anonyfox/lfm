@@ -10,7 +10,7 @@ val create : unit -> ('key, 'a) t
 val standalone :
   ('key, 'a) t ->
   dir:string ->
-  ?today:Lfm_research.Day.t ->
+  ?today:Lfm_base.Day.t ->
   ?valid_value:('a -> bool) ->
   ?sources:(unit -> string list) ->
   key:(unit -> 'key) ->

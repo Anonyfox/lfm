@@ -1,6 +1,6 @@
 (* Small readers of concept.md's cells and lines, shared by the section and deliverable checks. *)
 open Lfm_base
-module Day = Lfm_research.Day
+module Day = Lfm_base.Day
 
 (* Phrases in quotes at the start of a text, separated only by spaces, commas or semicolons: what
    follows is explanation. Any quote mark opens a phrase, and the next one closes it. *)

@@ -3,7 +3,7 @@ type date = { year : int; month : int; day : int }
 let first = 61
 let last = 2958465
 
-module Day = Lfm_research.Day
+module Day = Lfm_base.Day
 
 (* Serials are days counted from 1899-12-30. *)
 let epoch = Day.carry 1899 12 30

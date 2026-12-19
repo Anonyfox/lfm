@@ -64,6 +64,8 @@ type result = {
           [lfm check] applies to the same page as deployed. *)
   briefs : Brief.page list;
       (** Each page in scope: the research and concept it stands on, and its phase (section 12). *)
+  dated : (string * Updated.entry option) list;
+      (** What {!Updated.save} records for each page in scope once the output is published. *)
   verified : int;
       (** Pages parsed, styled and checked by this compile; the others in scope answered from what
           this process verified before (unchanged inputs). *)
@@ -84,14 +86,14 @@ type result = {
           encode work (6.4). *)
 }
 
-val ambient : Lfm_research.Day.t -> Digest.t
+val ambient : Lfm_base.Day.t -> Digest.t
 (** The non-file inputs shared by discovery and the compile for this day. *)
 
 val compile :
   ?schedule:Schedule.t ->
   ?preview:(preview -> unit) ->
   ?par:Lfm_par.t ->
-  ?today:Lfm_research.Day.t ->
+  ?today:Lfm_base.Day.t ->
   Lfm_site.Discover.project ->
   result
 (** [schedule] orders live verification. [preview] receives the files even on errors. [par] spreads

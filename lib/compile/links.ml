@@ -329,7 +329,7 @@ let noindex html =
 
 let indexing = Stage.create ()
 
-let sitemap ~base pages =
+let sitemap ?(lastmod = fun _ -> None) ~base pages =
   if base = None then None
   else
     let b = Buffer.create 4096 in
@@ -340,7 +340,12 @@ let sitemap ~base pages =
       (fun p ->
         if not (Stage.get indexing p.file p.html (fun () -> noindex p.html)) then
           Buffer.add_string b
-            ("  <url><loc>" ^ H.escape_text (Url.absolute base p.path) ^ "</loc></url>\n"))
+            ("  <url><loc>"
+            ^ H.escape_text (Url.absolute base p.path)
+            ^
+            match lastmod p.path with
+            | Some day -> "</loc><lastmod>" ^ day ^ "</lastmod></url>\n"
+            | None -> "</loc></url>\n"))
       (List.sort (fun a b -> compare a.path b.path) pages);
     Buffer.add_string b "</urlset>\n";
     Some (Buffer.contents b)
@@ -424,7 +429,9 @@ let%test "relative resolution" =
   && resolve ~from:"/blog/a" "b" = "/blog/b"
   && resolve ~from:"/" "./x/" = "/x/"
 
-let%test "sitemap leaves out noindex pages; robots only at the host's root" =
+let%test
+    "sitemap leaves out noindex pages and dates the pages that have a day; robots only at the \
+     host's root" =
   let s =
     sitemap ~base:(Url.base "https://x.dev")
       [
@@ -439,6 +446,16 @@ let%test "sitemap leaves out noindex pages; robots only at the host's root" =
        <urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n\
       \  <url><loc>https://x.dev/</loc></url>\n\
        </urlset>\n"
+  && sitemap
+       ~lastmod:(fun p -> if p = "/" then Some "2026-12-01" else None)
+       ~base:(Url.base "https://x.dev")
+       [ pg "/" []; pg "/b/" [] ]
+     = Some
+         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
+          <urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n\
+         \  <url><loc>https://x.dev/</loc><lastmod>2026-12-01</lastmod></url>\n\
+         \  <url><loc>https://x.dev/b/</loc></url>\n\
+          </urlset>\n"
   && robots ~base:(Url.base "https://x.dev") <> None
   && robots ~base:(Url.base "https://x.dev/docs") = None
   && sitemap ~base:None [] = None

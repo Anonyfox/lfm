@@ -44,6 +44,7 @@ type result = {
   partial : bool;
   configs : (string * config) list;
   briefs : Brief.page list;
+  dated : (string * Updated.entry option) list;
   verified : int;
   hinted : int;
   sized : int;
@@ -105,7 +106,7 @@ let schema_stage = Stage.create ()
 let public = Stage.create ()
 let model_stage = Stage.create ()
 let serialization = Stage.create ()
-let ambient today = Stage.ambient ~date:(Lfm_research.Day.to_string today) ~options:[]
+let ambient today = Stage.ambient ~date:(Lfm_base.Day.to_string today) ~options:[]
 
 let pipeline ?schedule ?preview ~par ~today (project : Discover.project) =
   let pages, comp_names, root, scope =
@@ -143,6 +144,26 @@ let pipeline ?schedule ?preview ~par ~today (project : Discover.project) =
   in
   let template = Discover.template in
   let site_cfg = model.settings and slash = model.slash and base_url = model.base_url in
+  (* ── Dates: each page's own updated is its sitemap lastmod; pages in scope get the reminder ── *)
+  let days = Hashtbl.create 16 in
+  Hashtbl.iter
+    (fun path c ->
+      Option.iter (Hashtbl.replace days (Model.served ~base_url ~slash path)) (Updated.day c))
+    own;
+  let updated_findings, dated =
+    Prof.stage "updated" (fun () ->
+        Updated.assess
+          ~root:(match project with Standalone p -> p.dir | Site { root; _ } -> root)
+          ~today
+          (List.filter_map
+             (fun (p : Discover.page) ->
+               if not (in_scope p) then None
+               else
+                 Option.map
+                   (fun own -> { Updated.path = p.path; template = template p; own })
+                   (Hashtbl.find_opt own p.path))
+             pages))
+  in
   (* ── The brief: the research and concept each page in scope stands on ── *)
   let brief_findings, briefs =
     if products_only then ([], [])
@@ -305,7 +326,7 @@ let pipeline ?schedule ?preview ~par ~today (project : Discover.project) =
     List.filter_map
       (fun (path, body) -> Option.map (fun s -> { Output.path; body = Bytes s }) body)
       [
-        ("sitemap.xml", Links.sitemap ~base:base_url link_pages);
+        ("sitemap.xml", Links.sitemap ~lastmod:(Hashtbl.find_opt days) ~base:base_url link_pages);
         ("robots.txt", Links.robots ~base:base_url);
       ]
   in
@@ -393,6 +414,7 @@ let pipeline ?schedule ?preview ~par ~today (project : Discover.project) =
           cfg_errs;
           model.findings;
           schema;
+          updated_findings;
           link_findings;
           assets.findings;
           public_findings;
@@ -431,7 +453,14 @@ let pipeline ?schedule ?preview ~par ~today (project : Discover.project) =
     settings_findings
     @ each (fun v -> v.findings)
     @ Prof.stage "site rules" (fun () ->
-        Lfm_check.Catalogue.site (List.map (fun (_, (v : Verified.t)) -> v.summary) verified))
+        Lfm_check.Catalogue.site (List.map (fun (_, (v : Verified.t)) -> v.summary) verified)
+        @ List.concat
+            (List.map2
+               (fun ((p : Discover.page), _, _) (_, (v : Verified.t)) ->
+                 Lfm_check.Site.dates
+                   ~fix:"Write dateModified as {{ page.updated }} in the page's jsonld." v.summary
+                   (Hashtbl.find_opt days (Model.served ~base_url ~slash p.path)))
+               shipped verified))
   in
   let style_errors = engine @ each (fun v -> v.style_error) in
   let downloads =
@@ -532,6 +561,7 @@ let pipeline ?schedule ?preview ~par ~today (project : Discover.project) =
           cfg_errs;
           model.findings;
           schema;
+          updated_findings;
           List.concat_map
             (fun ((p : Discover.page), r) ->
               match r with Error ds when in_scope p -> ds | _ -> [])
@@ -555,6 +585,7 @@ let pipeline ?schedule ?preview ~par ~today (project : Discover.project) =
           brief_findings;
         ];
     briefs;
+    dated;
     partial = not whole_site;
     configs;
     verified = fresh;
@@ -574,7 +605,7 @@ let pipeline ?schedule ?preview ~par ~today (project : Discover.project) =
         shipped verified;
   }
 
-let compile ?schedule ?preview ?(par = Lfm_par.sequential) ?(today = Lfm_research.Day.today ())
+let compile ?schedule ?preview ?(par = Lfm_par.sequential) ?(today = Lfm_base.Day.today ())
     (project : Discover.project) =
   (* One day for the whole compile: research dates and every page's key agree on it. *)
   let scope = match project with Standalone p -> p.dir | Site { root; _ } -> root in
@@ -1328,7 +1359,7 @@ let%fixture edit_sequence seed par =
     changed rel;
     Fs.write_atomic (file rel) s
   in
-  let day = ref (Lfm_research.Day.carry 2026 12 15) in
+  let day = ref (Lfm_base.Day.carry 2026 12 15) in
   let html text =
     {|<!doctype html><html lang="en"><head><title>{{ page.title }}</title></head><body><main><h1>{{ page.title }}</h1>|}
     ^ text ^ "</main></body></html>"
@@ -1402,7 +1433,7 @@ let%fixture edit_sequence seed par =
         changed "moved";
         check "removed");
       (fun () ->
-        day := Lfm_research.Day.add !day 1;
+        day := Lfm_base.Day.add !day 1;
         check "midnight");
       (fun () ->
         let pending = Atomic.make true in

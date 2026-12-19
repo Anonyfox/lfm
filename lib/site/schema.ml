@@ -9,6 +9,7 @@ type kind =
   | Base_url  (** The site's base URL: https, a host, a path at most; no query or fragment. *)
   | Https_url  (** Any absolute https URL, a query and fragment allowed (a checkout link). *)
   | Count  (** A whole number, zero or more. *)
+  | Day_k  (** A calendar day, [YYYY-MM-DD]. *)
   | Level_map  (** A map of rule ID to off, warn or error. *)
   | Object_k of (string * kind) list  (** Known fields; others are an error. *)
   | Products of (string * kind) list
@@ -145,6 +146,7 @@ module Key = struct
   let trailing_slash = "trailingSlash"
   let assets = "assets"
   let pages = "pages"
+  let updated = "updated"
 end
 
 let spec =
@@ -155,6 +157,10 @@ let spec =
       Base_url,
       "The site's base URL (https, absolute); a page's URL is the base plus its path." );
     ("language", String_k, "The page's language as a BCP 47 tag, such as en or de-AT.");
+    ( Key.updated,
+      Day_k,
+      "The day the page's content last changed for its readers (YYYY-MM-DD): its sitemap lastmod \
+       and page.updated. Only a page's own lfm.json sets it." );
     ( Key.trailing_slash,
       Bool_k,
       "The site's URL style: true for /pricing/ (default), false for /pricing." );
@@ -229,6 +235,7 @@ let rec shape = function
   | Base_url -> "the site's https base URL"
   | Https_url -> "an https URL"
   | Count -> "a whole number"
+  | Day_k -> "a date, YYYY-MM-DD"
   | Level_map -> "rule IDs to off, warn or error"
   | Object_k fields | Products fields -> "{ " ^ String.concat ", " (List.map fst fields) ^ " }"
   | Map_of k -> "names to " ^ shape k
@@ -318,6 +325,9 @@ let describe path =
 
 (* Keys that hold for the whole site, so in a site only lfm-root.json sets them. *)
 let site_wide = [ Key.url; Key.trailing_slash; Key.assets ]
+
+(* Keys that describe one page: in a site, lfm-root.json would give every page the same value. *)
+let page_only = [ Key.updated ]
 
 (* What lfm derives for every page from the folders: no config may set these. *)
 let derived = [ "path"; "parent"; "children"; "ancestors" ]
@@ -416,6 +426,8 @@ let rec check path kind (c : Config.t) =
   | Count, Int n when n >= 0 -> []
   | Count, Int _ -> bad "zero or more" "Use a non-negative number."
   | Count, _ -> bad "a whole number" "Write a whole number without quotes."
+  | Day_k, String s when Day.parse s <> None -> []
+  | Day_k, _ -> bad "a date written YYYY-MM-DD" "Write the day like \"2026-12-19\"."
   | Level_map, Object l ->
       List.concat_map
         (fun (k, (m : Config.member)) ->
@@ -820,6 +832,15 @@ let%test "types are checked at the value, required keys reported" =
       "Did you mean price?";
       "Add \"language\" to lfm.json.";
     ]
+
+let%test "updated is a real day written YYYY-MM-DD" =
+  let fix v =
+    fixes (validate ~metadata:false ~site:false (cfg "lfm.json" ({|{"updated":|} ^ v ^ "}")))
+  in
+  fix {|"2026-12-19"|} = []
+  && List.for_all
+       (fun v -> fix v = [ "Write the day like \"2026-12-19\"." ])
+       [ {|"2026-02-30"|}; {|"19.12.2026"|}; {|"2026-12-19T10:00:00Z"|}; "20261219" ]
 
 let%test "limits only tighten" =
   let root =

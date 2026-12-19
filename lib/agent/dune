@@ -5,7 +5,6 @@
  (name lfm_agent)
  (libraries
   lfm_base
-  lfm_research
   lfm_site
   lfm_compile
   lfm_check

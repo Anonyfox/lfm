@@ -1,5 +1,5 @@
 module V = Lfm_tmpl.Value
-module Day = Lfm_research.Day
+module Day = Lfm_base.Day
 
 let months_of = function
   | "de" ->

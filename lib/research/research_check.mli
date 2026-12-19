@@ -11,7 +11,7 @@ type layer = {
 }
 
 val read :
-  today:Day.t ->
+  today:Lfm_base.Day.t ->
   layer:Research.layer ->
   dir:string ->
   ?voices:string ->
@@ -37,10 +37,10 @@ type summary = {
   batches : int;
   platforms : (string * int) list;  (** By voice count, largest first. *)
   dated : int;
-  oldest : Day.t option;
-  newest : Day.t option;
+  oldest : Lfm_base.Day.t option;
+  newest : Lfm_base.Day.t option;
   recent : int;  (** Voices posted within a year of the latest fetch. *)
-  latest : Day.t option;  (** The latest batch. *)
+  latest : Lfm_base.Day.t option;  (** The latest batch. *)
 }
 
 val summary : stack -> summary

@@ -13,7 +13,7 @@ type t = {
       (** A first path segment the site already uses (a page, a group, a name lfm keeps): no
           download folder may take it. *)
   copy : Lfm_check.Page.copy option;  (** The project's copy policy, for listings and guides. *)
-  today : Lfm_research.Day.t;
+  today : Lfm_base.Day.t;
   base : Lfm_site.Url.base option;  (** The site's [url]. *)
   served : string;  (** The page's address in the site, as links write it. *)
 }
@@ -82,7 +82,7 @@ type input = {
   lang : string;  (** The page's language. *)
   seller : string option;
   copy : Lfm_check.Page.copy option;
-  today : Lfm_research.Day.t;
+  today : Lfm_base.Day.t;
   pictured : bool;  (** {!pictured}: paint its listing images. *)
 }
 (** What a kind's checks and build read, the same record for every kind. *)
@@ -94,7 +94,7 @@ val v :
   ?config:Lfm_site.Config.t ->
   ?copy:Lfm_check.Page.copy ->
   ?taken:(string -> bool) ->
-  ?today:Lfm_research.Day.t ->
+  ?today:Lfm_base.Day.t ->
   ?base:Lfm_site.Url.base ->
   ?path:string ->
   string ->

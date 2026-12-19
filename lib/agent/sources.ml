@@ -150,7 +150,7 @@ let scan ?visit project =
   if !changed || Hashtbl.length kept <> Hashtbl.length old then
     State.save root file version (encode kept);
   let b = Buffer.create (List.length stamps * 48) in
-  Buffer.add_string b (Lfm_compile.Build.ambient (Lfm_research.Day.today ()));
+  Buffer.add_string b (Lfm_compile.Build.ambient (Lfm_base.Day.today ()));
   List.sort compare !dirs |> List.iter (fun d -> Printf.bprintf b "%s/\000" d);
   List.iter (fun (rel, s) -> Printf.bprintf b "%s\000%s\n" rel (Digest.to_hex s)) stamps;
   (Digest.to_hex (Digest.string (Buffer.contents b)), stamps)

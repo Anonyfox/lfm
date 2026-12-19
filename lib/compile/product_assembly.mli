@@ -1,7 +1,7 @@
 (** Assemble the products of the requested pages, following bundle references outside that scope. *)
 val assemble :
   par:Lfm_par.t ->
-  today:Lfm_research.Day.t ->
+  today:Lfm_base.Day.t ->
   root_failed:bool ->
   loaded:Lfm_site.Model.page_in list ->
   model:Lfm_site.Model.t ->

@@ -63,10 +63,10 @@ Make the core loop work with real content before any polish.
 
 1. **Facts into config.** Every product value lives in `lfm.json` (offer, inputs, delivery, FAQ answers)
    and the template renders it: any key is `page.<key>`, the root's keys reach every page. The template
-   never repeats a literal. lfm's own keys are a fixed set (`title`, `description`, `language`, `offers`,
-   `socialImage`, `social`, `seller`, `jsonld`, `intensity`, `budgets`, `rules`, `copyBans`,
-   `copyRequires`, `copyAllow`); every other key is yours, and a key nothing reads is reported with the
-   nearest real name. Template essentials:
+   never repeats a literal. lfm's own keys are a fixed set (`title`, `description`, `language`,
+   `updated`, `offers`, `socialImage`, `social`, `seller`, `jsonld`, `intensity`, `budgets`, `rules`,
+   `copyBans`, `copyRequires`, `copyAllow`); every other key is yours, and a key nothing reads is
+   reported with the nearest real name. Template essentials:
    - `{{ page.headline }}` prints strings and numbers only, always escaped; there is no `safe`.
    - `{% if page.note is defined %}` is the only guard for an absent key; a component's optional input
      is passed as `none` and tested with `is none`.
@@ -155,7 +155,11 @@ what moves on load or as the visitor scrolls, what one input changes. Patterns, 
 previews what the page delivers. The answer, offer, evidence and links are in the initial HTML, readable
 without scripts. Each passage stays true when quoted alone. Structured data goes in `jsonld` in
 `lfm.json`, whose strings are templates (`"name": "{{ page.offers.plan.name }}"`); lfm emits the block,
-the sitemap and robots.txt.
+the sitemap and robots.txt. `updated` in a page's own `lfm.json` (`"2026-12-19"`) is the day its
+content last changed for readers: the sitemap's lastmod, and `page.updated` for a visible date and
+`"dateModified": "{{ page.updated }}"`. Set it to today when you change the page's text, structured
+data or links in a way readers would notice, never for layout, styles or shared components;
+`seo.updated` reminds you when the page's words moved and the date did not.
 
 **Sharing.** Decide the shared object (a result, comparison, plan or challenge), who receives it and what
 they do next. Put only public state in the URL and restore it on load; the canonical never changes. The

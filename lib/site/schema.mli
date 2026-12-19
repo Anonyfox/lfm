@@ -8,6 +8,7 @@ module Key : sig
   val trailing_slash : string
   val assets : string
   val pages : string
+  val updated : string
 end
 
 type key = {
@@ -33,6 +34,9 @@ val describe : string -> (string * (string * string) list) option
 
 val site_wide : string list
 (** Keys that hold for the whole site: in a site, only [lfm-root.json] sets them. *)
+
+val page_only : string list
+(** Keys that describe one page ([updated]): in a site, only a page's own [lfm.json] sets them. *)
 
 val derived : string list
 (** The page fields lfm derives from the folders ([path], [parent], …): no config may set them. *)
