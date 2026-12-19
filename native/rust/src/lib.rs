@@ -28,6 +28,7 @@ mod recalc;
 mod regex;
 mod watch;
 mod xsd;
+mod fetch;
 mod style;
 mod util;
 
@@ -152,3 +153,7 @@ pub extern "C" fn lfm_rs_free(p: *mut u8, len: usize) {
         drop(unsafe { Box::from_raw(std::ptr::slice_from_raw_parts_mut(p, len)) });
     }
 }
+
+/// Fetch URLs over HTTP and HTTPS, for `lfm check <url>` and the tools (see `fetch.rs`).
+#[unsafe(no_mangle)]
+pub extern "C" fn lfm_fetch_get(req: *const u8, len: usize, out_len: *mut usize) -> *mut u8 { call(req, len, out_len, fetch::get) }

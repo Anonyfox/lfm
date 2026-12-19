@@ -10,6 +10,8 @@ Notable changes per release. Older releases: https://github.com/Anonyfox/lfm/rel
 
 - Agent state now lives in each project's `.lfm/agent/`. Cross-site files are temporary. `lfm agent status` reports state write failures. The old `$XDG_STATE_HOME/lfm` folder can be deleted.
 
+- `lfm check <url>`, URL inputs of `lfm tools` and `lfm paper cite` fetch through rustls in lfm's Rust engine. Trust roots and proxies are found as before (`SSL_CERT_FILE`, the macOS keychains or the distribution's bundle; `HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY`), and the messages for bad certificates, timeouts and limits read the same. The macOS binary links only the system again (no GMP), and every command, each agent hook included, starts about 1.5 ms sooner.
+
 - `lfm compile <page>/deliverables/<id>` now checks and publishes just that product. Cold and live reports follow the requested targets.
 
 - Incremental builds now track CSS imports, linked SVG images, image fonts and book assets read during rendering.

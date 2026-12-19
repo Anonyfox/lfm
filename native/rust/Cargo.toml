@@ -90,6 +90,11 @@ skrifa = "=0.49.0"
 # built-in styles: the styles lfm ships are files. Approved by the owner on 2026-12-13.
 biblatex = "0.12.0"
 hayagriva = { version = "0.10.1", default-features = false, features = ["csl-json"] }
+# HTTPS for lfm check <url>, the tools' URL inputs and lfm paper cite (src/fetch.rs): rustls with
+# ring's cryptography, trusting the system's root certificates read as PEM. Nothing loads until a
+# fetch runs, and no system library or framework is linked. Approved by the owner on 2026-12-19.
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+rustls-pki-types = { version = "1", features = ["std"] }
 
 [build-dependencies]
 # libxml2 (vendor/libxml2) and its glue, compiled into the archive; already built through mozjpeg,

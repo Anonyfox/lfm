@@ -4,15 +4,7 @@ module Cite = Lfm_paper.Cite
 
 let http : Cite.fetch =
  fun url ->
-  match
-    Eio_main.run @@ fun env ->
-    Lfm_net.Http.get
-      {
-        Lfm_net.Http.net = (Eio.Stdenv.net env :> [ `Generic ] Eio.Net.ty Eio.Resource.t);
-        clock = Eio.Stdenv.clock env;
-      }
-      [ url ]
-  with
+  match Lfm_compile.Fetch.get [ url ] with
   | [ { body = Ok b; status; _ } ] when status >= 200 && status < 300 -> Ok b
   | [ { status; body = Ok _; _ } ] -> Error (`Status status)
   | [ { body = Error e; status; _ } ] ->

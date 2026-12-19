@@ -2629,7 +2629,7 @@ Each row can use libraries on earlier rows. Libraries on one row can build indep
 ```
 lfm_testkit, lfm_tty
 lfm_base
-lfm_html, lfm_net, lfm_palette, lfm_par, lfm_research, lfm_vocab
+lfm_html, lfm_palette, lfm_par, lfm_research, lfm_vocab
 lfm_concept, lfm_native, lfm_tmpl
 lfm_lang, lfm_site
 lfm_check, lfm_office
@@ -2647,8 +2647,7 @@ lfm_cli
 | `lfm_base` | Source positions, `Diagnostic.t`, rules and their catalogue (`Rule`, one severity each), JSON with positions, UTF-8, language tags, numbers, slugs, files, ZIP, `Prof` |
 | `lfm_par` | The pool of domains every per-page and per-file stage runs on |
 | `lfm_tty` | Terminal capabilities, colour, width, hyperlinks (fennec `tty.ml`) |
-| `lfm_native` | The bridge to the native engines for style and layout (Blitz), HTML5, CSS, images, print and PDF, math, citations, XSD, regex, deflate, watch |
-| `lfm_net` | HTTP and TLS for fetching a page or a reference |
+| `lfm_native` | The bridge to the native engines for style and layout (Blitz), HTML5, CSS, images, print and PDF, math, citations, XSD, regex, deflate, watch, and HTTP with TLS for fetching a page or a reference |
 | `lfm_vocab` | Language pack and tell parsing shared with the data generator |
 | `lfm_html` | Our tree for pages we build and its serialiser |
 | `lfm_tmpl` | The Jinja subset: lexer, parser, input inference, formatter, renderer |
@@ -2726,7 +2725,6 @@ unavailable.
 | Package | For | In the `lfm` binary |
 | --- | --- | --- |
 | eio, eio_main (and their dependencies) | Concurrency and IO | yes |
-| tls, tls-eio, ca-certs, domain-name, mirage-crypto-rng.unix | TLS, hostnames, trust roots and randomness in `lfm_net` | yes |
 | digestif | SHA-256 for reference documents, fonts, hooks and skills | yes |
 | chatoyant | Training corpus generator in `rewrite/train`, installed with the development setup | no |
 | fennec-hunt's inline tests (`unit`, `ppx`, `prop`), with ppxlib and qcheck-core | `let%test` and `let%prop` next to the code, stripped from release builds | no |
@@ -2754,7 +2752,7 @@ unavailable.
 | Archive | Holds |
 | --- | --- |
 | Go c-archive | esbuild, and nothing else. (`lfm check <url>` fetches in OCaml, see below: amended 2026-12-07 with the owner.) |
-| Rust staticlib (one umbrella crate) | Lightning CSS; `image`, moxcms, fast_image_resize, libwebp, mozjpeg, oxipng, resvg; Blitz (Stylo, Taffy, Parley, vello_cpu), which brings hypher, harfrust and ICU4X (segmenter, normaliser, case mapping for CSS `text-transform`); Krilla, which brings `subsetter`; hayro; `regex` (regex-automata: Go-compatible syntax, one automaton per language pack); zlib-rs (through flate2 and hayro); `notify`; rquickjs (quickjs-ng) with Lighthouse's Lantern bundled as JS; flate2; mimalloc as the allocator. Formualizer (default features off, `xlsx-recalc`), which brings Apache Arrow's compute crates and chrono. Planned, not linked yet (`native/rust/Cargo.toml`): rdocx, BLAKE3 |
+| Rust staticlib (one umbrella crate) | Lightning CSS; `image`, moxcms, fast_image_resize, libwebp, mozjpeg, oxipng, resvg; Blitz (Stylo, Taffy, Parley, vello_cpu), which brings hypher, harfrust and ICU4X (segmenter, normaliser, case mapping for CSS `text-transform`); Krilla, which brings `subsetter`; hayro; rustls with ring for HTTPS (`src/fetch.rs`); `regex` (regex-automata: Go-compatible syntax, one automaton per language pack); zlib-rs (through flate2 and hayro); `notify`; rquickjs (quickjs-ng) with Lighthouse's Lantern bundled as JS; flate2; mimalloc as the allocator. Formualizer (default features off, `xlsx-recalc`), which brings Apache Arrow's compute crates and chrono. Planned, not linked yet (`native/rust/Cargo.toml`): rdocx, BLAKE3 |
 | C, built with the archives | quickjs-ng (by rquickjs); libxml2 2.15.4 (vendored in `native/rust/vendor/libxml2`, only what XML Schema validation compiles, built by `build.rs` with `cc`; no system libxml2 on any platform) |
 
 **Selection: the best result first, the licence second.** A library is chosen because it is genuinely
@@ -4067,7 +4065,7 @@ These are what make immersive affordable: rich, and still fast, cool and accessi
        - a folder: every `.html` page under it, served at the origin plus its path, with the
          origin taken from `--origin` or the home page's canonical;
        - an `.html` file, checked beside its folder's files;
-       - a URL, fetched in OCaml (`lfm_net`, below). That covers the page, then what it loads
+       - a URL, fetched by the Rust engine (`src/fetch.rs`, below). That covers the page, then what it loads
          (stylesheets, scripts, images, share images, preloads), then the imports and fonts its CSS
          names.
        - Limits: 8 MiB a file, 32 MiB in all, 512 files, 5 redirects, 15 s a file, 8 at a time.
@@ -4090,18 +4088,25 @@ These are what make immersive affordable: rich, and still fast, cool and accessi
      - **Without a source**, the report lists the rules that did not run and why.
      - Checked end to end: an output folder, a single file, a foreign folder with a sitemap, a
        page served over HTTP (with `--origin` and `--source`), and a 404.
-     - **The fetcher is OCaml (amended with the owner, 2026-12-07)**: Go is esbuild only.
-       - `lfm_net` is our own HTTP/1.1 GET client over Eio. `Lfm_par.t` now carries the run's
-         network and clock.
-       - It handles sized, chunked and to-the-end bodies; at most 5 redirects; 8 MiB a file; a
-         timeout a file; 8 fibers at a time; and proxies from `HTTPS_PROXY`/`HTTP_PROXY` through
-         CONNECT, honouring `NO_PROXY`.
-       - TLS is `tls-eio` (ocaml-tls, 1.2 and 1.3) with the system's roots from `ca-certs` and
-         `mirage-crypto-rng` for randomness: the three dependencies the owner approved.
+     - **The fetcher is in the Rust engine (amended with the owner, 2026-12-19)**, replacing the
+       OCaml client of 2026-12-07: ocaml-tls verified RSA through zarith and the C library gmp,
+       which kept the macOS binary from linking only the system, and its 106 modules were a third
+       of every start's initialisation.
+       - `native/rust/src/fetch.rs` is our own HTTP/1.1 GET client over blocking sockets, 8
+         threads at a time. It handles sized, chunked and to-the-end bodies; at most 5
+         redirects; 8 MiB a file; a deadline a file that bounds the name lookup too; and proxies
+         from `HTTPS_PROXY`/`HTTP_PROXY` through CONNECT, honouring `NO_PROXY`.
+       - TLS is rustls (1.2 and 1.3) with ring's cryptography: no post-quantum key exchange,
+         which a check of public pages does not need, and no build tool beyond a C compiler.
+       - The engine reads no file: `Lfm_compile.Fetch` passes the roots as PEM, read once a
+         process from `SSL_CERT_FILE`, the macOS keychains (`security find-certificate`, roots an
+         administrator added included) or the distribution's bundle.
        - No HTTP/2: every server answers HTTP/1.1.
-       - Tested against a real local server: sized and chunked bodies, a redirect and a redirect
-         loop, the size cap, a body to EOF, a 404, a timeout and a non-HTTP URL. Real HTTPS sites
-         check, and an expired certificate is refused.
+       - Tested against real local servers: sized and chunked bodies, a redirect, a redirect
+         loop and one to another scheme, the size cap, a body to EOF and one cut short, a 404,
+         hostile lengths, a non-HTTP answer, a timeout, a CONNECT tunnel and a refused one, and
+         HTTPS with a test root trusted and with another root refused. Real HTTPS sites check,
+         and expired, self-signed and wrong-host certificates are refused.
      - **`blitz-html` vendored with scripting on**, as browsers parse. Its `<noscript>` held
        elements while html5ever's held text, so on lfm.cash the trees did not align and the style
        rules could not run.
@@ -5125,15 +5130,9 @@ each host several libraries; C libraries build alongside them (section 10).
 6. ~~Platforms~~: Linux and macOS, x64 and arm64, static (section 10, Decided 2026-12-06).
 7. ~~Sizes and throughput~~: measured in the spike (6.5 and 6.6 results); new engines are measured as they
    are added.
-8. **TLS without gmp** (2026-12-18). ocaml-tls verifies RSA through mirage-crypto-pk, zarith and the C
-   library gmp, which came in with the fetcher (2026-12-07) and is in no dependency table. The macOS
-   binary links Homebrew's `libgmp.10.dylib`, so `release/build.sh` refuses it ("links more than the
-   system"); Homebrew's static `libgmp.a` targets the build machine's macOS (26.0 here), not 13.0. The
-   Linux release links gmp statically into an MIT binary under the LGPL. The TLS stack is also 106 of
-   the 724 OCaml units every start initialises (31% of start-up allocation, the X509 grammars most).
-   Options: HTTPS in the Rust engine with rustls (new crates, one download); gmp built from source for
-   macOS 13 with the LGPL's relinking terms; Go's crypto/tls, which links Security and CoreFoundation
-   into every start.
+8. ~~TLS without gmp~~: Decided (2026-12-19): HTTPS in the Rust engine with rustls and ring (section 7,
+   `check`). ocaml-tls had brought zarith and gmp, which no table listed and which kept the macOS
+   binary from linking only the system.
 9. **Open items of the box audit** (2026-12-08, re-read against the code 2026-12-18), each a decision:
    - *The `--json` file manifest* (6.1 "What assemble also does") is not built. `lfm check <output>
      --source` already compares every shipped file with a fresh compile (`build.stale`), which proves

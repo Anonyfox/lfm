@@ -69,28 +69,28 @@ let lines_as_paragraphs text = String.concat "\n\n" (String.split_on_char '\n' t
 
 (* ── Fetching ── *)
 
-let get io url =
+let get url =
   let rec attempt k =
-    match Lfm_net.Http.get io ~timeout:60. [ url ] with
+    match Lfm_compile.Fetch.get ~timeout:60. [ url ] with
     | [ { status = 200; body = Ok b; _ } ] -> (
         match Json.of_string b with
         | Ok (`Assoc l as j) when not (List.mem_assoc "error" l) -> Ok j
         | Ok (`Assoc l) when k < 6 ->
             (* "The dataset index is loading": the service builds it on demand. *)
             ignore l;
-            Eio_unix.sleep 20.;
+            Unix.sleepf 20.;
             attempt (k + 1)
         | Ok _ -> Error ("no rows: " ^ url)
         | Error e -> Error e)
     | [ { status; _ } ] when k < 6 && (status = 429 || status >= 500 || status = 0) ->
-        Eio_unix.sleep (5. *. float (k + 1));
+        Unix.sleepf (5. *. float (k + 1));
         attempt (k + 1)
     | [ r ] -> Error (Printf.sprintf "HTTP %d for %s" r.status url)
     | _ -> Error url
   in
   attempt 0
 
-let rows io ~dataset ~config ~split ?where ~offset ~length () =
+let rows ~dataset ~config ~split ?where ~offset ~length () =
   let base =
     match where with
     | None ->
@@ -100,7 +100,7 @@ let rows io ~dataset ~config ~split ?where ~offset ~length () =
         Printf.sprintf "%s/filter?dataset=%s&config=%s&split=%s&where=%s" api (enc dataset)
           (enc config) (enc split) (enc w)
   in
-  match get io (Printf.sprintf "%s&offset=%d&length=%d" base offset length) with
+  match get (Printf.sprintf "%s&offset=%d&length=%d" base offset length) with
   | Error e -> Error e
   | Ok j ->
       let total =
@@ -133,8 +133,8 @@ let field row k =
   | _ -> ""
 
 (* [n] rows spread evenly over the split, fetched [per] at a time from [n / per] places. *)
-let sample io ~dataset ~config ~split ?where ~n ~per () =
-  match rows io ~dataset ~config ~split ?where ~offset:0 ~length:1 () with
+let sample ~dataset ~config ~split ?where ~n ~per () =
+  match rows ~dataset ~config ~split ?where ~offset:0 ~length:1 () with
   | Error e -> Error e
   | Ok (total, _) ->
       let places = max 1 (n / per) in
@@ -143,7 +143,7 @@ let sample io ~dataset ~config ~split ?where ~n ~per () =
       for k = 0 to places - 1 do
         let offset = (k * step) + (step / 3) in
         if offset < total then
-          match rows io ~dataset ~config ~split ?where ~offset ~length:per () with
+          match rows ~dataset ~config ~split ?where ~offset ~length:per () with
           | Ok (_, rs) -> all := List.rev_append rs !all
           | Error e -> prerr_endline ("  skipped: " ^ e)
       done;
@@ -151,8 +151,8 @@ let sample io ~dataset ~config ~split ?where ~n ~per () =
 
 (* ── Sources ── *)
 
-let wikipedia io ~n lang =
-  sample io ~dataset:"wikimedia/wikipedia" ~config:("20231101." ^ lang) ~split:"train" ~n ~per:10 ()
+let wikipedia ~n lang =
+  sample ~dataset:"wikimedia/wikipedia" ~config:("20231101." ^ lang) ~split:"train" ~n ~per:10 ()
   |> Result.map
        (List.filter_map (fun (i, row) ->
             let ps = prose (lines_as_paragraphs (field row "text")) in
@@ -169,10 +169,10 @@ let wikipedia io ~n lang =
                   paragraphs = ps;
                 }))
 
-let c4 io ~n lang =
+let c4 ~n lang =
   (* Crawled in 2019: written by people, and the web copy lfm checks. *)
   let config = if lang = "en" then "en" else lang in
-  sample io ~dataset:"allenai/c4" ~config ~split:"validation" ~n ~per:10 ()
+  sample ~dataset:"allenai/c4" ~config ~split:"validation" ~n ~per:10 ()
   |> Result.map
        (List.filter_map (fun (i, row) ->
             let text = field row "text" in
@@ -195,9 +195,9 @@ let c4 io ~n lang =
                   paragraphs = ps;
                 }))
 
-let gutenberg io ~n lang =
+let gutenberg ~n lang =
   (* Each book a document of its own, its front and back matter left out. *)
-  sample io ~dataset:"manu/project_gutenberg" ~config:"default" ~split:lang ~n ~per:1 ()
+  sample ~dataset:"manu/project_gutenberg" ~config:"default" ~split:lang ~n ~per:1 ()
   |> Result.map
        (List.filter_map (fun (i, row) ->
             let ps = prose (field row "text") in
@@ -223,12 +223,12 @@ let gutenberg io ~n lang =
                   paragraphs = ps;
                 }))
 
-let coling io ~n lang =
+let coling ~n lang =
   (* Human texts of every sub-source, and the older models' texts for the older profile. *)
   List.concat_map
     (fun label ->
       match
-        sample io ~dataset:"Jinyan1/COLING_2025_MGT_multingual" ~config:"default" ~split:"dev"
+        sample ~dataset:"Jinyan1/COLING_2025_MGT_multingual" ~config:"default" ~split:"dev"
           ~where:(Printf.sprintf "\"lang\"='%s' AND \"label\"=%d" lang label)
           ~n ~per:20 ()
       with
@@ -296,13 +296,6 @@ let write out name docs =
 
 let fetch ~small ~out =
   let scale n = if small then max 2 (n / 15) else n in
-  Eio_main.run @@ fun env ->
-  let io =
-    {
-      Lfm_net.Http.net = (Eio.Stdenv.net env :> [ `Generic ] Eio.Net.ty Eio.Resource.t);
-      clock = Eio.Stdenv.clock env;
-    }
-  in
   let manifest = ref [] in
   List.iter
     (fun lang ->
@@ -310,7 +303,7 @@ let fetch ~small ~out =
         (fun (name, f, n) ->
           Printf.printf "%s %s … %!" name lang;
           let docs =
-            match f io ~n:(scale n) lang with
+            match f ~n:(scale n) lang with
             | Ok d -> d
             | Error e ->
                 prerr_endline e;
@@ -339,7 +332,7 @@ let fetch ~small ~out =
           ("wikipedia", wikipedia, 1200);
           ("c4", c4, 800);
           ("gutenberg", gutenberg, 30);
-          ("coling", (fun io ~n lang -> Ok (coling io ~n lang)), 600);
+          ("coling", (fun ~n lang -> Ok (coling ~n lang)), 600);
         ])
     langs;
   Fs.write_atomic "rewrite/train/manifest-human.jsonl"
@@ -369,13 +362,6 @@ let corpus_rows ~out lang =
    about [size] bytes of running prose per language from Wikipedia articles the corpus does not
    hold (its rows are read from the corpus and skipped), with their attribution. *)
 let references ~out ~size =
-  Eio_main.run @@ fun env ->
-  let io =
-    {
-      Lfm_net.Http.net = (Eio.Stdenv.net env :> [ `Generic ] Eio.Net.ty Eio.Resource.t);
-      clock = Eio.Stdenv.clock env;
-    }
-  in
   let sources = Buffer.create 4096 in
   Buffer.add_string sources
     "# Human reference texts\n\n\
@@ -385,9 +371,7 @@ let references ~out ~size =
   List.iter
     (fun lang ->
       let config = "20231101." ^ lang in
-      match
-        rows io ~dataset:"wikimedia/wikipedia" ~config ~split:"train" ~offset:0 ~length:1 ()
-      with
+      match rows ~dataset:"wikimedia/wikipedia" ~config ~split:"train" ~offset:0 ~length:1 () with
       | Error e -> prerr_endline e
       | Ok (total, _) ->
           let taken = corpus_rows ~out lang in
@@ -400,7 +384,7 @@ let references ~out ~size =
             let offset = (!k * step) + (2 * step / 3) in
             incr k;
             match
-              rows io ~dataset:"wikimedia/wikipedia" ~config ~split:"train" ~offset ~length:1 ()
+              rows ~dataset:"wikimedia/wikipedia" ~config ~split:"train" ~offset ~length:1 ()
             with
             | Ok (_, [ (i, row) ]) when not (Hashtbl.mem taken i) ->
                 let ps =

@@ -22,11 +22,13 @@ let root = C.root ()
 let langs = [ "en"; "de"; "fr"; "es"; "it"; "pt"; "nl"; "pl" ]
 let say fmt = Printf.printf (fmt ^^ "\n%!")
 
-let io_of env =
-  {
-    Lfm_net.Http.net = (Eio.Stdenv.net env :> [ `Generic ] Eio.Net.ty Eio.Resource.t);
-    clock = Eio.Stdenv.clock env;
-  }
+(* The clock fibers pause on; a fetch blocks a system thread of its own, never the fibers. *)
+type io = { clock : float Eio.Time.clock_ty Eio.Resource.t }
+
+let io_of env = { clock = Eio.Stdenv.clock env }
+
+let http ?per_file ?timeout urls =
+  Eio_unix.run_in_systhread (fun () -> Lfm_compile.Fetch.get ?per_file ?timeout urls)
 
 let write_json path j = Fs.write_atomic path (Json.to_string j ^ "\n")
 
@@ -290,7 +292,7 @@ let blank s = s.bpp < blank_bpp || s.height < 40
 
 (* ── Fetching with retries ── *)
 
-let pause io s = Eio.Time.sleep io.Lfm_net.Http.clock s
+let pause io s = Eio.Time.sleep io.clock s
 
 (* Every worker waits while the archive asks to slow down: a 429 or 503 pauses all for 30 s, a
    refused or failed connection (how it throttles a busy client) for 60 s; neither ever marks a
@@ -299,10 +301,10 @@ let paused_until = ref 0.
 let unreachable = "the archive is unreachable"
 
 let get io ?(per_file = 3 * 1024 * 1024) ?(timeout = 12.) url =
-  let now () = Eio.Time.now io.Lfm_net.Http.clock in
+  let now () = Eio.Time.now io.clock in
   let rec attempt k =
     if now () < !paused_until then pause io (!paused_until -. now ());
-    match Lfm_net.Http.get io ~per_file ~timeout [ url ] with
+    match http ~per_file ~timeout [ url ] with
     | [ ({ status = 200; body = Ok _; _ } as r) ] -> Ok r
     | [ { status = (429 | 503) as status; _ } ] ->
         paused_until := Float.max !paused_until (now () +. 30.);
@@ -320,7 +322,7 @@ let get io ?(per_file = 3 * 1024 * 1024) ?(timeout = 12.) url =
   in
   attempt 0
 
-let body (r : Lfm_net.Http.response) = Result.value r.body ~default:""
+let body (r : Lfm_native.Http.response) = Result.value r.body ~default:""
 
 (* ── Human pages: 2019 Wayback snapshots ── *)
 
@@ -472,12 +474,9 @@ let save_page ~dir ~html ~meta ~(files : fetched list) =
 let human_one io ~lang host =
   let ( let* ) = Result.bind in
   let* ts, orig = capture io host in
-  let started = Eio.Time.now io.Lfm_net.Http.clock in
+  let started = Eio.Time.now io.clock in
   let* r = get io ~per_file:(8 * 1024 * 1024) ~timeout:45. (wayback ts orig) in
-  let* () =
-    if Eio.Time.now io.Lfm_net.Http.clock -. started > 45. then Error "page took over 45 s"
-    else Ok ()
-  in
+  let* () = if Eio.Time.now io.clock -. started > 45. then Error "page took over 45 s" else Ok () in
   let html = body r in
   let* () =
     let ct = lower r.content_type in
@@ -1189,9 +1188,9 @@ let () =
   | "fetch" :: _ -> fetch ~per_lang:(int_opt "--per-lang" 75) ~cap:(int_opt "--cap" 400 * 1_000_000)
   | [ "manifest" ] -> manifest_pages ()
   | [ "get"; url ] ->
-      Eio_main.run @@ fun env ->
+      Eio_main.run @@ fun _ ->
       let t = Unix.gettimeofday () in
-      (match Lfm_net.Http.get (io_of env) ~timeout:60. [ url ] with
+      (match http ~timeout:60. [ url ] with
       | [ r ] ->
           say "%d %s %s %d bytes %s" r.status r.final r.content_type
             (String.length (body r))

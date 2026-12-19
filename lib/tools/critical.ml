@@ -190,7 +190,7 @@ let read_extra css =
     (fun (ok, bad) arg ->
       let body =
         if Input.is_url arg then
-          match Lfm_compile.Inspect.with_io (fun io -> Lfm_net.Http.get io [ arg ]) with
+          match Lfm_compile.Fetch.get [ arg ] with
           | [ { body = Ok b; status; _ } ] when status >= 200 && status < 300 -> Ok b
           | [ { body = Error e; _ } ] -> Error e
           | [ { status; _ } ] -> Error (Printf.sprintf "HTTP %d" status)

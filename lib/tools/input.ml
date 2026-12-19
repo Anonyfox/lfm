@@ -129,7 +129,7 @@ let sitemap_pages ?origin ~fetch_text xml =
         Ok (merge (List.rev sites), notes)
 
 let fetch_text url =
-  match I.with_io (fun io -> Lfm_net.Http.get io [ url ]) with
+  match Lfm_compile.Fetch.get [ url ] with
   | [ { body = Ok b; status; _ } ] when status >= 200 && status < 300 -> Ok b
   | [ { body = Error e; _ } ] -> Error e
   | [ { status; _ } ] -> Error (Printf.sprintf "HTTP %d" status)

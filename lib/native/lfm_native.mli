@@ -36,3 +36,4 @@ module Math = Math
 module Bib = Bib
 module Deflate = Deflate
 module Watch = Watch
+module Http = Http

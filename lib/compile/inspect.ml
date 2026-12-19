@@ -67,15 +67,6 @@ let charset_of content_type =
       Some (String.trim (String.sub content_type (k + 8) (String.length content_type - k - 8)))
   | None -> None
 
-(* The network, in an Eio run of its own: only a check of a URL starts one. *)
-let with_io f =
-  Eio_main.run @@ fun env ->
-  f
-    {
-      Lfm_net.Http.net = (Eio.Stdenv.net env :> [ `Generic ] Eio.Net.ty Eio.Resource.t);
-      clock = Eio.Stdenv.clock env;
-    }
-
 (* What of a fetched page's files the engine loads: stylesheets, fonts, scripts, and images, which
    pages lay out at their natural size and paint (as for a folder); an image by its extension or by
    the type it was served with ([image], a CDN's ?w=800). *)
@@ -97,15 +88,13 @@ let%test "a fetched page's images reach the engine, by extension or by served ty
   && not (engine_loads ~image:false "https://x.dev/about.html")
 
 let url_site ?origin ?bytes target =
-  with_io @@ fun io ->
-  let fetch urls = Lfm_net.Http.get io urls in
   (* Bytes given (a page on stdin with its URL): only what it loads is fetched. *)
   let page_response () =
     match bytes with
     | Some b ->
         [
           {
-            Lfm_net.Http.url = target;
+            Lfm_native.Http.url = target;
             final = target;
             status = 200;
             content_type = "text/html";
@@ -113,7 +102,7 @@ let url_site ?origin ?bytes target =
             body = Ok b;
           };
         ]
-    | None -> fetch [ target ]
+    | None -> Fetch.get [ target ]
   in
   let fail m =
     Error
@@ -148,10 +137,10 @@ let url_site ?origin ?bytes target =
           in
           let first = List.sort_uniq compare (references bytes final) in
           let first = List.filteri (fun k _ -> k < Foreign.limits.files - 1) first in
-          let got = fetch first in
+          let got = Fetch.get first in
           let css =
             List.filter
-              (fun (f : Lfm_net.Http.response) ->
+              (fun (f : Lfm_native.Http.response) ->
                 Text.contains (String.lowercase_ascii f.content_type) "css"
                 || String.ends_with ~suffix:".css" f.url)
               got
@@ -159,7 +148,7 @@ let url_site ?origin ?bytes target =
           let second =
             List.sort_uniq compare
               (List.concat_map
-                 (fun (f : Lfm_net.Http.response) ->
+                 (fun (f : Lfm_native.Http.response) ->
                    match (f.body, Href.parse f.final) with
                    | Ok b, Ok base -> css_references b base
                    | _ -> [])
@@ -169,11 +158,11 @@ let url_site ?origin ?bytes target =
           let second =
             List.filteri (fun k _ -> k < Foreign.limits.files - 1 - List.length first) second
           in
-          let more = fetch second in
+          let more = Fetch.get second in
           let table = Hashtbl.create 64 and total = ref (String.length bytes) in
           let images = Hashtbl.create 16 in
           List.iter
-            (fun (f : Lfm_net.Http.response) ->
+            (fun (f : Lfm_native.Http.response) ->
               match f.body with
               | Ok b
                 when f.status >= 200 && f.status < 300

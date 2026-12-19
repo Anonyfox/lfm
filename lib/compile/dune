@@ -20,9 +20,6 @@
   lfm_research
   lfm_concept
   lfm_par
-  lfm_net
-  eio
-  eio_main
   unix
   lfm_testkit)
  (foreign_stubs
