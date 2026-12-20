@@ -26,7 +26,19 @@ dune build --profile release --build-dir "$PWD/_build-release" @bench    # produ
 ```
 
 [Architecture](docs/architecture.md) maps the libraries and explains how to add a check. CI runs the
-same steps on Linux. Tags `vX.Y.Z` publish binaries for macOS and Linux through `release/`.
+same steps on Linux.
+
+## Releasing
+
+1. Set the version in `lib/cli/version.ml` and `CITATION.cff` (with `date-released`), and turn the
+   changelog's top section into `## X.Y.Z (YYYY-MM-DD)`.
+2. Push to `main` and wait for CI to pass on that commit.
+3. Tag it `vX.Y.Z` and push the tag. The Release workflow checks the three files and CI's result,
+   builds and verifies `lfm_<os>_<arch>.tar.gz` on macOS and Linux (`release/build.sh`, which also
+   runs locally), attests them and uploads them with `checksums.txt` to a draft release whose notes
+   are the changelog section.
+4. Publish the draft. The Homebrew workflow then writes the cask in `Anonyfox/homebrew-tap`
+   (`release/cask.sh`, with the `HOMEBREW_TAP_DEPLOY_KEY` secret).
 
 ## Tests
 

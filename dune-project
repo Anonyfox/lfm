@@ -7,6 +7,8 @@
 (source
  (github Anonyfox/lfm))
 
+(homepage https://lfm.cash)
+
 (authors "Anonyfox")
 
 (maintainers "Anonyfox")

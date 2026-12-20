@@ -7,7 +7,7 @@ description:
 maintainer: ["Anonyfox"]
 authors: ["Anonyfox"]
 license: "MIT"
-homepage: "https://github.com/Anonyfox/lfm"
+homepage: "https://lfm.cash"
 bug-reports: "https://github.com/Anonyfox/lfm/issues"
 depends: [
   "dune" {>= "3.16"}

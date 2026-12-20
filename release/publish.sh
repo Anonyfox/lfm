@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
-# Publish what release/build.sh and native/ensure.sh made, as GitHub release assets with a .sha256
-# beside each archive:
+# Publish what release/build.sh and native/ensure.sh made, as GitHub release assets:
 #
-#   release/publish.sh binaries <tag>       this version's dist/lfm-*.tar.gz(.sha256) to the draft
-#                                           release <tag>
+#   release/publish.sh binaries <tag>       the four dist/lfm_<os>_<arch>.tar.gz and their
+#                                           checksums.txt to the draft release <tag>
 #   release/publish.sh native-pack <dir>    this platform's native archives, packed with a .sha256
 #   release/publish.sh native-upload <dir>  them to the release native-<key>, which ensure.sh fetches
 #                                           (and verifies, with CI's build attestation) instead of
@@ -19,14 +18,19 @@ die() { printf 'publish: %s\n' "$*" >&2; exit 1; }
 case "${1:-}" in
   binaries)
     tag="${2:-}"; [ -n "$tag" ] || die "usage: release/publish.sh binaries <tag>"
-    shopt -s nullglob
-    # This version's archives only: dist/ may still hold earlier ones.
-    files=("$root"/dist/lfm-"${tag#v}"-*.tar.gz)
-    [ ${#files[@]} -gt 0 ] || die "dist/ has no archives; run release/build.sh first"
-    for f in "${files[@]}"; do
-      [ -f "$f.sha256" ] || die "$(basename "$f") has no .sha256"
-      (cd "$root/dist" && "${sha[@]}" -c "$(basename "$f").sha256" >/dev/null) || die "$(basename "$f") does not match its .sha256"
+    # The archives are named without their version (installers fetch releases/latest/download/…), so
+    # the checkout must be the tag's: release/build.sh made each binary report this version.
+    v="$(sed -n 's/^let current = "\(.*\)"$/\1/p' "$root/lib/cli/version.ml")"
+    [ "v$v" = "$tag" ] || die "the checkout is version $v, not $tag"
+    archives=(lfm_darwin_amd64.tar.gz lfm_darwin_arm64.tar.gz lfm_linux_amd64.tar.gz lfm_linux_arm64.tar.gz)
+    files=()
+    for n in "${archives[@]}"; do
+      [ -f "$root/dist/$n" ] || die "dist/$n is missing; run release/build.sh on each platform first"
+      files+=("$root/dist/$n")
     done
+    # One checksums.txt in sha256sum's format, as Go lfm's releases had: install.sh, the Homebrew
+    # cask and other installers read it.
+    (cd "$root/dist" && "${sha[@]}" "${archives[@]}" > checksums.txt)
     # The notes are the version's CHANGELOG section, without its heading.
     notes="$(awk -v v="${tag#v}" '/^## / { if (on) exit; on = index($0, "## " v " (") == 1; next } on' \
                "$root/CHANGELOG.md")"
@@ -38,7 +42,7 @@ case "${1:-}" in
     # Assets of a release people can already download are never replaced: only a draft takes them.
     draft="$(gh release view "$tag" --json isDraft --jq .isDraft)"
     [ "$draft" = true ] || die "$tag is published already; release new binaries under a new tag"
-    gh release upload "$tag" --clobber "${files[@]}" "${files[@]/%/.sha256}"
+    gh release upload "$tag" --clobber "${files[@]}" "$root/dist/checksums.txt"
     ;;
   native-pack)
     # The archives of the current sources and toolchains (built if missing), packed with their

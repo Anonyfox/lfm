@@ -59,7 +59,7 @@ process, asking you only what you decide. Its setup is in [docs/grok-bot.md](doc
 ## Install
 
 The script at the top downloads the [release](https://github.com/Anonyfox/lfm/releases) for macOS
-(13 or newer) or Linux (amd64 or arm64), checks it against the `.sha256` published beside it and puts
+(13 or newer) or Linux (amd64 or arm64), checks it against the release's `checksums.txt` and puts
 `lfm` in `~/.local/bin`, without sudo. It then runs `lfm agent attach`, which hooks the coding agents
 on the machine so every edit they make is checked (`LFM_NO_ATTACH=1` skips it).
 `LFM_VERSION=v0.3.0` pins a release and `LFM_INSTALL_DIR` changes the folder. With Homebrew:
@@ -67,6 +67,9 @@ on the machine so every edit they make is checked (`LFM_NO_ATTACH=1` skips it).
 ```sh
 brew install anonyfox/tap/lfm
 ```
+
+Each archive is built by this repository's release workflow and carries its attestation, which
+`gh attestation verify lfm_linux_amd64.tar.gz -R Anonyfox/lfm` checks.
 
 The Linux binary is static and the macOS one links only the system: nothing else to install. Lighthouse
 scores, layout, screenshots, prints and every check run inside lfm, with no Chrome.

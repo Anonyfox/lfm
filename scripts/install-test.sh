@@ -15,13 +15,13 @@ case "$(uname -m)" in
 x86_64 | amd64) arch=amd64 ;;
 *) arch=arm64 ;;
 esac
-archive="lfm-0.0.0-linux-${arch}.tar.gz"
+archive="lfm_linux_${arch}.tar.gz"
 dl="$work/release/download/v0.0.0"
 
 mkdir -p "$dl" "$work/stage"
 cp "$bin" "$work/stage/lfm"
 tar --owner=1001 --group=1001 --numeric-owner -czf "$dl/$archive" -C "$work/stage" lfm
-(cd "$dl" && sha256sum "$archive" > "$archive.sha256")
+(cd "$dl" && sha256sum "$archive" > checksums.txt)
 sudo env PATH="$PATH" LFM_RELEASES_URL="file://$work/release" LFM_VERSION=v0.0.0 LFM_INSTALL_DIR="$work/root" \
 	LFM_NO_ATTACH=1 sh "$repo/install.sh"
 owner="$(stat -c %u:%g "$work/root/lfm")"

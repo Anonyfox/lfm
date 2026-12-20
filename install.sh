@@ -7,11 +7,11 @@
 # Settings, all optional:
 #   LFM_VERSION       release tag such as v0.3.0 (default: the latest release)
 #   LFM_INSTALL_DIR   where the binary goes (default: ~/.local/bin)
-#   LFM_RELEASES_URL  base of the release downloads, for mirrors; a mirror needs LFM_VERSION
+#   LFM_RELEASES_URL  base of the release downloads, for mirrors laid out as GitHub's
 #                     (default: https://github.com/Anonyfox/lfm/releases)
 #   LFM_NO_ATTACH     set to 1 to leave the agents unhooked
 #
-# The archive is checked against the .sha256 published beside it; nothing is installed otherwise.
+# The archive is checked against the release's checksums.txt; nothing is installed otherwise.
 set -eu
 
 releases="${LFM_RELEASES_URL:-https://github.com/Anonyfox/lfm/releases}"
@@ -42,19 +42,6 @@ fetch() {
 	fi
 }
 
-# The tag the latest release redirects to: archives are named by their version.
-latest() {
-	if command -v curl >/dev/null 2>&1; then
-		url="$(curl -fsSLI -o /dev/null -w '%{url_effective}' "$releases/latest")" || return 1
-	else
-		url="$(wget -q -S --spider "$releases/latest" 2>&1 | sed -n 's/^ *[Ll]ocation: *//p' | tail -n 1 | tr -d '\r')"
-	fi
-	case "$url" in
-	*/tag/v*) printf '%s\n' "${url##*/tag/}" ;;
-	*) return 1 ;;
-	esac
-}
-
 sha256() {
 	if command -v sha256sum >/dev/null 2>&1; then
 		sha256sum "$1" | cut -d' ' -f1
@@ -64,19 +51,20 @@ sha256() {
 }
 
 if [ "$version" = latest ]; then
-	version="$(latest)" || fail "cannot tell the latest release from $releases/latest; set LFM_VERSION, such as LFM_VERSION=v0.3.0"
+	base="$releases/latest/download"
+else
+	base="$releases/download/v${version#v}"
 fi
-archive="lfm-${version#v}-$os-$arch.tar.gz"
-base="$releases/download/$version"
+archive="lfm_${os}_$arch.tar.gz"
 
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT INT TERM
 mkdir -p "$dir"
 
 fetch "$base/$archive" "$tmp/$archive" || fail "could not download $base/$archive"
-fetch "$base/$archive.sha256" "$tmp/$archive.sha256" || fail "could not download $base/$archive.sha256"
-want="$(cut -d' ' -f1 "$tmp/$archive.sha256")"
-[ -n "$want" ] || fail "$archive.sha256 is empty"
+fetch "$base/checksums.txt" "$tmp/checksums.txt" || fail "could not download $base/checksums.txt"
+want="$(awk -v f="$archive" '$2 == f || $2 == "*" f { print $1 }' "$tmp/checksums.txt")"
+[ -n "$want" ] || fail "checksums.txt has no entry for $archive"
 [ "$(sha256 "$tmp/$archive")" = "$want" ] || fail "checksum mismatch for $archive; nothing installed"
 # Ignore the archive's owner, and write a new file so it belongs to the installing user (root under
 # sudo), not to the build machine's uid; renamed into place, so a running lfm keeps its old file.

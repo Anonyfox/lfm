@@ -4462,6 +4462,19 @@ These are what make immersive affordable: rich, and still fast, cool and accessi
      (`LFM_NO_ATTACH=1` skips it). An e2e case installs from a file:// mirror. The Homebrew tap waits
      for the first release. `/_dev/`'s frames, Lighthouse-like
      scores and intensity wait for steps 6 and 8, deliverable previews for step 7.
+   - **Release packaging (2026-12-20).** The archives take Go lfm's names again,
+     `lfm_<os>_<arch>.tar.gz` with one `checksums.txt`: the installer lfm.cash serves today, the
+     tap's cask and every link to `releases/latest/download/` keep working across the cut-over, and
+     the new `install.sh` reads `latest/download/` directly (no tag resolution) and works with Go
+     lfm's releases too, so lfm.cash can serve it first. `release/build.sh` refuses a binary whose
+     version is not `lib/cli/version.ml`'s; `release/publish.sh` refuses a checkout that is not the
+     tag's. `release/cask.sh` writes the cask from `checksums.txt` in Homebrew 7's form
+     (`postflight_steps`), which `brew style` and `brew audit --strict --online` pass; CI checks it
+     parses. Caches: CI keeps the opam switch with lfm's dependencies and ocamlformat, since
+     setup-ocaml saves its own before they are installed. A release job keeps its native archives by
+     their exact key and the macOS switch, which serves a rerun of the same tag (GitHub scopes caches
+     to the ref that saved them; one tag cannot read another's). Cargo's build folder is not kept for
+     releases: whole-program LTO with one codegen unit is most of that build and no cache shortens it.
    - **Engineering sweep, first pass (2026-12-08).** Six read-only reviews (rule engine, rule
      families, compile, templates and HTML, base libraries, CLI/agent/native), then fixes:
      - Bugs: `Fold.text` overran its buffer on invalid UTF-8 (a Latin-1 file through `lfm check`);

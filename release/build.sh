@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Release binaries of lfm (the OCaml rewrite), each as dist/lfm-<version>-<os>-<arch>.tar.gz with a
-# .sha256 beside it, verified before it is written:
+# Release binaries of lfm, each as dist/lfm_<os>_<arch>.tar.gz, verified before it is written (the
+# names Go lfm's releases used, so installers and links to releases/latest/download keep working):
 #
 #   release/build.sh                 this Mac's binary, and Linux for this machine's architecture
 #   release/build.sh darwin linux-arm64 linux-amd64
@@ -8,14 +8,16 @@
 # macOS builds natively and may link only libSystem and system frameworks. Linux builds in Docker on
 # Debian and must be fully static; each Linux binary is then run on a plain Debian and on Alpine
 # (no glibc at all), where it creates and compiles a page with every engine. Publishing is
-# release/publish.sh.
+# release/publish.sh, which also writes checksums.txt.
+#
+# LFM_NATIVE_CACHE=<folder> (CI) seeds the Linux build's native archives from that folder and leaves
+# the ones it used there, so a cache can keep them between runs; cargo's build folder stays out.
 set -euo pipefail
 # The native archives with whole-program optimisation (native/ensure.sh): what users run.
 export LFM_NATIVE_PROFILE=release
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 dist="$root/dist"
 mkdir -p "$dist"
-if command -v sha256sum >/dev/null 2>&1; then sha=(sha256sum); else sha=(shasum -a 256); fi
 host_arch="$(uname -m)"; [ "$host_arch" = aarch64 ] && host_arch=arm64; [ "$host_arch" = x86_64 ] && host_arch=amd64
 
 say() { printf '%s\n' "$*" >&2; }
@@ -41,9 +43,13 @@ version_of() { # <binary>: the version it reports
   "$1" version --json | sed -n 's/.*"version":"\([^"]*\)".*/\1/p'
 }
 
+# The version the sources say (lib/cli/version.ml): every binary must report it, so an archive
+# never carries a binary from other sources.
+source_version="$(sed -n 's/^let current = "\(.*\)"$/\1/p' "$root/lib/cli/version.ml")"
+[ -n "$source_version" ] || die "lib/cli/version.ml names no version"
+
 # dist/<name>.tar.gz holding lfm, its LICENSE and THIRD_PARTY_NOTICES.txt (which the binary also
-# prints with lfm version --licenses), and dist/<name>.tar.gz.sha256 in sha256sum's format.
-# Reproducible: owner, group and time are fixed, and gzip records no name or time.
+# prints with lfm version --licenses). Reproducible: owner, group and time are fixed, and gzip records no name or time.
 pack() { # <binary> <name>
   local stage; stage="$(mktemp -d)"; cleanup+=("$stage")
   cp "$1" "$stage/lfm"
@@ -54,9 +60,8 @@ pack() { # <binary> <name>
   # bsdtar (macOS) would add each file's extended attributes as another entry (._lfm): none, so the
   # archive holds exactly these files and stays reproducible.
   local owner=(--uid 0 --gid 0 --uname root --gname root --no-xattrs --no-mac-metadata)
-  if tar --version 2>/dev/null | grep -q GNU; then owner=(--owner=0 --group=0 --numeric-owner); fi
+  if tar --version 2>/dev/null | grep GNU >/dev/null; then owner=(--owner=0 --group=0 --numeric-owner); fi
   COPYFILE_DISABLE=1 tar -cf - "${owner[@]}" -C "$stage" lfm LICENSE THIRD_PARTY_NOTICES.txt | gzip -n -9 > "$dist/$2.tar.gz"
-  (cd "$dist" && "${sha[@]}" "$2.tar.gz" > "$2.tar.gz.sha256")
   say "release: dist/$2.tar.gz"
 }
 
@@ -87,12 +92,14 @@ darwin() {
   [ "$minos" = 13.0 ] || die "the macOS binary needs macOS $minos, not 13.0"
   local version
   version="$(capture "the macOS binary did not report its version" version_of "$bin")"
+  [ "$version" = "$source_version" ] || die "the macOS binary says $version, the sources $source_version"
   # Stripped, as the Linux binary is: the symbol table only names functions for a debugger (a fifth
   # of the file), while OCaml's backtraces read its own tables. strip signs the result again.
   local out="$dist/.lfm-darwin-$host_arch"
   rm -f "$out"; cleanup+=("$out")
-  strip -o "$out" "$bin" && codesign -v "$out" || die "the stripped macOS binary is not signed"
-  pack "$out" "lfm-$version-darwin-$host_arch"
+  strip -o "$out" "$bin" || die "strip failed on the macOS binary"
+  codesign -v "$out" || die "the stripped macOS binary is not signed"
+  pack "$out" "lfm_darwin_$host_arch"
 }
 
 linux() { # <arm64|amd64>
@@ -100,12 +107,17 @@ linux() { # <arm64|amd64>
   # The image is built from lfm.opam, the toolchain pins and the Dockerfile only.
   (cd "$root" && tar -cf - lfm.opam native/rust/rust-toolchain.toml native/go/go.mod release/linux.Dockerfile) \
     | docker build --quiet --platform "linux/$arch" -t "$image" -f release/linux.Dockerfile - >/dev/null
-  local bin="$dist/.lfm-linux-$arch"
+  local bin="$dist/.lfm-linux-$arch" volume="lfm-native-glibc-linux-$arch"
   rm -f "$bin"; cleanup+=("$bin")
+  # Copied in as the container's user, so the build owns what it finds.
+  if [ -n "${LFM_NATIVE_CACHE:-}" ] && [ -d "$LFM_NATIVE_CACHE" ]; then
+    docker run --rm --platform "linux/$arch" --entrypoint cp -v "$volume:/work/native/_prebuilt" \
+      -v "$LFM_NATIVE_CACHE:/cache:ro" "$image" -R /cache/. /work/native/_prebuilt/
+  fi
   # The binary leaves the container on stdout (build output goes to stderr): no bind mount to write
   # into, so the container's user never needs the host's ownership.
   docker run --rm --platform "linux/$arch" -e LFM_NATIVE_PROFILE \
-    -v "lfm-native-glibc-linux-$arch:/work/native/_prebuilt" \
+    -v "$volume:/work/native/_prebuilt" \
     -v "$root:/src:ro" "$image" bash -euo pipefail -c '
       # Sources only, named one by one: no build folder a local cargo or editor left in the tree.
       tar -C /src -cf - dune-project dune lfm.opam SKILL.md THIRD_PARTY_NOTICES.txt bin lib vendor \
@@ -122,6 +134,17 @@ linux() { # <arm64|amd64>
       fi
       strip -o /tmp/lfm-bin "$bin" && cat /tmp/lfm-bin' > "$bin"
   chmod 755 "$bin"
+  # The complete archives (not cargo's folder) copied out as this user (past the image's opam
+  # entrypoint, which only its own user can run); nothing in the folder is removed, so a mistyped
+  # folder loses nothing.
+  if [ -n "${LFM_NATIVE_CACHE:-}" ]; then
+    mkdir -p "$LFM_NATIVE_CACHE"
+    docker run --rm --platform "linux/$arch" --entrypoint sh --user "$(id -u):$(id -g)" \
+      -v "$volume:/p:ro" -v "$LFM_NATIVE_CACHE:/cache" "$image" -euc '
+        for d in /p/*-linux-*; do
+          case "$d" in */cargo-target-*) ;; *) if [ -f "$d/.complete" ]; then cp -R "$d" /cache/; fi ;; esac
+        done'
+  fi
   # The static binary on distributions with nothing installed, glibc and musl: a page created and
   # compiled on each.
   local version="" distro v
@@ -135,7 +158,8 @@ linux() { # <arm64|amd64>
            lfm version --json | sed -n '"'"'s/.*"version":"\([^"]*\)".*/\1/p'"'"'')"
     version="$v"
   done
-  pack "$bin" "lfm-$version-linux-$arch"
+  [ "$version" = "$source_version" ] || die "the Linux $arch binary says $version, the sources $source_version"
+  pack "$bin" "lfm_linux_$arch"
   rm -f "$bin"
 }
 

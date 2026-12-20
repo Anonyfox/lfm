@@ -2,6 +2,8 @@ Notable changes per release. Older releases: https://github.com/Anonyfox/lfm/rel
 
 ## Unreleased (OCaml rewrite)
 
+- Installing: `install.sh` also hooks the coding agents on the machine (`lfm agent attach`; `LFM_NO_ATTACH=1` skips it) and accepts `LFM_VERSION=0.3.0` with or without the `v`. It no longer falls back to `go install`, since lfm is no longer a Go program. Release archives keep their names (`lfm_<os>_<arch>.tar.gz`, with `checksums.txt`), so links to `releases/latest/download/` keep working; each now holds `lfm`, `LICENSE` and `THIRD_PARTY_NOTICES.txt` and has a build attestation (`gh attestation verify lfm_linux_amd64.tar.gz -R Anonyfox/lfm`). `brew install anonyfox/tap/lfm` installs on macOS and Linux.
+
 - Licences travel with lfm: `lfm version --licenses` prints the notices of every crate, module, library, font and data set built into the binary, and each release archive carries `LICENSE` and `THIRD_PARTY_NOTICES.txt` beside `lfm`.
 
 - Every Lighthouse audit is judged, none assumed passed. `lfm check <url>` reads how the page and its files were served: what Chrome's Issues panel would list (mixed content, what a Content Security Policy in a meta tag or header refuses, cookies Chrome flags, files a Cross-Origin-Resource-Policy or -Embedder-Policy blocks), cookies set by other sites (decided by the Public Suffix List), the origin's robots.txt as Lighthouse validates it, the HTTP-to-HTTPS redirect and the page's status. Deprecated APIs are found in markup, stylesheets and the script run, built pages included.
