@@ -675,6 +675,7 @@ let%fixture page =
    home</h1><p class=faint>Grey on navy</p></header><main><a class=cta href=/buy>Get the \
    guide</a><p class=faint>Grey on white</p></main></body></html>"
 
+(* 120 px wide as in Chrome: "Get the guide" in Arial's widths, and 24 px of padding. *)
 let%test
     "a selector at each width: where it is, why it is not rendered, its values and contrast, its \
      role and name" =
@@ -683,7 +684,7 @@ let%test
   Text.contains body "<a.cta> · link \"Get the guide\""
   && Text.contains body "  phone 390×844     not rendered: it has display: none"
   && Text.contains body
-       "  tablet 768×1024   0,721 121×48 · on the first screen\n                    display"
+       "  tablet 768×1024   0,721 120×48 · on the first screen\n                    display"
   && Text.contains body "tablet 768×1024"
   && Text.contains body "display inline-block · position static"
   && Text.contains body "color #ffffff · background #c2410c"

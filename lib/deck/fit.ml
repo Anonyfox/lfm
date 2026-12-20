@@ -288,14 +288,15 @@ let%test "a title holds two lines, three on the cover; a third on a slide is fou
     ]
   = [ "Slide 3: the title wraps to 3 lines; the slide has room for 2." ]
 
+(* Measured in the theme's text face (Lora here), the face the notes print in. *)
 let%test "speaker notes are held to the box under the slide on each paper" =
   let notes k = [ para (String.concat " " (List.init k (fun _ -> sentence ^ "."))) ] in
   found
     ~papers:[ Lfm_office.Paper.a4; Lfm_office.Paper.letter ]
     [ slide ~n:2 ~notes:(notes 10) [ para "Body" ]; slide ~n:3 ~notes:(notes 60) [ para "Body" ] ]
   = [
-      "Slide 3: the speaker notes need 713 pt of the 436 pt under the slide on A4 and would be cut \
+      "Slide 3: the speaker notes need 748 pt of the 436 pt under the slide on A4 and would be cut \
        off in the notes print.";
-      "Slide 3: the speaker notes need 696 pt of the 376 pt under the slide on US Letter and would \
+      "Slide 3: the speaker notes need 730 pt of the 376 pt under the slide on US Letter and would \
        be cut off in the notes print.";
     ]

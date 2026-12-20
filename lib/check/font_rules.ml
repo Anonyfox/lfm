@@ -450,3 +450,24 @@ let%test
   match whole with
   | [ m ] -> Text.contains m "no glyph for \xe2\x86\x97, so another font draws it in <p>"
   | _ -> false
+
+let%test
+    "glyphs: a family only local() fonts give is the visitor's machine's, not judged; with a face \
+     the page ships, it is [budget 300ms: two pages styled with a real font]" =
+  let font = Option.get (in_tree (fun () -> Fs.read "testdata/atkinson-hyperlegible-next.woff2")) in
+  let files = [ { Lfm_native.Style.url = "https://x.dev/p/a.woff2"; data = font } ] in
+  (* Liberation Sans, what lfm finds for local(Arial), has no \xe2\x86\x97. *)
+  let page faces =
+    Printf.sprintf
+      "<style>@font-face{font-family:F;src:local(Arial);size-adjust:104%%}%sp{font-family:F,serif}</style><p>Go \
+       \xe2\x86\x97</p>"
+      faces
+  in
+  found ~rule:"layout.glyphs" ~files (page "") = []
+  &&
+  match
+    found ~rule:"layout.glyphs" ~files
+      (page "@font-face{font-family:F;src:url(a.woff2);font-weight:700}")
+  with
+  | [ m ] -> Text.contains m "F has no glyph for \xe2\x86\x97"
+  | _ -> false

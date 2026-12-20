@@ -75,22 +75,31 @@ pub(crate) fn fallback_font_family(
     (!names_generic).then_some(parley::GenericFamily::Serif)
 }
 
+/// lfm: a system font a page names without shipping it, as the generic family whose font draws it
+/// (lfm loads no system fonts): Arial and Helvetica as `sans-serif`, Times as `serif`, Courier as
+/// `monospace`, whose fonts have the same letter widths, as Linux browsers substitute them; and the
+/// system-interface names browsers know as `system-ui`. On every platform alike, so a page measures
+/// the same wherever lfm runs. A family the page declares with `@font-face` is its own.
+fn system_family(name: &str) -> Option<parley::GenericFamily> {
+    use parley::GenericFamily as G;
+    let generic = match name.to_ascii_lowercase().as_str() {
+        "-apple-system" | "blinkmacsystemfont" => G::SystemUi,
+        "arial" | "helvetica" | "helvetica neue" | "arimo" => G::SansSerif,
+        "times" | "times new roman" | "tinos" => G::Serif,
+        "courier" | "courier new" | "cousine" => G::Monospace,
+        _ => return None,
+    };
+    (!crate::lfm_fonts::declared(name)).then_some(generic)
+}
+
 pub(crate) fn query_font_family(input: &stylo::SingleFontFamily) -> parley::QueryFamily<'_> {
     match input {
         stylo::SingleFontFamily::FamilyName(name) => {
             'ret: {
                 let name = name.name.as_str();
-
-                // Legacy web compatibility
-                #[cfg(target_vendor = "apple")]
-                if name == "-apple-system" {
-                    break 'ret parley::QueryFamily::Generic(parley::GenericFamily::SystemUi);
+                if let Some(generic) = system_family(name) {
+                    break 'ret parley::QueryFamily::Generic(generic);
                 }
-                #[cfg(target_os = "macos")]
-                if name == "BlinkMacSystemFont" {
-                    break 'ret parley::QueryFamily::Generic(parley::GenericFamily::SystemUi);
-                }
-
                 break 'ret parley::QueryFamily::Named(name);
             }
         }
@@ -482,21 +491,9 @@ pub(crate) fn style(
             stylo::SingleFontFamily::FamilyName(name) => {
                 'ret: {
                     let name = name.name.as_str();
-
-                    // Legacy web compatibility
-                    #[cfg(target_vendor = "apple")]
-                    if name == "-apple-system" {
-                        break 'ret parley::FontFamilyName::Generic(
-                            parley::GenericFamily::SystemUi,
-                        );
+                    if let Some(generic) = system_family(name) {
+                        break 'ret parley::FontFamilyName::Generic(generic);
                     }
-                    #[cfg(target_os = "macos")]
-                    if name == "BlinkMacSystemFont" {
-                        break 'ret parley::FontFamilyName::Generic(
-                            parley::GenericFamily::SystemUi,
-                        );
-                    }
-
                     break 'ret parley::FontFamilyName::Named(Cow::Owned(name.to_string()));
                 }
             }

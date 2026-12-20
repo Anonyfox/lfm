@@ -1179,6 +1179,8 @@ mod tests {
 
     /// A list's outside markers are laid out from their own text ("1. "), not their item's: their
     /// glyphs once took the item's text, cut "Für" inside its "ü", and Krilla's panic aborted lfm.
+    /// Bullets print in Blitz's Bullet face, as Firefox draws them, not in whichever text font
+    /// has a "•".
     #[test]
     fn list_markers_print_with_their_own_text() {
         let out = print_one(r##"<!doctype html><html lang="de"><head><style>body{margin:0;font:14px sans-serif} body>section{width:210mm;height:297mm;padding:6.35mm}</style></head><body><section><ol><li>Füll alles aus</li><li>Häng es auf</li></ol><ul><li>Über uns</li></ul></section></body></html>"##);
@@ -1186,6 +1188,9 @@ mod tests {
         assert_eq!(out.untexted, 0);
         assert_eq!(out.misplaced, 0);
         assert!(out.proof[0] < 0.01);
+        let pdf = String::from_utf8_lossy(&out.pdf);
+        let fonts: Vec<&str> = pdf.split("/BaseFont").skip(1).filter_map(|t| t.trim_start().strip_prefix('/')?.split(|c: char| c.is_whitespace() || c == '/' || c == '>').next()).collect();
+        assert!(fonts.iter().all(|f| f.contains("LiberationSans") || f.contains("Mozilla_Bullet")) && fonts.iter().any(|f| f.contains("Bullet")), "{fonts:?}");
     }
 
     #[test]

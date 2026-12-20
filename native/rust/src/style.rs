@@ -3,7 +3,7 @@
 //! `getComputedStyle` answers) for the properties the checks read, with its layout box.
 //!
 //! The site's files (stylesheets, fonts) travel once per call, shared by every page. Fonts are the
-//! page's own and one bundled fallback; system fonts are never loaded, so the answer
+//! page's own and lfm's bundled ones ([`OWN`]); system fonts are never loaded, so the answer
 //! depends only on the project. Pages are styled in parallel, one document each, reused across its
 //! variants.
 //!
@@ -46,11 +46,98 @@ use parley::fontique::{Blob as FontBlob, Collection, CollectionOptions, SourceCa
 use serde::{Deserialize, Serialize};
 use crate::util::FastMap as HashMap;
 use std::collections::BTreeMap;
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, LazyLock, OnceLock};
 use style::properties::{LonghandId, PropertyDeclarationId, PropertyId};
 
-/// The face for every family a page does not ship: deterministic, the same on every machine.
-static FALLBACK: &[u8] = include_bytes!("../assets/fallback.ttf");
+/// lfm's own fonts, for every family a page does not ship, the same on every machine: Liberation
+/// Serif, Sans and Mono in four styles each, whose letters are as wide as those of Times New Roman,
+/// Arial and Courier New, the fonts browsers draw `serif`, `sans-serif` and `monospace` in, so text
+/// in a generic family wraps where a browser wraps it; then Go Regular for characters they lack.
+/// Each family's regular face comes first.
+pub(crate) static OWN: [&[&[u8]]; 4] = [
+    &[
+        include_bytes!("../assets/liberation/LiberationSerif-Regular.ttf"),
+        include_bytes!("../assets/liberation/LiberationSerif-Bold.ttf"),
+        include_bytes!("../assets/liberation/LiberationSerif-Italic.ttf"),
+        include_bytes!("../assets/liberation/LiberationSerif-BoldItalic.ttf"),
+    ],
+    &[
+        include_bytes!("../assets/liberation/LiberationSans-Regular.ttf"),
+        include_bytes!("../assets/liberation/LiberationSans-Bold.ttf"),
+        include_bytes!("../assets/liberation/LiberationSans-Italic.ttf"),
+        include_bytes!("../assets/liberation/LiberationSans-BoldItalic.ttf"),
+    ],
+    &[
+        include_bytes!("../assets/liberation/LiberationMono-Regular.ttf"),
+        include_bytes!("../assets/liberation/LiberationMono-Bold.ttf"),
+        include_bytes!("../assets/liberation/LiberationMono-Italic.ttf"),
+        include_bytes!("../assets/liberation/LiberationMono-BoldItalic.ttf"),
+    ],
+    &[include_bytes!("../assets/fallback.ttf")],
+];
+
+/// [`OWN`] as font blobs, made once: no copy of the bytes, and the same blob ids in every font
+/// context, so each face is parsed into a font source once per process.
+static OWN_BLOBS: LazyLock<Vec<Vec<FontBlob<u8>>>> = LazyLock::new(|| {
+    OWN.iter().map(|faces| faces.iter().map(|&f| FontBlob::new(Arc::new(f) as Arc<dyn AsRef<[u8]> + Send + Sync>)).collect()).collect()
+});
+
+/// Blitz's Bullet face (Mozilla's), which list markers (disc, circle, square, the disclosure
+/// triangles) are drawn in, as Firefox draws them: made once, as [`OWN_BLOBS`].
+static BULLET_BLOB: LazyLock<FontBlob<u8>> = LazyLock::new(|| FontBlob::new(Arc::new(blitz_dom::BULLET_FONT) as Arc<dyn AsRef<[u8]> + Send + Sync>));
+
+/// The family names of [`OWN`]'s first three, which SVG text in a generic family resolves to.
+pub(crate) const OWN_NAMES: [&str; 3] = ["Liberation Serif", "Liberation Sans", "Liberation Mono"];
+
+/// The face of [`OWN`] a `local()` source of `@font-face` names, as a browser finds an installed
+/// font by its full or PostScript name: Arial, Helvetica, Times New Roman, Times, Courier New and
+/// Courier (and the Liberation, Arimo, Tinos and Cousine names) as their Liberation twin, whose
+/// letters are as wide, in the style the name says. Pages size a fallback with `size-adjust` on
+/// `local(Arial)` so it takes the room the web font will; any other name is not there.
+fn local_face(name: &str) -> Option<&'static [u8]> {
+    let mut n: String = name.chars().filter(|c| c.is_ascii_alphanumeric()).collect::<String>().to_ascii_lowercase();
+    for tail in ["psmt", "mt"] {
+        if let Some(rest) = n.strip_suffix(tail) { n = rest.to_string(); break; }
+    }
+    let family = |base: &str| match base.strip_suffix("ps").unwrap_or(base) {
+        "timesnewroman" | "times" | "liberationserif" | "tinos" => Some(0),
+        "arial" | "helvetica" | "liberationsans" | "arimo" => Some(1),
+        "couriernew" | "courier" | "liberationmono" | "cousine" => Some(2),
+        _ => None,
+    };
+    // A style word ends the name, unless the name is a family without one ("Times New Roman").
+    [("", 0), ("bolditalic", 3), ("boldoblique", 3), ("bold", 1), ("italic", 2), ("oblique", 2), ("regular", 0), ("roman", 0)]
+        .into_iter()
+        .find_map(|(suffix, style)| n.strip_suffix(suffix).and_then(family).map(|f| OWN[f][style]))
+}
+
+/// Registers [`OWN`] and the Bullet face (Blitz registers it only in a font context of its own
+/// making) in `collection`, and gives every generic family its font first (Liberation
+/// Serif for `serif` and `ui-serif`, Mono for `monospace` and `ui-monospace`, Sans for the rest, as
+/// browsers draw `system-ui` and `cursive` in a sans face where they lack one), then Go Regular, the
+/// other two and `extra` (the machine's faces screenshots draw what these lack in). A family list
+/// that names no font the page ships ends in `serif` (Blitz appends it, as browsers use their
+/// default font), so text always has glyphs to measure.
+fn register_own(collection: &mut Collection, extra: &[parley::fontique::FamilyId]) {
+    use parley::fontique::GenericFamily as G;
+    let ids: Vec<_> = OWN_BLOBS.iter().map(|faces| {
+        let mut id = None;
+        for face in faces {
+            for (f, _) in collection.register_fonts(face.clone(), None) { id.get_or_insert(f); }
+        }
+        id.expect("lfm's own fonts read")
+    }).collect();
+    collection.register_fonts(BULLET_BLOB.clone(), None);
+    let (serif, sans, mono, go) = (ids[0], ids[1], ids[2], ids[3]);
+    for &generic in G::all() {
+        let first = match generic { G::Serif | G::UiSerif => serif, G::Monospace | G::UiMonospace => mono, _ => sans };
+        let rest = [go, serif, sans, mono].into_iter().filter(move |&f| f != first);
+        let mut list = vec![first];
+        list.extend(rest);
+        list.extend(extra.iter().copied().filter(|f| !ids.contains(f)));
+        collection.set_generic_families(generic, list.into_iter());
+    }
+}
 
 #[derive(Deserialize)]
 struct FileIn { url: String, data_blob: Blob }
@@ -265,10 +352,12 @@ impl NetProvider for MemNet {
 pub(crate) fn prefs() {
     let _ = blitz_dom::UserAgentStylesheet::default_sheet();
     blitz_dom::util::set_svg_cache(crate::memory::svg);
-    blitz_dom::util::set_svg_fonts(vec![Arc::new(FALLBACK)]);
+    let faces = OWN.iter().flat_map(|f| f.iter()).map(|&f| Arc::new(f) as Arc<dyn AsRef<[u8]> + Send + Sync>);
+    blitz_dom::util::set_svg_fonts(faces.collect(), OWN_NAMES);
+    blitz_dom::net::set_local_fonts(local_face);
 }
 
-/// One font context for every document: the fallback registered once, never system fonts.
+/// One font context for every document: lfm's own fonts registered once, never system fonts.
 pub(crate) fn font_context() -> parley::FontContext {
     static CX: OnceLock<parley::FontContext> = OnceLock::new();
     CX.get_or_init(|| {
@@ -276,14 +365,7 @@ pub(crate) fn font_context() -> parley::FontContext {
             source_cache: SourceCache::new_shared(),
             collection: Collection::new(CollectionOptions { shared: true, system_fonts: false }),
         };
-        let fallback: Vec<_> = cx.collection.register_fonts(FontBlob::new(Arc::new(FALLBACK.to_vec())), None)
-            .into_iter().map(|(id, _)| id).collect();
-        // Every generic family is the fallback: a list that names no font the page ships ends in
-        // one (Blitz appends `serif`, as browsers use their default font), so text always has
-        // glyphs to measure, and the same ones on every machine.
-        for &generic in parley::fontique::GenericFamily::all() {
-            cx.collection.set_generic_families(generic, fallback.iter().copied());
-        }
+        register_own(&mut cx.collection, &[]);
         cx
     })
     .clone()
@@ -343,7 +425,8 @@ pub(crate) enum Faces { Own, System, Emoji }
 pub(crate) fn faces_for<'a>(texts: impl Iterator<Item = &'a str> + Clone) -> Faces {
     if texts.clone().any(|t| t.chars().any(emoji)) { return Faces::Emoji; }
     let odd: std::collections::BTreeSet<char> = texts.flat_map(|t| t.chars()).filter(|c| !c.is_ascii() && !c.is_whitespace() && !c.is_control()).collect();
-    if blitz_dom::lfm_fonts::uncovered(FALLBACK, 0, odd.into_iter()).is_empty() { Faces::Own } else { Faces::System }
+    let lacking = OWN.iter().fold(odd.into_iter().collect::<String>(), |rest, faces| blitz_dom::lfm_fonts::uncovered(faces[0], 0, rest.chars()));
+    if lacking.is_empty() { Faces::Own } else { Faces::System }
 }
 
 /// The font context screenshots paint with: lfm's own font first, as the checks measure, then (for
@@ -355,16 +438,13 @@ pub(crate) fn painting_font_context(bytes: impl Iterator<Item = Vec<u8>>) -> par
             source_cache: SourceCache::new_shared(),
             collection: Collection::new(CollectionOptions { shared: true, system_fonts: false }),
         };
-        let mut families: Vec<_> = cx.collection.register_fonts(FontBlob::new(Arc::new(FALLBACK.to_vec())), None)
-            .into_iter().map(|(id, _)| id).collect();
+        let mut families = Vec::new();
         for bytes in bytes {
             for (id, _) in cx.collection.register_fonts(FontBlob::new(Arc::new(bytes)), None) {
                 if !families.contains(&id) { families.push(id); }
             }
         }
-        for &generic in parley::fontique::GenericFamily::all() {
-            cx.collection.set_generic_families(generic, families.iter().copied());
-        }
+        register_own(&mut cx.collection, &families);
         cx
 }
 
@@ -619,7 +699,7 @@ struct RootText {
     /// The elements owning runs here whose ink filters around them change: each with the colour
     /// it shows in (see [`filter_inks`]).
     inks: Vec<(u32, [f32; 4])>,
-    /// Characters the element's first family (declared with `@font-face`) has no glyph for, so
+    /// Characters the element's first family (a font the page ships) has no glyph for, so
     /// another font draws them: owning element, that family, the font that drew them ("" for the
     /// fallback), the characters.
     misses: Vec<(u32, String, String, String)>,
@@ -735,7 +815,7 @@ fn walk_root(doc: &BaseDocument, root_id: NodeId, text: &str, layout: &parley::L
                                 _ => None,
                             })
                         });
-                        if let Some(first) = first.filter(|f| blitz_dom::lfm_fonts::declared(f)) {
+                        if let Some(first) = first.filter(|f| blitz_dom::lfm_fonts::shipped(f)) {
                             let font = run.run().font();
                             let used = blitz_dom::lfm_fonts::family_of_blob(font.data.id());
                             let visible = |c: &char| !c.is_whitespace() && !c.is_control() && *c != '\u{FFFC}' && !default_ignorable(*c);
@@ -1905,6 +1985,48 @@ mod tests {
         assert!(!lifts("transform", "translateY(4px)"));
         assert!(!lifts("transform", "scale(1.05)"));
         assert!(!lifts("translate", "4px"));
+    }
+
+    /// Text in a generic family, and in `local()` faces sized with the metric descriptors, measures
+    /// as Chrome lays it out on macOS (with Arial and Times New Roman installed): the widths to the
+    /// hundredth, or within the 0.04 % a whole-unit em gives `size-adjust`; line heights within the
+    /// pixel Chrome rounds the ascent and descent to. `serif` is Times New Roman's, as Chrome on
+    /// Windows draws it (macOS draws it in Times, 0.02 px wider here).
+    #[test]
+    fn generic_and_local_fonts_measure_as_browsers_draw_them() {
+        use super::*;
+        prefs();
+        let html = r#"<!doctype html><html><head><style>
+@font-face{font-family:Big;src:local(Arial);size-adjust:150%}
+@font-face{font-family:Tall;src:local(ArialMT);size-adjust:150%;ascent-override:100%;descent-override:50%;line-gap-override:0%}
+@font-face{font-family:Heavy;src:local("Arial Bold")}
+@font-face{font-family:Gone;src:local(Nope)}
+body{margin:0;font:20px sans-serif} span{display:inline-block}
+</style></head><body><span id=a>Hamburgefonstiv</span><br><span id=b style="font-family:Big">Hamburgefonstiv</span><br><span id=c style="font-family:Tall">Hamburgefonstiv</span><br><span id=d style="font-family:Heavy">Hamburgefonstiv</span><br><span id=e style="font-family:Gone,serif">Hamburgefonstiv</span><br><span id=f style="font-family:Helvetica">Hamburgefonstiv</span><br><span id=g style="font-family:'Times New Roman'">Hamburgefonstiv</span>"#;
+        let net = Arc::new(MemNet { files: HashMap::default(), paths: Default::default(), sizes: Default::default(), scheme: false, reduce: false, gzipped: Default::default() });
+        let mut doc = HtmlDocument::from_html(html, DocumentConfig {
+            base_url: Some("https://x.dev/".into()), net_provider: Some(net as Arc<dyn NetProvider>),
+            font_ctx: Some(font_context()), viewport: Some(Viewport::new(800, 600, 1.0, ColorScheme::Light)), ..Default::default()
+        });
+        doc.handle_messages();
+        doc.resolve(0.0);
+        for (sel, width, height) in [("#a", 151.188, 23.0), ("#b", 226.781, 34.0), ("#c", 226.781, 45.0), ("#d", 164.469, 23.0), ("#e", 139.609, 23.0), ("#f", 151.188, 23.0), ("#g", 139.609, 23.0)] {
+            let id = doc.query_selector(sel).unwrap().unwrap();
+            let [_, _, w, h] = client_rect(&doc, id).unwrap();
+            assert!((w - width).abs() < 0.01_f64.max(width * 0.0004) && (h - height).abs() < 1.0, "{sel}: {w}x{h}, Chrome {width}x{height}");
+        }
+    }
+
+    #[test]
+    fn local_names_find_the_twin_face_in_its_style() {
+        use super::{local_face, OWN};
+        let is = |name: &str, family: usize, style: usize| local_face(name).is_some_and(|f| std::ptr::eq(f, OWN[family][style]));
+        assert!(is("Arial", 1, 0) && is("ArialMT", 1, 0) && is("Arial-BoldItalicMT", 1, 3) && is("Helvetica-Oblique", 1, 2));
+        assert!(is("Times New Roman", 0, 0) && is("TimesNewRomanPS-BoldMT", 0, 1) && is("Times-Roman", 0, 0) && is("Times Italic", 0, 2));
+        assert!(is("Courier New", 2, 0) && is("CourierNewPS-BoldItalicMT", 2, 3) && is("Liberation Mono", 2, 0) && is("Arimo Bold", 1, 1));
+        for other in ["Arial Narrow", "Arial Black", "Helvetica Neue", "Roboto", "Menlo Regular", "", "Bold"] {
+            assert!(local_face(other).is_none(), "{other}");
+        }
     }
 
     #[test]

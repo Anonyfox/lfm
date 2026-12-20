@@ -283,13 +283,16 @@ fn bands_of(doc: &BaseDocument, id: NodeId, top: f64, page: f64, skip: &HashSet<
     }
 }
 
+/// How far neighbouring bands overlap by rounding alone: Parley and Taffy round the edges of line
+/// boxes and blocks each on its own, so a line 20.5 px tall spans 21 whole pixels and reaches one
+/// into the next. Inside a line's half-leading, so no glyph is cut where a page ends there.
+const ROUNDING: f64 = 1.01;
+
 /// Bands sorted top to bottom, overlapping ones merged: side-by-side content (table cells,
 /// columns, floats) breaks only where all of it does. A merged band is no single paragraph's line,
-/// and a heading only when all of it is. Parley and Taffy round the edges of line boxes and blocks
-/// each on its own, so neighbours overlap by up to a pixel: that is rounding, not overlap, and the
-/// lower band starts where the upper one ends.
+/// and a heading only when all of it is. Neighbours that overlap by [`ROUNDING`] are not merged:
+/// the lower band starts where the upper one ends.
 fn merged(mut bands: Vec<Band>) -> Vec<Band> {
-    const ROUNDING: f64 = 1.01;
     bands.sort_by(|a, b| a.top.total_cmp(&b.top));
     let mut out: Vec<Band> = Vec::with_capacity(bands.len());
     for mut b in bands {
@@ -1305,7 +1308,7 @@ mod tests {
     const HEAD: &str = "<!doctype html><html lang=en><head><style>body{margin:0;font:11pt/1.4 serif} h1{font-size:20pt;margin:0 0 1em} p{margin:0;text-indent:1.5em;text-align:justify} figure{margin:1em 0} .tall{height:300px;background:#ddd}</style></head><body>";
 
     /// A long chapter flows over pages, and no page cuts through a line: every line box of the
-    /// column lies whole inside one page's share.
+    /// column lies whole inside one page's share, but for the pixel rounding gives it.
     #[test]
     fn a_long_section_flows_over_pages_without_cutting_a_line() {
         let html = format!("{HEAD}{}<section id=end><p>Last.</p></section></body></html>", chapter("one", "chapter", 40));
@@ -1316,7 +1319,7 @@ mod tests {
         for (k, bands) in out.bands.iter().enumerate() {
             let cuts: Vec<(f64, f64)> = out.leaves.iter().filter_map(|l| match *l { Leaf::Cut { section, top, bottom, .. } if section == k => Some((top, bottom)), _ => None }).collect();
             for b in bands.iter().filter(|b| b.para.is_some()) {
-                assert!(cuts.iter().any(|&(t, e)| t <= b.top + 0.01 && b.bottom <= e + 0.01), "line {b:?} is cut by {cuts:?}");
+                assert!(cuts.iter().any(|&(t, e)| t <= b.top + 0.01 && b.bottom <= e + ROUNDING), "line {b:?} is cut by {cuts:?}");
             }
         }
         // The second section, one line long, starts its own page: the last.

@@ -1628,7 +1628,7 @@ impl BaseDocument {
                     use std::hash::{Hash, Hasher};
                     let mut h = std::collections::hash_map::DefaultHasher::new();
                     bytes.len().hash(&mut h); bytes[..bytes.len().min(4096)].hash(&mut h);
-                    overrides.family_name.hash(&mut h); format!("{:?}{:?}{:?}{:?}", overrides.weight, overrides.style, overrides.width, overrides.unicode_range).hash(&mut h);
+                    overrides.family_name.hash(&mut h); format!("{:?}{:?}{:?}{:?}{:?}", overrides.weight, overrides.style, overrides.width, overrides.unicode_range, overrides.metrics).hash(&mut h);
                     h.finish()
                 };
                 // lfm: a face with a unicode-range answers only for its range, under an alias the
@@ -1639,8 +1639,8 @@ impl BaseDocument {
                 let weight = overrides.weight.unwrap_or(400.0);
                 let ranged = match (overrides.unicode_range.as_ref(), overrides.family_name.as_deref()) {
                     (Some(ranges), Some(family)) => crate::lfm_fonts::restrict(&crate::util::decode_font_bytes(&bytes), ranges)
-                        .and_then(|restricted| crate::lfm_fonts::register(self.id(), family, key, weight, italic, true).map(|a| (a, restricted))),
-                    (None, Some(family)) => { crate::lfm_fonts::register(self.id(), family, key, weight, italic, false); None }
+                        .and_then(|restricted| crate::lfm_fonts::register(self.id(), family, key, weight, italic, true, overrides.local).map(|a| (a, restricted))),
+                    (None, Some(family)) => { crate::lfm_fonts::register(self.id(), family, key, weight, italic, false, overrides.local); None }
                     _ => None,
                 };
                 let (bytes, alias) = match ranged {
@@ -4172,6 +4172,8 @@ mod font_face_override_tests {
                     style: Some(parley::fontique::FontStyle::Italic),
                     width: None,
                     unicode_range: None,
+                    metrics: Default::default(),
+                    local: false,
                 },
             )),
         };

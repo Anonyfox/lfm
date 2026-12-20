@@ -3,7 +3,9 @@
 # "text: …", a credit written here.
 Lora (the book's default typeface) | OFL-1.1 | lib/book/data/fonts/OFL.txt
 Go fonts (the spreadsheet start guide's typeface) | BSD-3-Clause | lib/spreadsheet/data/fonts/LICENSE.txt
-Go fonts (the fallback face of the layout engine) | BSD-3-Clause | native/rust/assets/fallback-LICENSE.txt
+Liberation fonts (the generic families of the layout engine: serif, sans-serif, monospace) | OFL-1.1 | native/rust/assets/liberation/LICENSE.txt
+Go fonts (the layout engine's face for what Liberation lacks) | BSD-3-Clause | native/rust/assets/fallback-LICENSE.txt
+Mozilla Bullet (the face list markers are drawn in, carried by blitz-dom) | MPL-2.0 | text: Firefox's list-marker font by Mats Palmgren for Mozilla, under the Mozilla Public License 2.0 (https://mozilla.org/MPL/2.0/); its source form is the font file, native/rust/vendor/blitz-dom/assets/moz-bullet-font.otf in lfm's repository.
 KaTeX fonts (formulas in papers) | MIT | native/rust/assets/katex/LICENSE.txt
 Lantern, from @paulirish/trace_engine (the page-load model of lfm tools score) | BSD-3-Clause | native/rust/assets/lantern-LICENSE.txt
 Word frequencies (wordfreq) | CC-BY-SA-4.0 | lib/lang/data/freq/LICENSE.md

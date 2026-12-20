@@ -4,12 +4,13 @@ let rule =
   Rule.define "layout.glyphs" ~severity:Severity.Warning
     "Every character is drawn in the font its element names."
     ~help:
-      "Warns when text uses characters its first font-family (one the page or printable declares \
-       with @font-face) has no glyph for at the weight and style in use, such as umlauts, quotes, \
-       currency signs or arrows outside a subset or its unicode-range. Browsers and the printer \
-       then draw those characters in the next font of the list or a system font: letters of \
-       another shape and weight in the middle of a word. Use a font file or subset that covers the \
-       characters, widen the face's unicode-range, or set the characters in a face that has them."
+      "Warns when text uses characters its first font-family (one the page or printable ships a \
+       font file for with @font-face; local() fonts are the visitor's own) has no glyph for at the \
+       weight and style in use, such as umlauts, quotes, currency signs or arrows outside a subset \
+       or its unicode-range. Browsers and the printer then draw those characters in the next font \
+       of the list or a system font: letters of another shape and weight in the middle of a word. \
+       Use a font file or subset that covers the characters, widen the face's unicode-range, or \
+       set the characters in a face that has them."
 
 type group = { first : string; drawn : string; els : int list; chars : string }
 

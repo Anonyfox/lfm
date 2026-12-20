@@ -95,7 +95,7 @@ a{color:inherit}
 .tb td.h{font-family:$heading,serif;font-weight:700}
 .slide img.pic{position:absolute;display:block}
 .tb img{display:block}
-.notes{position:absolute;font-size:$notes;line-height:1.45;color:$ink}
+.notes{position:absolute;font-family:$text,serif;font-size:$notes;line-height:1.45;color:$ink}
 .notes p{margin:0 0 4pt}
 |}
 

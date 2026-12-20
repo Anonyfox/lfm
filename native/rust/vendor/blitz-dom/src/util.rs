@@ -47,29 +47,32 @@ use usvg::fontdb;
 /// Never the system's: styling must not depend on the machine it runs on, and scanning the system's
 /// fonts cost tens of milliseconds on the first page with an inline SVG.
 #[cfg(feature = "svg")]
-static SVG_FONTS: std::sync::OnceLock<Vec<Arc<dyn AsRef<[u8]> + Send + Sync>>> = std::sync::OnceLock::new();
-
-/// lfm: sets the fonts SVG text is drawn with; only the first call counts.
+type SvgFonts = (Vec<Arc<dyn AsRef<[u8]> + Send + Sync>>, [&'static str; 3]);
 #[cfg(feature = "svg")]
-pub fn set_svg_fonts(fonts: Vec<Arc<dyn AsRef<[u8]> + Send + Sync>>) {
-    let _ = SVG_FONTS.set(fonts);
+static SVG_FONTS: std::sync::OnceLock<SvgFonts> = std::sync::OnceLock::new();
+
+/// lfm: sets the fonts SVG text is drawn with, and the families `serif`, `sans-serif` and
+/// `monospace` name among them (`cursive` and `fantasy` as `sans-serif`, as the HTML font context
+/// has them); only the first call counts.
+#[cfg(feature = "svg")]
+pub fn set_svg_fonts(fonts: Vec<Arc<dyn AsRef<[u8]> + Send + Sync>>, generics: [&'static str; 3]) {
+    let _ = SVG_FONTS.set((fonts, generics));
 }
 
 #[cfg(feature = "svg")]
 pub(crate) static FONT_DB: LazyLock<Arc<fontdb::Database>> = LazyLock::new(|| {
     let mut db = fontdb::Database::new();
-    for font in SVG_FONTS.get().into_iter().flatten() {
-        db.load_font_source(fontdb::Source::Binary(Arc::clone(font)));
-    }
-    // lfm: every generic family names the first font given, as in the HTML font context; fontdb's
-    // defaults name system fonts ("Times New Roman"), so text naming none was dropped.
-    let first: Option<String> = db.faces().next().and_then(|f| f.families.first()).map(|(n, _)| n.clone());
-    if let Some(name) = first {
-        db.set_serif_family(name.clone());
-        db.set_sans_serif_family(name.clone());
-        db.set_monospace_family(name.clone());
-        db.set_cursive_family(name.clone());
-        db.set_fantasy_family(name);
+    // lfm: the generic families name lfm's fonts, as in the HTML font context; fontdb's defaults
+    // name system fonts ("Times New Roman"), so text naming none was dropped.
+    if let Some((fonts, [serif, sans, mono])) = SVG_FONTS.get() {
+        for font in fonts {
+            db.load_font_source(fontdb::Source::Binary(Arc::clone(font)));
+        }
+        db.set_serif_family(*serif);
+        db.set_sans_serif_family(*sans);
+        db.set_monospace_family(*mono);
+        db.set_cursive_family(*sans);
+        db.set_fantasy_family(*sans);
     }
     Arc::new(db)
 });

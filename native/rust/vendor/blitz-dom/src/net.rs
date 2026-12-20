@@ -59,6 +59,11 @@ pub struct FontFaceOverrides {
     pub width: Option<parley::fontique::FontWidth>,
     /// lfm: the `unicode-range` descriptor as inclusive code point ranges; `None` without one.
     pub unicode_range: Option<Vec<(u32, u32)>>,
+    /// lfm: the metric descriptors (`size-adjust`, `ascent-override`, `descent-override`,
+    /// `line-gap-override`), applied to the face's bytes before it is registered.
+    pub metrics: crate::lfm_fonts::Metrics,
+    /// lfm: the face came from a `local()` source: the visitor's own font, not one the page ships.
+    pub local: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -386,6 +391,11 @@ impl FontFaceHandler {
             _ => {}
         }
 
+        // lfm: the metric descriptors, written into the face.
+        let bytes = match crate::lfm_fonts::adjusted(&bytes, &self.overrides.metrics) {
+            Some(adjusted) => Bytes::from(adjusted),
+            None => bytes,
+        };
         Ok(Resource::Font(bytes, std::mem::take(&mut self.overrides)))
     }
 }
@@ -451,36 +461,72 @@ pub(crate) fn fetch_font_face_rules<'a>(
                         .unicode_range
                         .as_ref()
                         .map(|rs| rs.iter().map(|r| (r.start, r.end)).collect()),
+                    metrics: crate::lfm_fonts::Metrics {
+                        size: descriptor.size_adjust.as_ref().and_then(|p| p.compute()).map(|p| p.0),
+                        ascent: descriptor.ascent_override.as_ref().and_then(|m| m.compute()).map(|p| p.0).filter(|&v| v >= 0.0),
+                        descent: descriptor.descent_override.as_ref().and_then(|m| m.compute()).map(|p| p.0).filter(|&v| v >= 0.0),
+                        line_gap: descriptor.line_gap_override.as_ref().and_then(|m| m.compute()).map(|p| p.0).filter(|&v| v >= 0.0),
+                    },
+                    local: false,
                 };
                 Some((src, overrides))
             }
             _ => None,
         })
-        .for_each(|(source_list, overrides)| {
-            if let Some((url, format)) = preferred_font_source(source_list) {
-                network_provider.fetch(
+        .for_each(|(source_list, mut overrides)| match preferred_font_source(source_list) {
+            Some(FontSource::Url(url, format)) => network_provider.fetch(
+                doc_id,
+                stamped_request(url, abort_signal),
+                ResourceHandler::boxed(
+                    tx.clone(),
                     doc_id,
-                    stamped_request(url, abort_signal),
-                    ResourceHandler::boxed(
-                        tx.clone(),
-                        doc_id,
-                        node_id,
-                        shell_provider.clone(),
-                        FontFaceHandler { format, overrides },
-                    ),
-                );
+                    node_id,
+                    shell_provider.clone(),
+                    FontFaceHandler { format, overrides },
+                ),
+            ),
+            // lfm: a local face is there at once, as an installed font is in a browser.
+            Some(FontSource::Local(name, bytes)) => {
+                overrides.local = true;
+                ResourceHandler::boxed(
+                    tx.clone(),
+                    doc_id,
+                    node_id,
+                    shell_provider.clone(),
+                    FontFaceHandler { format: FontFaceSourceFormatKeyword::Truetype, overrides },
+                )
+                .bytes(format!("local({name})"), Bytes::from_static(bytes))
             }
+            None => {}
         })
 }
 
-/// The first source in an `@font-face` `src` list that is in a format we
-/// support, with its resolved url and format.
-fn preferred_font_source(source_list: &SourceList) -> Option<(Url, FontFaceSourceFormatKeyword)> {
+/// Where an `@font-face` face comes from: a url to fetch in a format we support, or (lfm) a
+/// face the embedder has for a `local()` name.
+enum FontSource {
+    Url(Url, FontFaceSourceFormatKeyword),
+    Local(String, &'static [u8]),
+}
+
+/// lfm: the faces the embedder answers `local()` names with; none unless it sets them.
+static LOCAL_FONTS: std::sync::OnceLock<fn(&str) -> Option<&'static [u8]>> = std::sync::OnceLock::new();
+
+/// lfm: sets what answers a `local()` source of `@font-face`: the face's bytes for a full or
+/// PostScript name, or `None` for a font that is not there. Only the first call counts.
+pub fn set_local_fonts(faces: fn(&str) -> Option<&'static [u8]>) {
+    let _ = LOCAL_FONTS.set(faces);
+}
+
+/// The first source in an `@font-face` `src` list that is there: a `local()` face the embedder
+/// has (lfm), or a url in a format we support, with its format.
+fn preferred_font_source(source_list: &SourceList) -> Option<FontSource> {
     source_list.0.iter().find_map(|source| {
         let url_source = match source {
             Source::Url(url_source) => url_source,
-            // TODO: support local fonts in @font-face
-            Source::Local(_) => return None,
+            Source::Local(name) => {
+                let name = name.name.as_ref();
+                return LOCAL_FONTS.get().and_then(|faces| faces(name)).map(|bytes| FontSource::Local(name.to_string(), bytes));
+            }
         };
 
         // A relative url with no base url to resolve against
@@ -515,7 +561,7 @@ fn preferred_font_source(source_list: &SourceList) -> Option<(Url, FontFaceSourc
             return None;
         }
 
-        Some((url.as_ref().clone(), format))
+        Some(FontSource::Url(url.as_ref().clone(), format))
     })
 }
 
@@ -714,7 +760,10 @@ mod tests {
                 CssRule::FontFace(font_face) => font_face.read_with(&guard).descriptors.src.clone(),
                 _ => None,
             })
-            .map(|src| preferred_font_source(&src).map(|(url, format)| (url.to_string(), format)))
+            .map(|src| match preferred_font_source(&src) {
+                Some(FontSource::Url(url, format)) => Some((url.to_string(), format)),
+                _ => None,
+            })
             .collect()
     }
 

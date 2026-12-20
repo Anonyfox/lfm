@@ -13,13 +13,14 @@ use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
 
 /// One `@font-face` of a family: its weight, whether it is italic, and its alias when it has a
-/// `unicode-range`; its key, so a document records it once.
+/// `unicode-range`; its key, so a document records it once; whether a `local()` source gave it.
 #[derive(Clone)]
 struct Face {
     key: u64,
     weight: f32,
     italic: bool,
     alias: Option<String>,
+    local: bool,
 }
 
 /// Each document's faces by family, in the order they were first defined; and each face's alias
@@ -51,9 +52,9 @@ pub(crate) fn forget(doc: usize) {
     FACES.lock().unwrap().0.retain(|(d, _), _| *d != doc);
 }
 
-/// Records the face `key` (its bytes and descriptors) of `family` for document `doc`: its alias
-/// when it is `ranged`.
-pub(crate) fn register(doc: usize, family: &str, key: u64, weight: f32, italic: bool, ranged: bool) -> Option<String> {
+/// Records the face `key` (its bytes and descriptors) of `family` for document `doc`, `local` when
+/// a `local()` source gave it: its alias when it is `ranged`.
+pub(crate) fn register(doc: usize, family: &str, key: u64, weight: f32, italic: bool, ranged: bool, local: bool) -> Option<String> {
     let mut guard = FACES.lock().unwrap();
     let (families, keys) = &mut *guard;
     let alias = match keys.get(&key) {
@@ -66,7 +67,7 @@ pub(crate) fn register(doc: usize, family: &str, key: u64, weight: f32, italic: 
     };
     let list = families.entry((doc, family.to_lowercase())).or_default();
     if !list.iter().any(|f| f.key == key) {
-        list.push(Face { key, weight, italic, alias: alias.clone() });
+        list.push(Face { key, weight, italic, alias: alias.clone(), local });
     }
     alias
 }
@@ -84,11 +85,19 @@ pub fn family_of_blob(id: u64) -> Option<String> {
     BLOBS.lock().unwrap().get(&id).cloned()
 }
 
-/// Whether the page declares `family` with `@font-face`: only then is a glyph drawn in another
-/// font one the family lacks (a system family name is lfm's fallback font anyway).
+/// Whether the page declares `family` with `@font-face`, so the name is its faces and not a
+/// system font's.
 pub fn declared(family: &str) -> bool {
     let Some(doc) = CURRENT.with(|c| c.get()) else { return false };
     FACES.lock().unwrap().0.contains_key(&(doc, family.to_lowercase()))
+}
+
+/// Whether the page ships a face of `family` (a font file, not a `local()` font): only then is a
+/// glyph drawn in another font one the page's font lacks. Which font a `local()` source finds,
+/// and what it covers, is the visitor's machine's.
+pub fn shipped(family: &str) -> bool {
+    let Some(doc) = CURRENT.with(|c| c.get()) else { return false };
+    FACES.lock().unwrap().0.get(&(doc, family.to_lowercase())).is_some_and(|faces| faces.iter().any(|f| !f.local))
 }
 
 /// The characters of `chars` the font (font `index` of `data`) has no glyph for: a font drawing a
@@ -158,6 +167,63 @@ mod tests {
         assert_eq!(matched(400.0, &[300.0, 500.0, 600.0]), Some(500.0));
         assert_eq!(matched(900.0, &[200.0]), Some(200.0));
     }
+}
+
+/// An `@font-face` rule's metric descriptors, each a fraction (`size-adjust: 104%` is 1.04);
+/// `None` where the rule leaves the font's own (`normal`).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Metrics {
+    pub size: Option<f32>,
+    pub ascent: Option<f32>,
+    pub descent: Option<f32>,
+    pub line_gap: Option<f32>,
+}
+
+/// The face with `m` written into it, as browsers apply the descriptors (CSS Fonts 5, 4.10–4.11):
+/// `size-adjust` scales every glyph and metric, which is a smaller em (`head.unitsPerEm`, so a
+/// scale of upem / round(upem / size), within 1 / (2 em) of the size asked, 0.04 % for a 2048-unit
+/// font at 150 %); an override sets the ascent, descent or line gap to that
+/// share of the font size, scaled by `size-adjust` too, in the `hhea` and `OS/2` tables alike, so
+/// any reader takes the same line. `None` when `m` changes nothing or `font` is no single sfnt.
+pub(crate) fn adjusted(font: &[u8], m: &Metrics) -> Option<Vec<u8>> {
+    let size = m.size.filter(|&s| s > 0.0 && s != 1.0);
+    if size.is_none() && m.ascent.is_none() && m.descent.is_none() && m.line_gap.is_none() {
+        return None;
+    }
+    let u16_at = |o: usize| Some(u16::from_be_bytes(font.get(o..o + 2)?.try_into().ok()?));
+    let u32_at = |o: usize| Some(u32::from_be_bytes(font.get(o..o + 4)?.try_into().ok()?));
+    if u32_at(0)? == u32::from_be_bytes(*b"ttcf") {
+        return None;
+    }
+    let table = |tag: &[u8; 4]| -> Option<(usize, usize)> {
+        (0..u16_at(4)? as usize).find_map(|k| {
+            let r = 12 + 16 * k;
+            (font.get(r..r + 4)? == tag).then(|| Some((u32_at(r + 8)? as usize, u32_at(r + 12)? as usize))).flatten()
+        })
+    };
+    let (head, head_len) = table(b"head")?;
+    if head_len < 54 {
+        return None;
+    }
+    let upem = u16_at(head + 18)? as f32;
+    let em = size.map_or(upem, |s| (upem / s).round().clamp(16.0, 16384.0));
+    let mut out = font.to_vec();
+    out[head + 18..head + 20].copy_from_slice(&(em as u16).to_be_bytes());
+    // A share of the font size, scaled by size-adjust, in units of the new em.
+    let scale = size.unwrap_or(1.0);
+    let units = |v: f32| (v * scale * em).round().clamp(0.0, i16::MAX as f32) as i16;
+    let mut put = |at: usize, v: i16| out[at..at + 2].copy_from_slice(&v.to_be_bytes());
+    if let Some((hhea, _)) = table(b"hhea").filter(|&(_, len)| len >= 10) {
+        if let Some(a) = m.ascent { put(hhea + 4, units(a)); }
+        if let Some(d) = m.descent { put(hhea + 6, -units(d)); }
+        if let Some(g) = m.line_gap { put(hhea + 8, units(g)); }
+    }
+    if let Some((os2, _)) = table(b"OS/2").filter(|&(_, len)| len >= 78) {
+        if let Some(a) = m.ascent { put(os2 + 68, units(a)); put(os2 + 74, units(a)); }
+        if let Some(d) = m.descent { put(os2 + 70, -units(d)); put(os2 + 76, units(d)); }
+        if let Some(g) = m.line_gap { put(os2 + 72, units(g)); }
+    }
+    Some(out)
 }
 
 /// The font with a character map that holds only the code points in `ranges` (a format 12 table),

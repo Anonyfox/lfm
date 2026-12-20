@@ -3951,8 +3951,22 @@ These are what make immersive affordable: rich, and still fast, cool and accessi
        - Interned strings and rows keep the answer small. Elements come in document order with
          template contents in place, and are checked against the page's tree (count and names)
          before any rule reads them.
-     - **Deterministic fonts.** The page's own fonts plus one bundled fallback (Go Regular,
-       BSD); system fonts are off in the build itself, so no platform font library is linked.
+     - **Deterministic fonts.** The page's own fonts plus lfm's bundled ones; system fonts are off
+       in the build itself, so no platform font library is linked. The generic families measure
+       as browsers draw them (2026-12-20): Liberation Serif, Sans and Mono (OFL), whose letters are
+       as wide as Times New Roman's, Arial's and Courier New's, serve `serif` (the default),
+       `sans-serif` (and `system-ui`, `cursive`, `fantasy`) and `monospace`, in four styles each;
+       Go Regular (BSD) follows for what they lack. A page naming Arial, Helvetica, Times or
+       Courier without shipping it gets the metric twin, as Linux browsers substitute them, and
+       `-apple-system` is `system-ui` on every platform. An `@font-face` `src: local(Arial)` (or
+       Times New Roman, Courier New, Helvetica, by full or PostScript name) is that twin, and the
+       metric descriptors apply as browsers apply them: `size-adjust` scales the face (a smaller
+       `unitsPerEm`, within 0.04 %), the ascent, descent and line-gap overrides are written into its
+       `hhea` and `OS/2` tables, scaled by `size-adjust` too. That is how pages (and Next.js for
+       every page using its font loader) size the fallback a web font swaps in for. Before, every
+       family measured in Go Regular, about 7 % narrower than Times: a column of serif text Chrome
+       lays out 120 px wide came out 112; and such fallbacks did not exist. A test pins widths and
+       line heights to Chrome's.
      - **What browsers have on, Stylo has on.** `backdrop-filter`, `-webkit-text-fill-color` and
        `mask-image` sit behind Servo preferences; they are turned on before the first document.
      - **"Rendered" means it has a box.** `display: none` itself, as well as everything inside it.
@@ -4917,7 +4931,8 @@ These are what make immersive affordable: rich, and still fast, cool and accessi
    `lfm tools shot` against Horizon and checked in Chrome):
    - **`layout.glyphs`**, the Tier 1 missing-glyph check the slices had left out: each glyph run of
      the layout knows the font file that drew it. A run drawn by another font than the family its
-     element names first (declared with `@font-face`), or drawn in that family with characters its
+     element names first (one the page ships a font file for with `@font-face`; a family only
+     `local()` sources give is whatever font the visitor's machine has, not judged), or drawn in that family with characters its
      character map lacks, is a character browsers draw in another face. One finding per family and
      replacement, naming the characters and the elements; emoji, which every browser draws from an
      emoji font, are left out. On Horizon it found six real defects: a non-breaking hyphen, ↗, ▸
@@ -5089,7 +5104,13 @@ and `blitz-dom/src/lfm_inline.rs`.
 - **Fonts** (blitz-dom `lfm_fonts`, `document.rs`, `resolve.rs`, `font_metrics.rs`,
   `stylo_to_parley.rs`, `net.rs`): `@font-face` `unicode-range`, and face sets matched by weight and
   style as CSS does, recorded per document; one shared collection. `util.rs`: the fonts SVG text is
-  drawn with.
+  drawn with and the families its generic names resolve to. `stylo_to_parley::system_family`: a
+  system font named but not shipped (Arial, Times, Courier, `-apple-system`) as its generic family,
+  on every platform (upstream maps only the Apple names, and only on Apple hosts). `net.rs`:
+  `local()` sources answered by the embedder (`set_local_fonts`; upstream skips them), and the
+  metric descriptors carried to `lfm_fonts::adjusted`, which writes them into the face. Blitz
+  registers its Bullet face (list markers) only in a font context it makes itself; lfm's own
+  contexts register it beside Liberation, or bullets fell back to `monospace`.
 - **Inline boxes** (blitz-dom `lfm_inline`, `layout/inline/build.rs`, `layout/inline/layout.rs`,
   `node/node.rs`; blitz-paint `render.rs`): horizontal margin, border and padding laid out as edge
   boxes glued to their text; each line's fragment painted with its background, border, radii and

@@ -416,11 +416,12 @@ let%test
        t.laid
      = [ (2, 794., 1123.); (2, 816., 1056.) ]
 
+(* Chrome draws this "Hi" (Times) 2.82 mm from the edge. *)
 let%test "text in the safe margin, or off the page, is found with its pages; data-bleed is not" =
   found
     {|<section><p style="position:absolute;top:2mm;left:30mm;margin:0">Hi</p></section><section><p style="position:absolute;top:2mm;left:30mm;margin:0">Hi</p></section>|}
   = [
-      "printable.safe-margin: Text \"Hi\" comes within 6.35 mm of the paper's top edge, 2.7 mm \
+      "printable.safe-margin: Text \"Hi\" comes within 6.35 mm of the paper's top edge, 2.8 mm \
        from it at the closest (pages 1, 2).";
     ]
   && found {|<section><div style="height:400mm"></div><p>Gone</p></section>|}
@@ -738,6 +739,8 @@ let%test
   && found "<section><p><div>block in a paragraph</div></p></section>"
      |> List.exists (fun f -> String.starts_with ~prefix:"printable.markup" f)
 
+(* Chrome: the "X" at 5.43 mm; Times' capitals stand 0.3 px taller than Liberation Serif's. The
+   box of "end " crosses the margin by 3 px, all of it the 4 px space: the "d" stays a pixel out. *)
 let%test "the safe margin judges the letters, not the font's ascent or a trailing space" =
   let at_top letter =
     found
@@ -748,11 +751,11 @@ let%test "the safe margin judges the letters, not the font's ascent or a trailin
   at_top "x" = []
   && at_top "X"
      = [
-         "printable.safe-margin: Text \"X\" comes within 6.35 mm of the paper's top edge, 5.3 mm \
+         "printable.safe-margin: Text \"X\" comes within 6.35 mm of the paper's top edge, 5.5 mm \
           from it at the closest (page 1).";
        ]
   && found
-       {|<section><p style="position:absolute;right:calc(6.35mm - 6px);top:40mm;margin:0;white-space:pre">end </p></section>|}
+       {|<section><p style="position:absolute;right:calc(6.35mm - 3px);top:40mm;margin:0;white-space:pre">end </p></section>|}
      = []
 
 let%test "contrast and lines are judged on what is painted under them, a bleed panel included" =
