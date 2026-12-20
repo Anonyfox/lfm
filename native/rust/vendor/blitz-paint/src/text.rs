@@ -70,6 +70,32 @@ pub fn set_run_text(on: bool) {
 }
 
 std::thread_local! {
+    static TEXT_BAND: std::cell::Cell<Option<(f64, f64)>> = const { std::cell::Cell::new(None) };
+}
+
+/// lfm: on this thread, the heights of the scene a painter shows text in: a line none of whose glyph
+/// runs (nor its soft hyphen) has its first glyph's baseline in `[top, bottom)` is not painted. A
+/// painter of one span of a longer column (a book's page) paints whole paragraphs, and their lines on
+/// other pages would only be dropped again. Decorations and shadows are painted as before.
+pub fn set_text_band(band: Option<(f64, f64)>) {
+    TEXT_BAND.with(|b| b.set(band));
+}
+
+/// Whether a line has a glyph run, or the soft hyphen after its last, to show in the text band.
+fn in_text_band(line: &Line<'_, TextBrush>, transform: Affine) -> bool {
+    let Some((top, bottom)) = TEXT_BAND.with(|b| b.get()) else { return true };
+    let inside = |x: f32, y: f32| (top..bottom).contains(&(transform * kurbo::Point::new(x as f64, y as f64)).y);
+    let mut last = None;
+    for glyph_run in glyph_runs(line) {
+        if glyph_run.positioned_glyphs().next().is_some_and(|g| inside(g.x, g.y)) {
+            return true;
+        }
+        last = Some((glyph_run.offset() + glyph_run.advance(), glyph_run.baseline()));
+    }
+    last.is_some_and(|(x, y)| inside(x, y))
+}
+
+std::thread_local! {
     static FIGURE: std::cell::Cell<Option<NodeId>> = const { std::cell::Cell::new(None) };
 }
 
@@ -118,7 +144,9 @@ fn leave_run_text(
 ) {
     let run = glyph_run.run();
     let (clusters, cursor) = cursors.entry(run.index()).or_insert_with(|| {
-        let c = run.visual_clusters().map(|c| (c.style_index(), c.text_range(), c.glyphs().count())).collect();
+        // At most a cluster per byte.
+        let mut c = Vec::with_capacity(run.text_range().len());
+        c.extend(run.visual_clusters().map(|c| (c.style_index(), c.text_range(), c.glyphs().count())));
         (c, 0)
     });
     // This glyph run's clusters: the next ones that carry its style.
@@ -135,7 +163,8 @@ fn leave_run_text(
     }
     let (Some(start), Some(end)) = (groups.iter().map(|g| g.1.start).min(), groups.iter().map(|g| g.1.end).max()) else { return };
     let Some(own) = text.get(start..end) else { return };
-    let ranges = groups.into_iter().flat_map(|(n, r)| std::iter::repeat_n(r.start - start..r.end - start, n)).collect();
+    let mut ranges = Vec::with_capacity(groups.iter().map(|g| g.0).sum());
+    ranges.extend(groups.into_iter().flat_map(|(n, r)| std::iter::repeat_n(r.start - start..r.end - start, n)));
     let node = glyph_run.style().brush.id;
     RUN_TEXT.with(|t| *t.borrow_mut() = Some(RunText { text: own.to_string(), ranges, node }));
 }
@@ -327,22 +356,24 @@ pub(crate) fn stroke_text<'a>(
             );
         }
 
-        // Pass 3: the glyphs themselves.
-        let mut cursors = std::collections::HashMap::new();
-        for (glyph_run, record) in glyph_runs(&line).zip(run_records.iter()) {
-            if WANT_RUN_TEXT.with(|w| w.get()) {
-                if let Some(text) = root_text {
-                    leave_run_text(&glyph_run, text, &mut cursors);
+        // Pass 3: the glyphs themselves, unless the line is outside the text band.
+        if in_text_band(&line, transform) {
+            let mut cursors = std::collections::HashMap::new();
+            for (glyph_run, record) in glyph_runs(&line).zip(run_records.iter()) {
+                if WANT_RUN_TEXT.with(|w| w.get()) {
+                    if let Some(text) = root_text {
+                        leave_run_text(&glyph_run, text, &mut cursors);
+                    }
                 }
+                draw_glyph_run(scene, &glyph_run, record.fill_color, transform);
             }
-            draw_glyph_run(scene, &glyph_run, record.fill_color, transform);
-        }
-        // lfm: a line that ends at a soft hyphen shows the hyphen, as browsers draw it.
-        if let Some(text) = text {
-            let end = line.text_range().end.min(text.len());
-            if text.get(..end).is_some_and(|t| t.trim_end().ends_with('\u{AD}')) {
-                if let (Some(glyph_run), Some(record)) = (glyph_runs(&line).last(), run_records.get(glyph_runs(&line).count().saturating_sub(1))) {
-                    draw_soft_hyphen(scene, &glyph_run, record.fill_color, transform);
+            // lfm: a line that ends at a soft hyphen shows the hyphen, as browsers draw it.
+            if let Some(text) = text {
+                let end = line.text_range().end.min(text.len());
+                if text.get(..end).is_some_and(|t| t.trim_end().ends_with('\u{AD}')) {
+                    if let (Some(glyph_run), Some(record)) = (glyph_runs(&line).last(), run_records.get(glyph_runs(&line).count().saturating_sub(1))) {
+                        draw_soft_hyphen(scene, &glyph_run, record.fill_color, transform);
+                    }
                 }
             }
         }

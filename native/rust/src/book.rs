@@ -533,9 +533,10 @@ fn paginate_with(book: &Book, files: Arc<crate::resource::Resources>) -> BookOut
     if colw.partial_cmp(&1.0).is_none_or(|o| o.is_lt()) { return fail("the column gap leaves no room for text".into()); }
     let Some(page_size) = KSize::from_wh(pw, ph) else { return fail("the page has no size".into()) };
     // A PDF keeps the geometry as laid out (no snapping to a screen's pixels), and the painter
-    // records each run's text for the tags; both are put back however this returns.
+    // records each run's text for the tags and paints a page's lines only; all are put back however
+    // this returns.
     struct Restore;
-    impl Drop for Restore { fn drop(&mut self) { blitz_paint::set_pixel_snap(true); blitz_paint::set_run_text(false); } }
+    impl Drop for Restore { fn drop(&mut self) { blitz_paint::set_pixel_snap(true); blitz_paint::set_run_text(false); blitz_paint::set_text_band(None); } }
     let _restore = Restore;
     blitz_paint::set_pixel_snap(false);
     prefs();
@@ -700,6 +701,9 @@ fn paginate_with(book: &Book, files: Arc<crate::resource::Resources>) -> BookOut
             let doc = &mut docs[sl.doc];
             doc.set_viewport_scroll(blitz_dom::Point { x: 0.0, y: sl.top });
             let mut rec = Recorder::new();
+            // The lines replay keeps (its cut, below): the paragraphs that run over onto the pages
+            // before and after paint only their lines on this one.
+            blitz_paint::set_text_band(Some((0.0, sl.bottom - sl.top)));
             blitz_paint::paint_scene(&mut rec, doc, 1.0, widths[sl.doc], (sl.bottom - sl.top).ceil() as u32 + 1, 0, 0);
             s.push_transform(&KTransform::from_row(PT_PER_PX, 0.0, 0.0, PT_PER_PX, left + sl.x as f32 * PT_PER_PX, m.top + sl.y as f32 * PT_PER_PX));
             let doc = &docs[sl.doc];
