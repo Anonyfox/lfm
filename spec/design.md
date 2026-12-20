@@ -4475,6 +4475,17 @@ These are what make immersive affordable: rich, and still fast, cool and accessi
      their exact key and the macOS switch, which serves a rerun of the same tag (GitHub scopes caches
      to the ref that saved them; one tag cannot read another's). Cargo's build folder is not kept for
      releases: whole-program LTO with one codegen unit is most of that build and no cache shortens it.
+   - **Print and shadow speed (2026-12-20).** GitHub's runners are about twice as slow as a
+     developer's Mac, which put the 200-page book (300 ms budget) and the image tests over budget.
+     A book now prints in two stages: this thread paints a page while a second writes the one
+     before into Krilla's document (neither Blitz's document nor Krilla's may change threads, so
+     what writing asks of the layout, alternative texts and each block's tag, travels with the
+     page), and a page paints only the lines replay keeps (blitz-paint's text band), about 30%
+     less time for the same bytes. vello_cpu paints a blurred box shadow with three `powf` per
+     pixel, and the libm crate's `powf` took about 50 ns; floats.rs now carries Arm's (musl's
+     current one), about 8 ns and more exact, which makes the image and deck tests 2 to 4 times
+     faster. Not done: parley queries the font stack once per character (about 8% of a print);
+     caching that would mean carrying a patched parley.
    - **Engineering sweep, first pass (2026-12-08).** Six read-only reviews (rule engine, rule
      families, compile, templates and HTML, base libraries, CLI/agent/native), then fixes:
      - Bugs: `Fold.text` overran its buffer on invalid UTF-8 (a Latin-1 file through `lfm check`);

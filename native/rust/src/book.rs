@@ -11,7 +11,8 @@
 //! repairs it (orphans and widows of 2). A band taller than a page is cut at the page's foot.
 //!
 //! Each page is painted by the screen painter scrolled to its share of the column, so the painter's
-//! own culling keeps a page's work to what is on it, and replayed with its share's lines only.
+//! own culling keeps a page's work to what is on it, and its text band to its share's lines; and
+//! replayed with those lines only, on a thread of its own while the next page paints.
 //! Pages carry their number in the bottom margin (centred on screen, in the outer corner in
 //! print), except blank pages and the first page of a `nonumber` section (a title page); paperback
 //! margins mirror, the inner one at the binding. The screen PDF has an outline (each section with
@@ -31,7 +32,7 @@ use blitz_traits::shell::{ColorScheme, Viewport};
 use krilla::geom::{Point as KPoint, Rect as KRect, Size as KSize, Transform as KTransform};
 use krilla::paint::{Fill as KFill, FillRule};
 use krilla::surface::Surface;
-use krilla::tagging::{Artifact, ArtifactType, ContentTag, Tag, TagGroup, TagTree};
+use krilla::tagging::{Artifact, ArtifactType, ContentTag, Tag, TagGroup, TagKind, TagTree};
 use krilla::text::{GlyphId, KrillaGlyph};
 use krilla::Document;
 use serde::{Deserialize, Serialize};
@@ -669,51 +670,132 @@ fn paginate_with(book: &Book, files: Arc<crate::resource::Resources>) -> BookOut
         }
     }
 
-    // The screen PDF is validated as PDF/UA-1; the paperback is the printer's file, without the
-    // outline UA asks for (KDP wants it plain).
-    let mut pdf = Document::new_with(settings(book.profile == Profile::Screen));
-    let mut shared = Shared::default();
-    let mut folio_face = if book.numbers { Folio::of(&docs[0]) } else { None };
-    // The running text's face: the body's font at the running size, in the running colour.
-    let mut running_face = book.running.as_ref().and_then(|r| {
+    // The faces of the page furniture: page numbers; the running text, the body's font at the
+    // running size, in the running colour; line numbers and the rules above footnotes, the body's
+    // font, smaller, in its colour.
+    let folio_face = if book.numbers { Folio::of(&docs[0]) } else { None };
+    let running_face = book.running.as_ref().and_then(|r| {
         let mut f = Folio::of(&docs[0])?;
         f.size = r.size;
         f.color = (krilla::color::rgb::Color::new(r.color[0], r.color[1], r.color[2]), 1.0);
         Some(f)
     });
-    // Line numbers and the rules above footnotes: the body's font, smaller, in its colour.
-    let mut small_face = if layout.plain() { None } else { Folio::of(&docs[0]).map(|mut f| { f.size *= 0.8; f }) };
+    let small_face = if layout.plain() { None } else { Folio::of(&docs[0]).map(|mut f| { f.size *= 0.8; f }) };
+    let nonumber: Vec<bool> = sections.iter().map(|&id| has_class(&docs[0], id, "nonumber")).collect();
+    // The outline: each section's first heading, at its first page.
+    let outline: Vec<(String, usize)> = if book.profile != Profile::Screen { Vec::new() } else {
+        sections.iter().enumerate().filter_map(|(k, &id)| {
+            let h1 = first_named(&docs[0], id, "h1")?;
+            let p = leaves.iter().position(|l| l.section() == Some(k))?;
+            Some((docs[0].get_node(h1).map(|n| n.text_content().split_whitespace().collect::<Vec<_>>().join(" ")).unwrap_or_default(), p))
+        }).collect()
+    };
+
+    // The pages are written into the PDF on a thread of their own while the next are painted here:
+    // painting and writing each take about a third of a book's time, and now overlap.
+    // The layouts stay on this thread and Krilla's document on that one; what writing asks of the
+    // layouts (the alternative texts, the block and tag of each run) travels with each page.
+    let written = std::thread::scope(|scope| {
+        let (pages, painted) = std::sync::mpsc::sync_channel::<Painted>(2);
+        let writer = scope.spawn(|| {
+            let faces = Faces { folio: folio_face, running: running_face, small: small_face };
+            write(painted, &leaves, links, &titles, &nonumber, &outline, sections.len(), faces, book, page_size)
+        });
+        blitz_paint::set_run_text(true);
+        let mut described: HashSet<(usize, NodeId)> = HashSet::new();
+        for leaf in leaves.iter().filter(|l| !matches!(l, Leaf::Blank)) {
+            let mut page = Painted { slices: Vec::new(), kinds: Vec::new() };
+            for sl in slices_of(leaf) {
+                let doc = &mut docs[sl.doc];
+                doc.set_viewport_scroll(blitz_dom::Point { x: 0.0, y: sl.top });
+                let mut rec = Recorder::new();
+                // The lines replay keeps (its cut): the paragraphs that run over onto the pages
+                // before and after paint only their lines on this one.
+                blitz_paint::set_text_band(Some((0.0, sl.bottom - sl.top)));
+                blitz_paint::paint_scene(&mut rec, doc, 1.0, widths[sl.doc], (sl.bottom - sl.top).ceil() as u32 + 1, 0, 0);
+                let doc = &docs[sl.doc];
+                let alt: HashSet<NodeId> = rec.figures.iter().flatten().copied().filter(|&n| alt_of(doc, n).is_some()).collect();
+                let blocks: HashMap<NodeId, NodeId> = rec.texts.iter().flatten().map(|t| (t.node, block_of(doc, t.node).0)).collect();
+                for &key in blocks.values().chain(&alt) {
+                    if !described.insert((sl.doc, key)) { continue; }
+                    let tag: TagKind = if is_figure(doc, key) {
+                        Tag::Figure(alt_of(doc, key)).into()
+                    } else {
+                        match block_of(doc, key).1 {
+                            Some(l) => Tag::Hn(std::num::NonZeroU16::new(l).unwrap_or(std::num::NonZeroU16::MIN), heading_title(doc, key)).into(),
+                            None => Tag::P.into(),
+                        }
+                    };
+                    page.kinds.push(((sl.doc, key), tag));
+                }
+                page.slices.push(PaintedSlice { doc: sl.doc, rec, x: sl.x, y: sl.y, height: sl.bottom - sl.top, alt, blocks });
+            }
+            // The writer only stops early by panicking; joining it passes the panic on.
+            if pages.send(page).is_err() { break; }
+        }
+        drop(pages);
+        writer.join().unwrap_or_else(|e| std::panic::resume_unwind(e))
+    });
+    match written {
+        Ok((bytes, untexted)) => BookOut { pages: leaves.len(), starts, unlinked, pdf: bytes, leaves, bands: columns, untexted, ids, titles, ..Default::default() },
+        Err(e) => fail(e),
+    }
+}
+
+/// A page as painted, with what writing it asks of the layouts.
+struct Painted {
+    slices: Vec<PaintedSlice>,
+    /// The tag of each block and figure first painted on this page, by layout and node.
+    kinds: Vec<((usize, NodeId), TagKind)>,
+}
+
+/// One slice of a page, painted: its layout, its recording, its place in the text block (CSS px)
+/// and its height; the figures it paints that have an alternative text, and the block each run of
+/// text it paints belongs to.
+struct PaintedSlice { doc: usize, rec: Recorder, x: f64, y: f64, height: f64, alt: HashSet<NodeId>, blocks: HashMap<NodeId, NodeId> }
+
+/// The faces of the page furniture (see `paginate_with`).
+struct Faces { folio: Option<Folio>, running: Option<Folio>, small: Option<Folio> }
+
+/// The PDF of a book's pages, painted elsewhere and received in order (every leaf but the blank
+/// ones), and the number of glyph runs written without their text.
+#[allow(clippy::too_many_arguments)]
+fn write(painted: std::sync::mpsc::Receiver<Painted>, leaves: &[Leaf], mut links: HashMap<usize, Vec<PageLink>>, titles: &[String], nonumber: &[bool], outline: &[(String, usize)], sections: usize, faces: Faces, book: &Book, page_size: KSize) -> Result<(Vec<u8>, usize), String> {
+    let m = book.margins;
+    let Faces { folio: mut folio_face, running: mut running_face, small: mut small_face } = faces;
+    // The screen PDF is validated as PDF/UA-1; the paperback is the printer's file, without the
+    // outline UA asks for (KDP wants it plain).
+    let mut pdf = Document::new_with(settings(book.profile == Profile::Screen));
+    let mut shared = Shared::default();
     let total = leaves.len();
     // The tag tree: a section per top-level section, holding its blocks in reading order, a block
     // whose lines run over a page break one element.
     #[derive(Default)]
     struct Tags { blocks: Vec<TagGroup>, index: HashMap<(usize, NodeId), usize>, links: Vec<TagGroup> }
-    let mut groups: Vec<Tags> = sections.iter().map(|_| Tags::default()).collect();
+    let mut groups: Vec<Tags> = (0..sections).map(|_| Tags::default()).collect();
+    let mut kinds: HashMap<(usize, NodeId), TagKind> = HashMap::new();
     let mut untexted = 0;
-    blitz_paint::set_run_text(true);
     for (p, leaf) in leaves.iter().enumerate() {
         let mut out = pdf.start_page_with(krilla::page::PageSettings::new(page_size));
         let (section, first) = match leaf { Leaf::Blank => { out.finish(); continue } Leaf::Cut { section, first, .. } => (*section, *first), Leaf::Laid(l) => (l.section, l.first) };
+        // The painter only stops early by panicking, which its thread passes on.
+        let Ok(page) = painted.recv() else { return Err("the book's pages stopped painting".into()) };
+        kinds.extend(page.kinds);
         let mut s = out.surface();
         let left = margin_left(book, p);
         let mut marked = Vec::new();
-        for sl in slices_of(leaf) {
-            let doc = &mut docs[sl.doc];
-            doc.set_viewport_scroll(blitz_dom::Point { x: 0.0, y: sl.top });
-            let mut rec = Recorder::new();
-            // The lines replay keeps (its cut, below): the paragraphs that run over onto the pages
-            // before and after paint only their lines on this one.
-            blitz_paint::set_text_band(Some((0.0, sl.bottom - sl.top)));
-            blitz_paint::paint_scene(&mut rec, doc, 1.0, widths[sl.doc], (sl.bottom - sl.top).ceil() as u32 + 1, 0, 0);
+        for sl in page.slices {
             s.push_transform(&KTransform::from_row(PT_PER_PX, 0.0, 0.0, PT_PER_PX, left + sl.x as f32 * PT_PER_PX, m.top + sl.y as f32 * PT_PER_PX));
-            let doc = &docs[sl.doc];
-            let replayed = replay(&mut s, rec, &mut shared, &|node| alt_of(doc, node).is_some(), Some((0.0, sl.bottom - sl.top)));
+            let replayed = replay(&mut s, sl.rec, &mut shared, &|node| sl.alt.contains(&node), Some((0.0, sl.height)));
             s.pop();
             untexted += replayed.untexted + replayed.misplaced;
-            marked.extend(replayed.marked.into_iter().map(|k| (sl.doc, k)));
+            marked.extend(replayed.marked.into_iter().map(|k| match k {
+                Marked::Text(node, id) => ((sl.doc, sl.blocks.get(&node).copied().unwrap_or(node)), id),
+                Marked::Figure(node, id) => ((sl.doc, node), id),
+            }));
         }
         if let (Leaf::Laid(l), Some(f)) = (leaf, small_face.as_mut()) { furniture(&mut s, f, &mut shared, l, left, m.top); }
-        let numbered = !(first && has_class(&docs[0], sections[section], "nonumber"));
+        let numbered = !(first && nonumber[section]);
         if numbered && let Some(f) = folio_face.as_mut() { folio(&mut s, f, &mut shared, p + 1, book); }
         if let (Some(r), Some(f)) = (book.running.as_ref(), running_face.as_mut())
             && !(p == 0 && r.bare_first)
@@ -730,19 +812,9 @@ fn paginate_with(book: &Book, files: Arc<crate::resource::Resources>) -> BookOut
             link_tags.push(g);
         }
         out.finish();
-        for (d, mark) in marked {
-            let doc = &docs[d];
-            let (key, id) = match mark { Marked::Text(node, id) => (block_of(doc, node).0, id), Marked::Figure(node, id) => (node, id) };
-            let at = *index.entry((d, key)).or_insert_with(|| {
-                let tag: krilla::tagging::TagKind = if is_figure(doc, key) {
-                    Tag::Figure(alt_of(doc, key)).into()
-                } else {
-                    match block_of(doc, key).1 {
-                        Some(l) => Tag::Hn(std::num::NonZeroU16::new(l).unwrap_or(std::num::NonZeroU16::MIN), heading_title(doc, key)).into(),
-                        None => Tag::P.into(),
-                    }
-                };
-                blocks.push(TagGroup::new(tag));
+        for (key, id) in marked {
+            let at = *index.entry(key).or_insert_with(|| {
+                blocks.push(TagGroup::new(kinds.get(&key).cloned().unwrap_or_else(|| Tag::P.into())));
                 blocks.len() - 1
             });
             blocks[at].push(id);
@@ -759,19 +831,13 @@ fn paginate_with(book: &Book, files: Arc<crate::resource::Resources>) -> BookOut
     pdf.set_metadata(meta);
     pdf.set_tag_tree(tree);
     if book.profile == Profile::Screen {
-        let mut outline = krilla::outline::Outline::new();
-        for (k, &id) in sections.iter().enumerate() {
-            let Some(h1) = first_named(&docs[0], id, "h1") else { continue };
-            let Some(p) = leaves.iter().position(|l| l.section() == Some(k)) else { continue };
-            let title = docs[0].get_node(h1).map(|n| n.text_content().split_whitespace().collect::<Vec<_>>().join(" ")).unwrap_or_default();
-            outline.push_child(krilla::outline::OutlineNode::new(title, krilla::destination::XyzDestination::new(p, KPoint::from_xy(0.0, 0.0))));
+        let mut o = krilla::outline::Outline::new();
+        for (title, p) in outline {
+            o.push_child(krilla::outline::OutlineNode::new(title.clone(), krilla::destination::XyzDestination::new(*p, KPoint::from_xy(0.0, 0.0))));
         }
-        pdf.set_outline(outline);
+        pdf.set_outline(o);
     }
-    match pdf.finish() {
-        Ok(bytes) => BookOut { pages: leaves.len(), starts, unlinked, pdf: bytes, leaves, bands: columns, untexted, ids, titles, ..Default::default() },
-        Err(e) => fail(failure(&e)),
-    }
+    pdf.finish().map(|bytes| (bytes, untexted)).map_err(|e| failure(&e))
 }
 
 /// A laid-out page's furniture, as artifacts: the short rule above each column's footnotes, and
