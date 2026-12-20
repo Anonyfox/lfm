@@ -44,11 +44,16 @@ struct BlurData {
 /// # Allocations
 ///
 /// This method will allocate a 2x `src` buffer.
+/// lfm: the four channels blurred side by side, four rows at once along rows, and the vertical
+/// pass row by row, instead of one channel after another, row after row and column by column: a
+/// channel's sums form a chain, each step waiting on the one before, and reading down a column
+/// jumps a whole row in memory at every pixel. Every
+/// value goes through the same operations in the same order as in resvg, so the pixels are
+/// identical.
 pub fn apply(sigma_x: f64, sigma_y: f64, src: ImageRefMut) {
-    let buf_size = (src.width * src.height) as usize;
-    let mut buf = vec![0.0; buf_size];
-    let buf = &mut buf;
-
+    if src.data.is_empty() {
+        return;
+    }
     let d = BlurData {
         width: src.width as usize,
         height: src.height as usize,
@@ -57,47 +62,60 @@ pub fn apply(sigma_x: f64, sigma_y: f64, src: ImageRefMut) {
         steps: 4,
     };
 
-    let data = bytemuck::cast_slice_mut(src.data);
-    gaussian_channel(data, &d, 0, buf);
-    gaussian_channel(data, &d, 1, buf);
-    gaussian_channel(data, &d, 2, buf);
-    gaussian_channel(data, &d, 3, buf);
-}
+    let mut buf: Vec<[f64; 4]> = src
+        .data
+        .iter()
+        .map(|p| [p.r as f64 / 255.0, p.g as f64 / 255.0, p.b as f64 / 255.0, p.a as f64 / 255.0])
+        .collect();
 
-fn gaussian_channel(data: &mut [u8], d: &BlurData, channel: usize, buf: &mut [f64]) {
-    for i in 0..data.len() / 4 {
-        buf[i] = data[i * 4 + channel] as f64 / 255.0;
-    }
+    let post_scale = gaussianiir2d(&d, &mut buf);
 
-    gaussianiir2d(d, buf);
-
-    for i in 0..data.len() / 4 {
-        data[i * 4 + channel] = (buf[i] * 255.0) as u8;
+    for (p, v) in src.data.iter_mut().zip(&buf) {
+        let c = |c: f64| (c * post_scale * 255.0) as u8;
+        *p = rgb::RGBA8 { r: c(v[0]), g: c(v[1]), b: c(v[2]), a: c(v[3]) };
     }
 }
 
-fn gaussianiir2d(d: &BlurData, buf: &mut [f64]) {
-    // Filter horizontally along each row.
+/// `to += dnu * from`, per channel.
+#[inline(always)]
+fn feed(to: &mut [f64; 4], from: &[f64; 4], dnu: f64) {
+    for c in 0..4 {
+        to[c] += dnu * from[c];
+    }
+}
+
+/// Runs the cascade along `K` consecutive rows of `w` values at once: each row is a chain of
+/// sums, and side by side they keep the processor busy while each waits on its last step.
+#[inline(always)]
+fn along_rows<const K: usize>(rows: &mut [[f64; 4]], w: usize, steps: usize, dnu: f64) {
+    for _ in 0..steps {
+        for x in 1..w {
+            for k in 0..K {
+                let (done, rest) = rows.split_at_mut(k * w + x);
+                feed(&mut rest[0], &done[k * w + x - 1], dnu);
+            }
+        }
+        for x in (1..w).rev() {
+            for k in 0..K {
+                let (head, tail) = rows.split_at_mut(k * w + x);
+                feed(&mut head[k * w + x - 1], &tail[0], dnu);
+            }
+        }
+    }
+}
+
+/// Runs the cascade along rows, then along columns, and returns the scale every value is
+/// multiplied by after.
+fn gaussianiir2d(d: &BlurData, buf: &mut [[f64; 4]]) -> f64 {
     let (lambda_x, dnu_x) = if d.sigma_x > 0.0 {
         let (lambda, dnu) = gen_coefficients(d.sigma_x, d.steps);
 
-        for y in 0..d.height {
-            for _ in 0..d.steps {
-                let idx = d.width * y;
-
-                // Filter rightwards.
-                for x in 1..d.width {
-                    buf[idx + x] += dnu * buf[idx + x - 1];
-                }
-
-                let mut x = d.width - 1;
-
-                // Filter leftwards.
-                while x > 0 {
-                    buf[idx + x - 1] += dnu * buf[idx + x];
-                    x -= 1;
-                }
-            }
+        let mut rows = buf.chunks_exact_mut(4 * d.width);
+        for four in &mut rows {
+            along_rows::<4>(four, d.width, d.steps, dnu);
+        }
+        for one in rows.into_remainder().chunks_exact_mut(d.width) {
+            along_rows::<1>(one, d.width, d.steps, dnu);
         }
 
         (lambda, dnu)
@@ -105,26 +123,20 @@ fn gaussianiir2d(d: &BlurData, buf: &mut [f64]) {
         (1.0, 1.0)
     };
 
-    // Filter vertically along each column.
     let (lambda_y, dnu_y) = if d.sigma_y > 0.0 {
         let (lambda, dnu) = gen_coefficients(d.sigma_y, d.steps);
-        for x in 0..d.width {
-            for _ in 0..d.steps {
-                let idx = x;
-
-                // Filter downwards.
-                let mut y = d.width;
-                while y < buf.len() {
-                    buf[idx + y] += dnu * buf[idx + y - d.width];
-                    y += d.width;
+        let w = d.width;
+        for _ in 0..d.steps {
+            for y in 1..d.height {
+                let (done, rest) = buf.split_at_mut(y * w);
+                for (to, from) in rest[..w].iter_mut().zip(&done[(y - 1) * w..]) {
+                    feed(to, from, dnu);
                 }
-
-                y = buf.len() - d.width;
-
-                // Filter upwards.
-                while y > 0 {
-                    buf[idx + y - d.width] += dnu * buf[idx + y];
-                    y -= d.width;
+            }
+            for y in (1..d.height).rev() {
+                let (head, tail) = buf.split_at_mut(y * w);
+                for (to, from) in head[(y - 1) * w..].iter_mut().zip(&tail[..w]) {
+                    feed(to, from, dnu);
                 }
             }
         }
@@ -134,9 +146,7 @@ fn gaussianiir2d(d: &BlurData, buf: &mut [f64]) {
         (1.0, 1.0)
     };
 
-    let post_scale =
-        ((dnu_x * dnu_y).sqrt() / (lambda_x * lambda_y).sqrt()).powi(2 * d.steps as i32);
-    buf.iter_mut().for_each(|v| *v *= post_scale);
+    ((dnu_x * dnu_y).sqrt() / (lambda_x * lambda_y).sqrt()).powi(2 * d.steps as i32)
 }
 
 fn gen_coefficients(sigma: f64, steps: usize) -> (f64, f64) {

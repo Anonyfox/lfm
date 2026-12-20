@@ -26,6 +26,26 @@ fn css_filter_functions_paint() {
     assert!(px(60, 140)[1] < 60, "{:?}", px(60, 140));
 }
 
+/// Blurs paint the same pixels they always did: a digest of every pixel of small and large CSS
+/// blurs, pinned from resvg's own passes (lfm runs them row by row, several rows and channels at
+/// once, the same sums in the same order; 1px takes the small-blur path, 3px and 30px the box one).
+#[test]
+fn blurs_paint_the_pixels_they_always_did() {
+    let (_, px) = shot(r#"<!doctype html><body style="margin:0;background:#fff">
+        <div style="position:absolute;left:10px;top:10px;width:60px;height:50px;background:linear-gradient(45deg,#f00,#0af);filter:blur(3px)"></div>
+        <div style="position:absolute;left:90px;top:20px;width:90px;height:90px;border-radius:50%;background:#0af;filter:blur(30px)"></div>
+        <div style="position:absolute;left:20px;top:80px;width:50px;height:20px;background:#a0f;filter:blur(1px)"></div>"#, 200, 140);
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for y in 0..140 {
+        for x in 0..200 {
+            for c in px(x, y) {
+                h = (h ^ c as u64).wrapping_mul(0x100_0000_01b3);
+            }
+        }
+    }
+    assert_eq!(h, 0x4c09_a119_2fed_f580, "digest {h:#018x}");
+}
+
 #[test]
 fn an_svg_filter_a_css_url_names_paints_and_a_missing_one_leaves_the_box_as_it_is() {
     let (_, px) = shot(r##"<!doctype html><body style="margin:0;background:#fff">

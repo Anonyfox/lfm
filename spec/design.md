@@ -5181,7 +5181,14 @@ its end is broken again narrower by the hyphen (text beside floats keeps Parley'
   `queries/values.rs`, `servo/media_features.rs`): container queries, `:has()`, `:nth-child(of)`,
   `@property`, `@scope`, `@starting-style`, subgrid parsing; media features Servo builds answer.
 - **Filters** (stylo `values/*/effects.rs`): `filter: url()` kept in Servo builds, so the checks see
-  it.
+  it. resvg `filter/box_blur.rs` (resvg is vendored too, its filters public): the vertical pass of
+  a blur runs row by row with a running sum per column, where upstream walks each column and jumps
+  a row in memory at every pixel, and the horizontal pass blurs two rows at once, so their running
+  sums overlap in the processor; the same integer sums rounded the same way, so the same pixels
+  (a pinned digest in `effects/tests.rs`), and a large `filter: blur()` paints in about half the
+  time. `filter/iir_blur.rs`, the blur under a 2 px deviation, likewise: the four channels side by
+  side, four rows at once, the vertical pass row by row; every value takes the same floating-point
+  steps in the same order, so the same pixels, about ten times faster.
 
 Rule: the default path links everything statically. We decide case by case: link the proven native
 library, write it in OCaml when it is small and central, or engineer the browser-grade part ourselves.

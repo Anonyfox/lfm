@@ -158,11 +158,15 @@ let%test "gradient text and glows read what renders" =
   && quiet "<style>h1{background:linear-gradient(#fff,#eee)}</style><h1>Solid</h1>"
        "design.gradient-text"
   && says
-       "<style>.o{width:300px;height:300px;border-radius:50%;filter:blur(80px);background:#0af}</style><div \
+       "<style>.o{width:40px;height:40px;border-radius:50%;filter:blur(24px);background:#0af}</style><div \
         class=o></div><div class=o></div>"
        "design.glow" "2 heavily blurred"
   && quiet
-       "<style>.o{width:300px;height:300px;filter:blur(80px)}</style><div class=o></div><div \
+       "<style>.o{width:40px;height:40px;border-radius:50%;filter:blur(23px);background:#0af}</style><div \
+        class=o></div><div class=o></div>"
+       "design.glow"
+  && quiet
+       "<style>.o{width:40px;height:40px;filter:blur(24px)}</style><div class=o></div><div \
         class=o></div>"
        "design.glow"
   && says "<style>.g{box-shadow:0 0 30px #22d3ee}</style><p class=g>a<p class=g>b<p class=g>c"
@@ -171,10 +175,10 @@ let%test "gradient text and glows read what renders" =
 
 let%test "glass, stock shadows and side stripes count elements, not rules" =
   says
-    "<style>.a{backdrop-filter:blur(8px)}</style><div class=a>1</div><div class=a>2</div><div \
+    "<style>.a{backdrop-filter:blur(1px)}</style><div class=a>1</div><div class=a>2</div><div \
      class=a>3</div>"
     "design.glass" "3 separate elements"
-  && quiet "<style>.a{backdrop-filter:blur(8px)}</style><nav class=a>1</nav><div class=a>2</div>"
+  && quiet "<style>.a{backdrop-filter:blur(1px)}</style><nav class=a>1</nav><div class=a>2</div>"
        "design.glass"
   && says
        "<style>.c{box-shadow:0 0 #0000,0 0 #0000,0 10px 15px -3px rgb(0 0 0/.1),0 4px 6px -4px \
@@ -353,7 +357,7 @@ let%test "defaults: weak signals add up; reasons are counted; turned-off rules d
 
 let%test "pseudo-elements: orbs, glows and arrows drawn without markup count as markup's" =
   says
-    "<style>section::before{content:'';display:block;width:300px;height:300px;border-radius:50%;filter:blur(80px);background:#7c3aed}</style><section>a</section><section>b</section>"
+    "<style>section::before{content:'';display:block;width:40px;height:40px;border-radius:50%;filter:blur(24px);background:#7c3aed}</style><section>a</section><section>b</section>"
     "design.glow" "2 heavily blurred"
   && says
        "<style>p::after{content:'';display:block;width:10px;height:10px;box-shadow:0 0 40px \
