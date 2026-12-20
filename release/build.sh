@@ -87,7 +87,12 @@ darwin() {
   [ "$minos" = 13.0 ] || die "the macOS binary needs macOS $minos, not 13.0"
   local version
   version="$(capture "the macOS binary did not report its version" version_of "$bin")"
-  pack "$bin" "lfm-$version-darwin-$host_arch"
+  # Stripped, as the Linux binary is: the symbol table only names functions for a debugger (a fifth
+  # of the file), while OCaml's backtraces read its own tables. strip signs the result again.
+  local out="$dist/.lfm-darwin-$host_arch"
+  rm -f "$out"; cleanup+=("$out")
+  strip -o "$out" "$bin" && codesign -v "$out" || die "the stripped macOS binary is not signed"
+  pack "$out" "lfm-$version-darwin-$host_arch"
 }
 
 linux() { # <arm64|amd64>
