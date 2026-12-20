@@ -26,6 +26,9 @@ jobs:
     # GitHub dropped them after a week unused) builds the native archives and the OCaml switch first,
     # about 25 minutes. Each saves its cache as soon as it is built, so a cold run is paid once.
     timeout-minutes: 45
+    # Dune's shared cache, for user rules too (the native archives' copy, the oracles): kept below.
+    env:
+      DUNE_CACHE: enabled
     steps:
       - uses: actions/checkout@v4
         with:
@@ -108,8 +111,15 @@ jobs:
         with:
           ocaml-compiler: 5.4.1
           cache: false
-          dune-cache: true
           opam-pin: false
+      # Dune's cache, kept here rather than by setup-ocaml, which saves it only when the whole job
+      # passed: a red test would otherwise cost the next run the full build. Saved at the end of
+      # every run (trimmed), restored from the newest.
+      - uses: actions/cache/restore@v4
+        with:
+          path: ~/.cache/dune
+          key: dune-${{ runner.os }}-${{ runner.arch }}-5.4.1-${{ github.run_id }}
+          restore-keys: dune-${{ runner.os }}-${{ runner.arch }}-5.4.1-
       - if: steps.opam.outputs.cache-hit != 'true'
         run: |
           opam install . --deps-only --with-test --yes
@@ -121,6 +131,10 @@ jobs:
             ~/.opam
             _opam
           key: opam-${{ runner.os }}-${{ runner.arch }}-5.4.1-${{ hashFiles('lfm.opam') }}-test-ocamlformat0.29.0
+      # xmllint: the EPUB tests read every chapter with libxml2's own parser, as an outside reader
+      # would (macOS ships it; Ubuntu's runner image does not).
+      - name: Test tools
+        run: sudo apt-get install -y --no-install-recommends libxml2-utils
       # The test oracles (MiniJinja, rdocx) build offline from their own lock files, apart from the
       # engine's: their crates are fetched here, whatever the caches above restored.
       - name: Fetch the test oracles' crates
@@ -144,6 +158,13 @@ jobs:
       # test/e2e (in dune test) covers install.sh as a user; this is what needs root.
       - name: install.sh as root
         run: sh scripts/install-test.sh "$PWD/_build-release/default/bin/main.exe"
+      - if: always()
+        run: opam exec -- dune cache trim --size=2GB
+      - if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.cache/dune
+          key: dune-${{ runner.os }}-${{ runner.arch }}-5.4.1-${{ github.run_id }}
 
   # The engines' own unit tests (frames, paths, the JPEG header, the memory budget), beside the check
   # so they add nothing to its time.
