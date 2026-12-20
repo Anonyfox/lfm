@@ -14,14 +14,21 @@
  (modules corpus)
  (libraries unix lfm_base lfm_lang lfm_compile lfm_native lfm_train))
 
-; generate and pages call an LLM through chatoyant, Anonyfox's SDK, which is pinned on the machines
-; that run them and published nowhere: elsewhere (CI) they are skipped, not failed.
+; generate and pages call an LLM through chatoyant, Anonyfox's SDK, pinned on the machines that run
+; them and published nowhere: elsewhere (CI, a fresh clone) each builds as a stub that says so.
 
 (executable
  (name generate)
- (optional)
  (modules generate)
- (libraries lfm_base lfm_lang chatoyant eio_main))
+ (libraries
+  lfm_base
+  lfm_lang
+  eio_main
+  (select
+   generate.ml
+   from
+   (chatoyant -> generate.llm.ml)
+   (-> generate.none.ml))))
 
 (executable
  (name train)
@@ -40,7 +47,6 @@
 
 (executable
  (name pages)
- (optional)
  (modules pages)
  (libraries
   unix
@@ -49,9 +55,13 @@
   lfm_native
   lfm_compile
   lfm_train
-  chatoyant
   eio
-  eio_main))
+  eio_main
+  (select
+   pages.ml
+   from
+   (chatoyant -> pages.llm.ml)
+   (-> pages.none.ml))))
 
 (executable
  (name design_train)

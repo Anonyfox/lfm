@@ -97,7 +97,7 @@ The visual twin of copy.machine: does the page look like what generators produce
 - **Model**: one logistic model over standardized features, fitted with every source group held out
   in turn (`train/design_train.ml`), `--write` for `lib/check/design_machine_model.ml` and
   `train/design-report.md`. Threshold: at most 1 % of unseen human pages above it.
-- **Corpora** (`train/pages.ml`, never shipped): human pages are 2019 Wayback snapshots
+- **Corpora** (`train/pages.llm.ml`, never shipped): human pages are 2019 Wayback snapshots
   (`id_` URLs, raw bytes) of the home pages of domains in the C4 sample, with their CSS and images,
   stored as `page.html` plus files, each domain a group; the owner's horizon pages as a check set.
   Generated pages: about 120 single-file landing pages from two OpenAI models over lfm's genres and
@@ -323,7 +323,7 @@ never read either, are gone.
 - **Left out, on evidence**: media share (the generated pages had none, so it would have learned
   that pictures are human), page length and section count (they tell a genre, long 2019 home
   pages against landing pages, not a generator).
-- **Corpus** (`train/pages.ml`, `manifest-pages.jsonl`): human pages are Design2Code's 484
+- **Corpus** (`train/pages.llm.ml`, `manifest-pages.jsonl`): human pages are Design2Code's 484
   pages from C4's 2019 crawl (SALT-NLP/Design2Code-hf, ODC-By, approved by the owner when the
   Wayback Machine throttled the fetch to some twenty pages an hour), 55 Wayback snapshots of the
   same C4 domains' 2019 home pages (HTML and stylesheets only: what the style call reads), and the
