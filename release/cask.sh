@@ -7,7 +7,7 @@
 set -euo pipefail
 die() { printf 'cask: %s\n' "$*" >&2; exit 1; }
 tag="${1:-}"; sums="${2:-}"
-[ -n "$tag" ] && [ -f "$sums" ] || die "usage: release/cask.sh <tag> <checksums.txt>"
+if [ -z "$tag" ] || [ ! -f "$sums" ]; then die "usage: release/cask.sh <tag> <checksums.txt>"; fi
 v="${tag#v}"
 case "$v" in [0-9]*.[0-9]*.[0-9]*) ;; *) die "$tag is no vX.Y.Z tag" ;; esac
 
