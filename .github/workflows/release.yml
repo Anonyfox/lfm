@@ -83,7 +83,8 @@ jobs:
           persist-credentials: false
       # The native archives' inputs and the image that pins the toolchains: the same hash, the same
       # archive key inside the container (release/build.sh copies them in and back out).
-      - uses: actions/cache@v4
+      - id: native
+        uses: actions/cache/restore@v4
         with:
           path: ${{ runner.temp }}/native
           key: native-release-linux-${{ matrix.arch }}-${{ hashFiles('native/ensure.sh', 'lib/base/lfm_fs_platform.c', 'native/rust/**', 'native/go/**', 'release/linux.Dockerfile') }}
@@ -91,6 +92,16 @@ jobs:
         env:
           ARCH: ${{ matrix.arch }}
           LFM_NATIVE_CACHE: ${{ runner.temp }}/native
+      # Saved whether or not the rest passed (the run on Debian and Alpine comes after the archives
+      # are out), so a rerun skips the native build; only when there are archives to save.
+      - id: built
+        if: always() && steps.native.outputs.cache-hit != 'true'
+        run: if [ -n "$(ls -A "$RUNNER_TEMP/native" 2>/dev/null)" ]; then echo "save=true" >> "$GITHUB_OUTPUT"; fi
+      - if: always() && steps.built.outputs.save == 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/native
+          key: native-release-linux-${{ matrix.arch }}-${{ hashFiles('native/ensure.sh', 'lib/base/lfm_fs_platform.c', 'native/rust/**', 'native/go/**', 'release/linux.Dockerfile') }}
       - uses: actions/upload-artifact@v4
         with:
           name: dist-linux-${{ matrix.arch }}
@@ -150,13 +161,22 @@ jobs:
         run: echo "key=$(bash native/ensure.sh --key)" >> "$GITHUB_OUTPUT"
         env:
           LFM_NATIVE_PROFILE: release
-      - uses: actions/cache@v4
+      - id: archives
+        uses: actions/cache/restore@v4
         with:
           path: |
             native/_prebuilt/*-darwin-*
             !native/_prebuilt/cargo-target-*
           key: native-release-darwin-${{ runner.arch }}-${{ steps.native.outputs.key }}
       - run: release/build.sh darwin
+      # Saved whether or not the binary's checks passed, so a rerun skips the native build.
+      - if: always() && steps.archives.outputs.cache-hit != 'true' && hashFiles('native/_prebuilt/*-darwin-*/liblfm_rs.a') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            native/_prebuilt/*-darwin-*
+            !native/_prebuilt/cargo-target-*
+          key: native-release-darwin-${{ runner.arch }}-${{ steps.native.outputs.key }}
       - uses: actions/upload-artifact@v4
         with:
           name: dist-${{ matrix.runner }}

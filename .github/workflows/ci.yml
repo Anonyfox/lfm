@@ -22,7 +22,10 @@ concurrency:
 jobs:
   check:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    # A hang guard, not the time budget: a warm run takes minutes, a cold one (no cache yet, or
+    # GitHub dropped them after a week unused) builds the native archives and the OCaml switch first,
+    # about 25 minutes. Each saves its cache as soon as it is built, so a cold run is paid once.
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
         with:
@@ -41,7 +44,8 @@ jobs:
       - id: key
         run: echo "key=$(bash native/ensure.sh --key)" >> "$GITHUB_OUTPUT"
       - name: Native archives (once per version key)
-        uses: actions/cache@v4
+        id: native
+        uses: actions/cache/restore@v4
         with:
           path: |
             native/_prebuilt/*-linux-*
@@ -74,6 +78,14 @@ jobs:
         run: bash native/ensure.sh
         env:
           CARGO_INCREMENTAL: "0"
+      # Saved now, not when the job ends: a later failure keeps what this build took.
+      - if: steps.native.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            native/_prebuilt/*-linux-*
+            !native/_prebuilt/cargo-target-*
+          key: native-${{ runner.os }}-${{ steps.key.outputs.key }}
       - if: steps.archives.outputs.ready != 'true' && steps.cargo.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
