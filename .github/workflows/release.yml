@@ -73,7 +73,9 @@ jobs:
           - { arch: amd64, runner: ubuntu-24.04 }
           - { arch: arm64, runner: ubuntu-24.04-arm }
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 60
+    # A cold run: the toolchain image, every crate and the whole-program link (about 18 minutes and
+    # 5.4 GB at most on an M-series Mac under load, measured 2026-12-20).
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
         with:
