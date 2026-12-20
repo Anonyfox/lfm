@@ -88,7 +88,7 @@ const PHONE_WIDTH: f64 = 412.0;
 const LAZY_MARGIN: f64 = 2500.0;
 
 use crate::script::Run;
-use crate::style::{client_rect, MemNet};
+use crate::style::{client_rect_in, MemNet, Places};
 use blitz_dom::{local_name, BaseDocument, LocalName, NodeId};
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -232,6 +232,8 @@ pub(crate) fn media_matches(query: &str) -> bool {
 
 /// The page's first load as the driver takes it, and the layout shift lfm measures itself.
 pub(crate) fn model(doc: &BaseDocument, ids: &[NodeId], html: &str, base: &str, net: &MemNet, phone: [u32; 2]) -> Value {
+    // Every rect below is of this document as it is: each containing block placed once.
+    let mut places = Places::default();
     let base_url = url::Url::parse(base).ok();
     let abs = |u: &str| base_url.as_ref().and_then(|b| b.join(u).ok()).map(|u| u.to_string()).unwrap_or_else(|| u.to_string());
     let (vw, vh) = (phone[0] as f64, phone[1] as f64);
@@ -291,7 +293,7 @@ pub(crate) fn model(doc: &BaseDocument, ids: &[NodeId], html: &str, base: &str, 
                 reqs.add(net, url, "Script", if blocking || module { "High" } else { "Low" }, blocking, "parser", None, json!({"evalMs": bytes as f64 / 1024.0 * COMPILE_MS_PER_KB, "async": async_, "node": n.as_u64()}));
             }
             "img" | "video" if rendered(n) => {
-                let r = client_rect(doc, n).unwrap_or([0.0; 4]);
+                let r = client_rect_in(doc, n, &mut places).unwrap_or([0.0; 4]);
                 let lazy = attr(n, "loading").as_deref() == Some("lazy");
                 if lazy && r[1] > vh + LAZY_MARGIN { continue; }
                 let url = if name == "video" { attr(n, "poster") } else {
@@ -322,7 +324,7 @@ pub(crate) fn model(doc: &BaseDocument, ids: &[NodeId], html: &str, base: &str, 
                 for part in bg.split("url(").skip(1) {
                     let u = part.split(')').next().unwrap_or("").trim().trim_matches(['"', '\'']);
                     if u.is_empty() || u.starts_with("data:") { continue; }
-                    let r = client_rect(doc, n).unwrap_or([0.0; 4]);
+                    let r = client_rect_in(doc, n, &mut places).unwrap_or([0.0; 4]);
                     let k = reqs.add(net, abs(u), "Image", "Low", false, "layout", first_css.clone(), json!({}));
                     let visible = ((r[0] + r[2]).min(vw) - r[0].max(0.0)).max(0.0) * ((r[1] + r[3]).min(vh) - r[1].max(0.0)).max(0.0);
                     if visible > 0.0 { images_in_view.push((k, visible)); }
@@ -353,7 +355,7 @@ pub(crate) fn model(doc: &BaseDocument, ids: &[NodeId], html: &str, base: &str, 
     for &n in ids {
         let Some(x) = doc.get_node(n) else { continue };
         if !rendered(n) || !x.children.iter().any(|&c| doc.get_node(c).and_then(|c| c.text_data()).is_some_and(|t| !t.content.trim().is_empty())) { continue; }
-        let r = client_rect(doc, n).unwrap_or([0.0; 4]);
+        let r = client_rect_in(doc, n, &mut places).unwrap_or([0.0; 4]);
         let area = ((r[0] + r[2]).min(vw) - r[0].max(0.0)).max(0.0) * ((r[1] + r[3]).min(vh) - r[1].max(0.0)).max(0.0);
         if area <= 0.0 { continue; }
         let family = x.primary_styles().map(|s| s.computed_value_to_string(style::properties::PropertyDeclarationId::Longhand(style::properties::LonghandId::FontFamily))).unwrap_or_default();
@@ -383,6 +385,7 @@ pub(crate) fn model(doc: &BaseDocument, ids: &[NodeId], html: &str, base: &str, 
 /// The layout shift of images without a size of their own on the phone's first screen: when one
 /// arrives, what follows it on the screen moves down by its height (Chrome's score of that shift).
 pub(crate) fn unsized_shift(doc: &BaseDocument, ids: &[NodeId], phone: [u32; 2]) -> f64 {
+    let mut places = Places::default();
     use style::properties::{LonghandId, PropertyDeclarationId};
     let (vw, vh) = (phone[0] as f64, phone[1] as f64);
     let mut score = 0.0;
@@ -395,7 +398,7 @@ pub(crate) fn unsized_shift(doc: &BaseDocument, ids: &[NodeId], phone: [u32; 2])
         let sized = e.attr(local_name!("width")).is_some() && e.attr(local_name!("height")).is_some();
         let get = |p: LonghandId| st.computed_value_to_string(PropertyDeclarationId::Longhand(p));
         if sized || get(LonghandId::AspectRatio) != "auto" || get(LonghandId::Height) != "auto" { continue; }
-        let Some([_, y, _, h]) = client_rect(doc, n) else { continue };
+        let Some([_, y, _, h]) = client_rect_in(doc, n, &mut places) else { continue };
         if y >= vh || h <= 0.0 { continue; }
         // What below it shows on the screen, moved by its height.
         let below = (vh - (y + h).max(0.0)).max(0.0);

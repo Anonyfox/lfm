@@ -560,27 +560,36 @@ fn place3(doc: &BaseDocument, id: NodeId, memo: &mut Places) -> Placed {
 
 /// Each node's map from its own box to the page, as [placed] computes it, by the node's slot (the
 /// id's low 32 bits; a document numbers its slots densely), with the id to tell a reused slot.
-#[derive(Default)]
-pub(crate) struct Places(Vec<Option<(NodeId, Placed)>>);
+/// One for many rects of a document; a single rect walks its containing blocks and keeps nothing
+/// ([Places::none]), since a table as long as the document would cost more than the walk.
+pub(crate) struct Places { slots: Vec<Option<(NodeId, Placed)>>, keep: bool }
+
+impl Default for Places {
+    fn default() -> Self { Places { slots: Vec::new(), keep: true } }
+}
 
 impl Places {
+    fn none() -> Self { Places { slots: Vec::new(), keep: false } }
     fn get(&self, id: NodeId) -> Option<Placed> {
-        match self.0.get(id.as_u64() as u32 as usize) { Some(Some((n, p))) if *n == id => Some(p.clone()), _ => None }
+        match self.slots.get(id.as_u64() as u32 as usize) { Some(Some((n, p))) if *n == id => Some(p.clone()), _ => None }
     }
     fn insert(&mut self, id: NodeId, p: Placed) {
+        if !self.keep { return; }
         let i = id.as_u64() as u32 as usize;
-        if i >= self.0.len() { self.0.resize(i + 1, None); }
-        self.0[i] = Some((id, p));
+        if i >= self.slots.len() { self.slots.resize(i + 1, None); }
+        self.slots[i] = Some((id, p));
     }
 }
 
 /// The box `getBoundingClientRect` answers for a node, as the page is scrolled now: Blitz's own
 /// rect (an inline element's line fragments united), or, under a transform, the transformed box.
+/// For many nodes of one document as it is, [client_rect_in] with one [Places] places each
+/// containing block once.
 pub(crate) fn client_rect(doc: &BaseDocument, id: NodeId) -> Option<[f64; 4]> {
-    client_rect_in(doc, id, &mut Places::default())
+    client_rect_in(doc, id, &mut Places::none())
 }
 
-/// [client_rect] for many nodes of one document as it is now: each containing block placed once.
+/// [client_rect] with the placements kept in `memo`, for many nodes of one document as it is now.
 pub(crate) fn client_rect_in(doc: &BaseDocument, id: NodeId, memo: &mut Places) -> Option<[f64; 4]> {
     let node = doc.get_node(id)?;
     let size = node.final_layout().size;
