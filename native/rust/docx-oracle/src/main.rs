@@ -7,6 +7,10 @@ use std::io::{self, BufRead, Write};
 fn main() -> io::Result<()> {
     let mut out = io::stdout().lock();
     for path in io::stdin().lock().lines() {
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "a test tool outside lfm: its input is the file a test names"
+        )]
         let bytes = std::fs::read(path?)?;
         let answer = match rdocx::Document::from_bytes(&bytes) {
             Ok(document) => json!({ "text": document.text() }),
