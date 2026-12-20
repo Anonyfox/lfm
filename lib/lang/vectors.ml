@@ -61,13 +61,13 @@ let add2 ~lang a wa b wb i =
       let base = t.offset + (i * dim) and ka = wa /. t.scale and kb = wb /. t.scale in
       for j = 0 to dim - 1 do
         let x = float_of_int (Char.code (String.unsafe_get t.codes (base + j)) - 128) in
-        a.(j) <- a.(j) +. (ka *. x);
-        b.(j) <- b.(j) +. (kb *. x)
+        a.(j) <- Float.fma ka x a.(j);
+        b.(j) <- Float.fma kb x b.(j)
       done
 
 let unit acc =
   let n = ref 0. in
-  Array.iter (fun x -> n := !n +. (x *. x)) acc;
+  Array.iter (fun x -> n := Float.fma x x !n) acc;
   if !n = 0. then None
   else
     let n = sqrt !n in
@@ -97,7 +97,7 @@ let%fixture mean ~lang words =
                 let weight = 1e-4 /. (1e-4 +. p) in
                 let v = row t i in
                 any := true;
-                Array.iteri (fun j x -> acc.(j) <- acc.(j) +. (weight *. x)) v)
+                Array.iteri (fun j x -> acc.(j) <- Float.fma weight x acc.(j)) v)
         words;
       if not !any then None
       else

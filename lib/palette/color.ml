@@ -4,13 +4,13 @@ type t = { l : float; a : float; b : float; alpha : float }
 let of_srgb r g b alpha =
   let lin c = if c <= 0.04045 then c /. 12.92 else Float.pow ((c +. 0.055) /. 1.055) 2.4 in
   let r = lin r and g = lin g and b = lin b in
-  let l = Float.cbrt ((0.4122214708 *. r) +. (0.5363325363 *. g) +. (0.0514459929 *. b)) in
-  let m = Float.cbrt ((0.2119034982 *. r) +. (0.6806995451 *. g) +. (0.1073969566 *. b)) in
-  let s = Float.cbrt ((0.0883024619 *. r) +. (0.2817188376 *. g) +. (0.6299787005 *. b)) in
+  let l = Float.cbrt (Float.fma 0.0514459929 b (Float.fma 0.5363325363 g (0.4122214708 *. r))) in
+  let m = Float.cbrt (Float.fma 0.1073969566 b (Float.fma 0.6806995451 g (0.2119034982 *. r))) in
+  let s = Float.cbrt (Float.fma 0.6299787005 b (Float.fma 0.2817188376 g (0.0883024619 *. r))) in
   {
-    l = (0.2104542553 *. l) +. (0.7936177850 *. m) -. (0.0040720468 *. s);
-    a = (1.9779984951 *. l) -. (2.4285922050 *. m) +. (0.4505937099 *. s);
-    b = (0.0259040371 *. l) +. (0.7827717662 *. m) -. (0.8086757660 *. s);
+    l = Float.fma (-0.0040720468) s (Float.fma 0.7936177850 m (0.2104542553 *. l));
+    a = Float.fma 0.4505937099 s (Float.fma (-2.4285922050) m (1.9779984951 *. l));
+    b = Float.fma (-0.8086757660) s (Float.fma 0.7827717662 m (0.0259040371 *. l));
     alpha;
   }
 
@@ -22,37 +22,35 @@ let hue c =
   if h < 0. then h +. 360. else h
 
 let distance x y =
-  Float.sqrt
-    (((x.l -. y.l) *. (x.l -. y.l))
-    +. ((x.a -. y.a) *. (x.a -. y.a))
-    +. ((x.b -. y.b) *. (x.b -. y.b)))
+  let dl = x.l -. y.l and da = x.a -. y.a and db = x.b -. y.b in
+  Float.sqrt (Float.fma db db (Float.fma da da (dl *. dl)))
 
 let over c backdrop =
   if c.alpha >= 1. then c
   else
     let k = c.alpha in
-    let mix x y = (x *. k) +. (y *. (1. -. k)) in
+    let mix x y = Float.fma y (1. -. k) (x *. k) in
     { l = mix c.l backdrop.l; a = mix c.a backdrop.a; b = mix c.b backdrop.b; alpha = 1. }
 
 let linear c =
-  let l = c.l +. (0.3963377774 *. c.a) +. (0.2158037573 *. c.b) in
-  let m = c.l -. (0.1055613458 *. c.a) -. (0.0638541728 *. c.b) in
-  let s = c.l -. (0.0894841775 *. c.a) -. (1.2914855480 *. c.b) in
+  let l = Float.fma 0.2158037573 c.b (Float.fma 0.3963377774 c.a c.l) in
+  let m = Float.fma (-0.0638541728) c.b (Float.fma (-0.1055613458) c.a c.l) in
+  let s = Float.fma (-1.2914855480) c.b (Float.fma (-0.0894841775) c.a c.l) in
   let l = l *. l *. l and m = m *. m *. m and s = s *. s *. s in
-  ( (4.0767416621 *. l) -. (3.3077115913 *. m) +. (0.2309699292 *. s),
-    (-1.2684380046 *. l) +. (2.6097574011 *. m) -. (0.3413193965 *. s),
-    (-0.0041960863 *. l) -. (0.7034186147 *. m) +. (1.7076147010 *. s) )
+  ( Float.fma 0.2309699292 s (Float.fma (-3.3077115913) m (4.0767416621 *. l)),
+    Float.fma (-0.3413193965) s (Float.fma 2.6097574011 m (-1.2684380046 *. l)),
+    Float.fma 1.7076147010 s (Float.fma (-0.7034186147) m (-0.0041960863 *. l)) )
 
 (* [linear]'s arithmetic written out, so no tuple of floats is made for it. *)
 let luminance c =
-  let l = c.l +. (0.3963377774 *. c.a) +. (0.2158037573 *. c.b) in
-  let m = c.l -. (0.1055613458 *. c.a) -. (0.0638541728 *. c.b) in
-  let s = c.l -. (0.0894841775 *. c.a) -. (1.2914855480 *. c.b) in
+  let l = Float.fma 0.2158037573 c.b (Float.fma 0.3963377774 c.a c.l) in
+  let m = Float.fma (-0.0638541728) c.b (Float.fma (-0.1055613458) c.a c.l) in
+  let s = Float.fma (-1.2914855480) c.b (Float.fma (-0.0894841775) c.a c.l) in
   let l = l *. l *. l and m = m *. m *. m and s = s *. s *. s in
   let clamp v = Float.max 0. (Float.min 1. v) in
-  (0.2126 *. clamp ((4.0767416621 *. l) -. (3.3077115913 *. m) +. (0.2309699292 *. s)))
-  +. (0.7152 *. clamp ((-1.2684380046 *. l) +. (2.6097574011 *. m) -. (0.3413193965 *. s)))
-  +. (0.0722 *. clamp ((-0.0041960863 *. l) -. (0.7034186147 *. m) +. (1.7076147010 *. s)))
+  (0.2126 *. clamp (Float.fma 0.2309699292 s (Float.fma (-3.3077115913) m (4.0767416621 *. l))))
+  +. (0.7152 *. clamp (Float.fma (-0.3413193965) s (Float.fma 2.6097574011 m (-1.2684380046 *. l))))
+  +. (0.0722 *. clamp (Float.fma 1.7076147010 s (Float.fma (-0.7034186147) m (-0.0041960863 *. l))))
 
 let ratio x y =
   let hi = Float.max x y and lo = Float.min x y in

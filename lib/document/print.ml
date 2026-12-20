@@ -320,7 +320,7 @@ let rec blocks c b ~width (bs : M.block list) =
                (fun i col ->
                  let share = if i < Array.length shares then shares.(i) else 0. in
                  (* The last column has no gutter at its right. *)
-                 let inner = (width *. share) -. if i = last then 0. else gutter in
+                 let inner = Float.fma width share (-.(if i = last then 0. else gutter)) in
                  add "<td>";
                  blocks c b ~width:inner col;
                  add "</td>")
@@ -340,7 +340,7 @@ let rec blocks c b ~width (bs : M.block list) =
          | Signature fields ->
              (* The signers share the width as in the .docx: one part each, 0.12 between. *)
              let n = float_of_int (List.length fields) in
-             let part = 100. /. (n +. (0.12 *. (n -. 1.))) in
+             let part = 100. /. Float.fma 0.12 (n -. 1.) n in
              add {|<table class="layout sign"><colgroup>|};
              List.iteri
                (fun i _ ->

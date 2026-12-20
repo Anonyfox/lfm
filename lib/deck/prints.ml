@@ -554,7 +554,7 @@ let%test "a body that holds too much runs out of its box in the print, inside th
           (fun (t : Lfm_native.Style.text) ->
             Array.exists
               (fun (r : Lfm_native.Style.run) ->
-                let y = r.y -. (float_of_int (slide - 1) *. 720.) in
+                let y = r.y -. float_of_int ((slide - 1) * 720) in
                 y > bottom && y +. r.h < 720.)
               t.runs)
           (Lfm_native.Style.texts doc ~variant:0)

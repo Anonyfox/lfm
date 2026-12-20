@@ -79,8 +79,9 @@ let plan ~lang ~name ~theme:(t : T.t) ~fonts ~langs ~notes ~quiz shots =
         | [] | [ _ ] -> []
         | _ ->
             let shown = List.filteri (fun i _ -> i < 4) shots in
-            let n = float_of_int (List.length shown) in
-            let tw = (1380. -. (34. *. (n -. 1.))) /. n in
+            let k = List.length shown in
+            let n = float_of_int k in
+            let tw = float_of_int (1380 - (34 * (k - 1))) /. n in
             [
               mk "02-decks.jpg"
                 (Printf.sprintf

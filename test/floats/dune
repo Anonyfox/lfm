@@ -1,0 +1,8 @@
+; Floats round alike on every platform lfm ships for: no product is fused into a sum unless the
+; code asks with Float.fma (spec/design.md, "Same verdicts on every platform").
+
+(rule
+ (alias runtest)
+ (deps %{exe:../../bin/main.exe})
+ (action
+  (run bash %{dep:fused.sh} ../../lib)))

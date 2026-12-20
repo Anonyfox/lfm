@@ -502,8 +502,8 @@ let stack w b id (s : Slide.t) rels =
           {
             D.x = first.x -. d.pad;
             y = top -. d.pad;
-            w = first.w +. (2. *. d.pad);
-            h = bottom -. top +. (2. *. d.pad);
+            w = Float.fma 2. d.pad first.w;
+            h = Float.fma 2. d.pad (bottom -. top);
           }
         in
         Printf.bprintf b
@@ -1240,8 +1240,8 @@ let%test
       let table_rows = (List.find (fun (p : Fit.piece) -> p.block = 1) pieces).rows in
       close tx (text.x -. d.pad)
       && close ty (text.y -. d.pad)
-      && close tw (text.w +. (2. *. d.pad))
-      && close th (text.h +. (2. *. d.pad))
+      && close tw (Float.fma 2. d.pad text.w)
+      && close th (Float.fma 2. d.pad text.h)
       && close gx tbl.x && close gy tbl.y && close gw tbl.w && close gh tbl.h
       && List.length table_rows = 3
       && close nx note.x && close ny note.y && close nw note.w && close nh note.h && close bx note.x

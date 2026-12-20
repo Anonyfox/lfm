@@ -12,8 +12,8 @@ let erf x =
   and a4 = -1.453152027
   and a5 = 1.061405429
   and p = 0.3275911 in
-  let t = 1. /. (1. +. (p *. x)) in
-  let y = t *. (a1 +. (t *. (a2 +. (t *. (a3 +. (t *. (a4 +. (t *. a5)))))))) in
+  let t = 1. /. Float.fma p x 1. in
+  let y = t *. Float.fma t (Float.fma t (Float.fma t (Float.fma t a5 a4) a3) a2) a1 in
   sign *. (1. -. (y *. Float.exp (-.x *. x)))
 
 let log_normal ~p10 ~median value =

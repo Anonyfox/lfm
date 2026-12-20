@@ -51,7 +51,7 @@ let rec each_width f width (blocks : M.block list) =
           List.iteri
             (fun i col ->
               let share = List.nth widths i /. total in
-              let w = (share *. width) -. if i < n - 1 then gutter else 0. in
+              let w = Float.fma share width (-.(if i < n - 1 then gutter else 0.)) in
               each_width f w col)
             cols
       | _ -> ())

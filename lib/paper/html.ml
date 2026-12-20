@@ -32,9 +32,9 @@ let layout (theme : T.t) ~(text : Lfm_office.Sfnt.face option) ~(paper : Lfm_off
     if columns = 2 then (54., pw -. 108.)
     else
       (* About 68 characters a line, the middle of the 60 to 75 a column of prose reads best at. *)
-      let side = Float.max 54. ((pw -. (68. *. char)) /. 2.) in
+      let side = Float.max 54. (Float.fma (-68.) char pw /. 2.) in
       let side = Float.round side in
-      (side, pw -. (2. *. side))
+      (side, Float.fma (-2.) side pw)
   in
   let column = if columns = 2 then (width -. gap) /. 2. else width in
   {

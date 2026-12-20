@@ -215,3 +215,19 @@ let%test "frame bounds never overflow: huge lengths and offsets are errors" =
   && Result.is_error (blob_of (frame (`Assoc [ ("b", `List [ `Int max_int; `Int 2 ]) ]) "xy"))
   && Result.is_error (blob_of (frame (`Assoc [ ("b", `List [ `Int 1; `Int max_int ]) ]) "xy"))
   && blob_of (frame (`Assoc [ ("b", `List [ `Int 1; `Int 1 ]) ]) "xy") = Ok "y"
+
+let%test "OCaml's float functions answer from lfm's math library, the same on every platform" =
+  (* Inputs where macOS's and glibc's libraries each answer otherwise than lfm's (src/floats.rs),
+     so a system library answering in some binary fails here. *)
+  let u k = float k /. 2000. in
+  let shifted = 20. *. u 16 in
+  List.for_all
+    (fun (got, want) -> Int64.equal (Int64.bits_of_float got) want)
+    [
+      (Float.cbrt (u 5), 0x3fc15f4d44462724L);
+      (Float.hypot (u 624) (1. -. u 624), 0x3fe82c8e4b7f1cb6L);
+      (sin (20. *. u 48), 0x3fdd8dca3e3b2b34L);
+      (u 29 ** 2.4, 0x3f04451cce5b0af4L);
+      (exp (shifted -. 10.), 0x3f0beec278926178L);
+      (log10 (1000. *. u 793), 0x4004c933b9f9a7e0L);
+    ]

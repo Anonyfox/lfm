@@ -84,7 +84,7 @@ let plan ~lang ~name ~theme:(t : T.t) ~fonts ~editions shots =
                      (* The tiles share the width, gaps included, and leave room for the caption. *)
                      let h =
                        Float.min 780.
-                         ((1380. -. (34. *. float_of_int (n - 1))) /. float_of_int n *. s.ratio)
+                         (float_of_int (1380 - (34 * (n - 1))) /. float_of_int n *. s.ratio)
                      in
                      Printf.sprintf
                        {|<div class="tile" style="max-width:%.0fpx">%s<span>%s</span></div>|}

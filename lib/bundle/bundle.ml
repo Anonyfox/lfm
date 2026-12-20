@@ -45,7 +45,7 @@ let distinct units =
 let hero (covers : (string * float) list) =
   let gap = 48. and n = List.length covers in
   let sum = List.fold_left (fun a (_, r) -> a +. r) 0. covers in
-  let h = Float.min 860. ((1400. -. (gap *. float_of_int (n - 1))) /. sum) in
+  let h = Float.min 860. (Float.fma (-.gap) (float_of_int (n - 1)) 1400. /. sum) in
   Printf.sprintf
     {|<!doctype html><html><head><meta charset="utf-8"><style>
 html,body{margin:0;width:%dpx;height:%dpx;overflow:hidden}

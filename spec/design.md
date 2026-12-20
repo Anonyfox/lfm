@@ -2891,8 +2891,33 @@ The archives build once per version set and are never rebuilt during normal work
   to `.init_array` functions, which musl does not pass, so it crashes at start-up (golang/go#13492).
   The static glibc binary runs on glibc and musl distributions alike (checked on Debian and Alpine for
   every release). macOS binaries link only libSystem and system frameworks, which every Mac has;
-  nothing to install. macOS x64 builds on an Intel runner. Releases run by hand
-  (`rewrite-release`).
+  nothing to install. macOS x64 builds on an Intel runner. Releases run by hand (the Release
+  workflow, `release.yml`).
+
+### Same verdicts on every platform
+
+A page gets the same findings, scores and output bytes on a Mac and on Linux, x64 or arm64; CI runs
+on Linux x64 and the golden files are written on Macs. Floating point is where platforms part, in
+two ways, and lfm closes both (2026-12-20):
+
+- **Fused arithmetic.** ocamlopt on arm64 turns `a *. b +. c` (and its `-.` forms) into one
+  instruction rounded once; x86-64 rounds the product and the sum apart, and no flag turns it off.
+  The white of a page came out with lightness 1.0 on a Mac and 0.9999999999999999 on Linux, which
+  moved design scores. lfm's OCaml writes such a sum as `Float.fma a b c` where it wants it fused (a
+  call, rounded once on every platform), or binds the product first; `test/floats` disassembles every
+  module on arm64 and fails on a fused instruction the compiler chose. The C parts are built with
+  `-ffp-contract=off` (clang fuses within an expression by default, GCC across them); Rust never
+  fuses on its own.
+- **The math library.** `cbrt`, `pow`, `sin` and the rest are approximations, and macOS's and
+  glibc's disagree in the last bits: `cbrt` on 58 % of inputs (most colours' OKLab), `hypot` on
+  10 %, the others on up to 4 % (measured over two million inputs each). The binary defines these
+  functions itself from the `libm` crate (musl's, with CORE-MATH's correctly rounded `cbrt`;
+  `native/rust/src/floats.rs`), so OCaml's runtime, Stylo, Blitz and QuickJS all call one
+  implementation that computes the same bits everywhere; the exact functions (`sqrt`, `floor`,
+  `fmod`…) stay the system's. A test pins inputs where the three libraries answer three ways.
+
+What is left: a compiler may still fold a math call on constants with the build machine's library,
+and Go (esbuild, which does no float arithmetic that reaches a verdict) fuses on arm64.
 
 ### Speed of lfm's own development, watched
 
@@ -3553,7 +3578,7 @@ These are what make immersive affordable: rich, and still fast, cool and accessi
      - `release/publish.sh` uploads binaries and native archives. `ensure.sh` unpacks a fetched
        archive only when its `.sha256` matches.
      - Go builds with `netgo,osusergo`, so no libc NSS is needed.
-     - The `rewrite-release` workflow runs all of this by hand.
+     - The Release workflow (`release.yml`) runs all of this by hand.
      - The CI budgets re-measure a budget that is over, up to three times, and print the machine's
        process-spawn floor beside them.
    - **Review round 1: 76 findings, all fixed.** Two independent reviews, with every item fixed, each

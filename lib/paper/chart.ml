@@ -191,13 +191,13 @@ let render ?(theme = Lfm_office.Theme.base) ~lang ~width spec (csv : Csv.t) =
     | Histogram ->
         let start, bw, count, counts = Lazy.force hist in
         let top = List.fold_left (fun m a -> Array.fold_left max m a) 1 counts in
-        let lo, hi, marks = ticks ~count:hcount start (start +. (float_of_int count *. bw)) in
+        let lo, hi, marks = ticks ~count:hcount start (Float.fma (float_of_int count) bw start) in
         let edge = { lo; hi; marks; log = false; decimals = decimals_for marks; group = true } in
         let edge =
           {
             edge with
             lo = Float.min lo start;
-            hi = Float.max hi (start +. (float_of_int count *. bw));
+            hi = Float.max hi (Float.fma (float_of_int count) bw start);
           }
         in
         let _, chi, cmarks = ticks ~count:vcount 0. (float_of_int top) in
@@ -309,7 +309,7 @@ let render ?(theme = Lfm_office.Theme.base) ~lang ~width spec (csv : Csv.t) =
       let b = band (List.length cs) `V in
       List.iteri
         (fun i c ->
-          let yc = y0 +. ((float_of_int i +. 0.5) *. b) in
+          let yc = Float.fma (float_of_int i +. 0.5) b y0 in
           label ~align:"right" ~fs:tick_fs
             ~x:(x0 -. 6. -. vtick_w)
             ~y:(yc -. (tick_line /. 2.))
@@ -341,7 +341,7 @@ let render ?(theme = Lfm_office.Theme.base) ~lang ~width spec (csv : Csv.t) =
       List.iteri
         (fun i c ->
           label ~fs:tick_fs
-            ~x:(x0 +. (float_of_int i *. b))
+            ~x:(Float.fma (float_of_int i) b x0)
             ~y:(y0 +. ph +. 5.)
             ~bw:b
             ~extra:(if two_lines then "" else "white-space:nowrap;")
@@ -369,7 +369,7 @@ let render ?(theme = Lfm_office.Theme.base) ~lang ~width spec (csv : Csv.t) =
   (* Legend. *)
   List.iteri
     (fun row items ->
-      let y = 4. +. (float_of_int row *. tick_line) in
+      let y = Float.fma (float_of_int row) tick_line 4. in
       List.iter
         (fun (x, c, g) ->
           let x = x +. x0 in
@@ -436,8 +436,10 @@ let render ?(theme = Lfm_office.Theme.base) ~lang ~width spec (csv : Csv.t) =
         (fun ci c ->
           List.iteri
             (fun g gname ->
-              let start = (if vertical then x0 else y0) +. (float_of_int ci *. b) +. (b *. 0.1) in
-              let centre = start +. ((float_of_int g +. 0.5) *. sub) in
+              let start =
+                Float.fma b 0.1 (Float.fma (float_of_int ci) b (if vertical then x0 else y0))
+              in
+              let centre = Float.fma (float_of_int g +. 0.5) sub start in
               let vs = cell_values c gname in
               let col = colour g in
               if vs <> [] then begin
@@ -449,8 +451,8 @@ let render ?(theme = Lfm_office.Theme.base) ~lang ~width spec (csv : Csv.t) =
                       if value.log then value.lo else Float.max value.lo (Float.min 0. value.hi)
                     in
                     rect
-                      (xy (centre -. (sub *. 0.4)) base)
-                      (xy (centre +. (sub *. 0.4)) m)
+                      (xy (Float.fma (-.sub) 0.4 centre) base)
+                      (xy (Float.fma sub 0.4 centre) m)
                       (Printf.sprintf "fill=\"%s\"" col);
                     Option.iter
                       (fun (lo, hi) -> error_bar xy centre lo hi (Float.min 3. (sub *. 0.2)))
@@ -486,7 +488,7 @@ let render ?(theme = Lfm_office.Theme.base) ~lang ~width spec (csv : Csv.t) =
                           (px cx) (px cy) (px r) col)
                       sorted_vs;
                     let (ax, ay), (bx, by) =
-                      (xy (centre -. (sub *. 0.35)) m, xy (centre +. (sub *. 0.35)) m)
+                      (xy (Float.fma (-.sub) 0.35 centre) m, xy (Float.fma sub 0.35 centre) m)
                     in
                     el
                       "<line x1=\"%s\" y1=\"%s\" x2=\"%s\" y2=\"%s\" stroke=\"%s\" \
@@ -573,7 +575,7 @@ let render ?(theme = Lfm_office.Theme.base) ~lang ~width spec (csv : Csv.t) =
                        else
                          let m = mean vs in
                          [
-                           ( x0 +. ((float_of_int ci +. 0.5) *. b),
+                           ( Float.fma (float_of_int ci +. 0.5) b x0,
                              m,
                              errors_of (cell_rows c gname) vs m );
                          ])
@@ -611,9 +613,9 @@ let render ?(theme = Lfm_office.Theme.base) ~lang ~width spec (csv : Csv.t) =
                       "<line x1=\"%s\" y1=\"%s\" x2=\"%s\" y2=\"%s\" stroke=\"%s\" \
                        stroke-width=\"%s\" stroke-dasharray=\"4 2\"/>"
                       (px (hx xa a))
-                      (px (vy va ((s *. a) +. i)))
+                      (px (vy va (Float.fma s a i)))
                       (px (hx xa b))
-                      (px (vy va ((s *. b) +. i)))
+                      (px (vy va (Float.fma s b i)))
                       col mid
                 | None -> ())
             | _ -> ())
@@ -651,9 +653,9 @@ let render ?(theme = Lfm_office.Theme.base) ~lang ~width spec (csv : Csv.t) =
                   "<line x1=\"%s\" y1=\"%s\" x2=\"%s\" y2=\"%s\" stroke=\"%s\" \
                    stroke-width=\"%s\"/>"
                   (px (hx xa a))
-                  (px (vy va ((s *. a) +. i)))
+                  (px (vy va (Float.fma s a i)))
                   (px (hx xa b))
-                  (px (vy va ((s *. b) +. i)))
+                  (px (vy va (Float.fma s b i)))
                   col thick
             | None -> ())
         groups
@@ -665,7 +667,7 @@ let render ?(theme = Lfm_office.Theme.base) ~lang ~width spec (csv : Csv.t) =
           Array.iteri
             (fun i n ->
               if n > 0 then
-                let l = start +. (float_of_int i *. bw) in
+                let l = Float.fma (float_of_int i) bw start in
                 rect
                   (hx xa l, vy ca 0.)
                   (hx xa (l +. bw), vy ca (float_of_int n))
@@ -688,8 +690,8 @@ let render ?(theme = Lfm_office.Theme.base) ~lang ~width spec (csv : Csv.t) =
               in
               if vs <> [] then
                 rect
-                  (x0 +. (float_of_int i *. bx), y0 +. (float_of_int j *. by))
-                  (x0 +. (float_of_int (i + 1) *. bx), y0 +. (float_of_int (j + 1) *. by))
+                  (Float.fma (float_of_int i) bx x0, Float.fma (float_of_int j) by y0)
+                  (Float.fma (float_of_int (i + 1)) bx x0, Float.fma (float_of_int (j + 1)) by y0)
                   (Printf.sprintf "fill=\"%s\"" (sequential (share a (mean vs)))))
             xs)
         ys;
@@ -700,8 +702,8 @@ let render ?(theme = Lfm_office.Theme.base) ~lang ~width spec (csv : Csv.t) =
         let t0 = float_of_int k /. float_of_int steps
         and t1 = float_of_int (k + 1) /. float_of_int steps in
         rect
-          (lx, y0 +. ph -. (t0 *. ph))
-          (lx +. 10., y0 +. ph -. (t1 *. ph))
+          (lx, Float.fma (-.t0) ph (y0 +. ph))
+          (lx +. 10., Float.fma (-.t1) ph (y0 +. ph))
           (Printf.sprintf "fill=\"%s\"" (sequential ((t0 +. t1) /. 2.)))
       done;
       List.iter

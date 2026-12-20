@@ -1,5 +1,5 @@
 let under ~min size = size > 0. && size < min -. 0.001
-let shown size = Printf.sprintf "%.1f" (Float.of_int (truncate ((size *. 10.) +. 0.001)) /. 10.)
+let shown size = Printf.sprintf "%.1f" (Float.of_int (truncate (Float.fma size 10. 0.001)) /. 10.)
 
 let%test "under a limit by more than conversion noise, shown cut to a tenth" =
   under ~min:9. 8.96

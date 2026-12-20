@@ -18,6 +18,7 @@ mod resource;
 mod css;
 mod deflate;
 mod effects;
+mod floats;
 mod frames;
 mod pdf;
 mod planes;

@@ -133,7 +133,7 @@ let paragraphs md = List.map (fun (b : Lfm_lang.Prose.block) -> b.text) (Lfm_lan
    enough; the front is the cover image. book.css styles .back, .spine and .wrap. *)
 let html ~lang ~title ~author ~back ~trim ~spine ~spine_text ~cover ~css:extra =
   let tw, th = inches trim in
-  let width = (2. *. bleed) +. (2. *. tw) +. spine and height = th +. (2. *. bleed) in
+  let width = Float.fma 2. tw (2. *. bleed) +. spine and height = th +. (2. *. bleed) in
   let fw, fh = front (tw, th) in
   Printf.sprintf
     "<!DOCTYPE html><html lang=\"%s\"><head><meta charset=\"utf-8\"/><style>%s\n\
@@ -168,7 +168,7 @@ let html ~lang ~title ~author ~back ~trim ~spine ~spine_text ~cover ~css:extra =
 let wrap ~lang ~title ~author ~back ~trim ~pages ~formula ~cover ~base ~css =
   let s = spine formula pages in
   let tw, th = trim in
-  let size = ((2. *. bleed *. 72.) +. (2. *. tw) +. (s *. 72.), th +. (2. *. bleed *. 72.)) in
+  let size = (Float.fma s 72. (Float.fma 2. tw (2. *. bleed *. 72.)), th +. (2. *. bleed *. 72.)) in
   match
     Lfm_native.Print.book
       ~html:

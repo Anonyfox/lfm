@@ -56,7 +56,7 @@ let make (theme : T.t) ~text ~heading =
     Float.max 1.2 (typo (match heading with Some _ -> heading | None -> text)) *. 0.9
   in
   let x = 60. and w = 840. in
-  let title_box = { x; y = 30.; w; h = (2. *. head *. head_line) +. (2. *. pad) } in
+  let title_box = { x; y = 30.; w; h = Float.fma (2. *. head) head_line (2. *. pad) } in
   let bar = { x = x +. pad; y = title_box.y +. title_box.h +. 4.; w = 44.; h = 4. } in
   let top = title_box.y +. title_box.h +. 22. in
   let body_box = { x; y = top; w; h = height -. 52. -. top } in
@@ -64,26 +64,26 @@ let make (theme : T.t) ~text ~heading =
   let left = { x; y = top; w = half_w; h = body_box.h } in
   let right = { x = x +. ((w +. 36.) /. 2.); y = top; w = half_w; h = body_box.h } in
   let cover_title =
-    { x = 72.; y = 120.; w = 816.; h = (3. *. cover *. head_line) +. (2. *. pad) }
+    { x = 72.; y = 120.; w = 816.; h = Float.fma (3. *. cover) head_line (2. *. pad) }
   in
   let cover_sub =
     {
       x = 72.;
       y = cover_title.y +. cover_title.h +. 12.;
       w = 816.;
-      h = (2. *. sub *. line) +. (2. *. pad);
+      h = Float.fma (2. *. sub) line (2. *. pad);
     }
   in
   let cover_bar = { x = cover_title.x +. pad; y = cover_title.y -. 22.; w = 56.; h = 5. } in
   let section_title =
-    { x = 96.; y = 170.; w = 768.; h = (2. *. section *. head_line) +. (2. *. pad) }
+    { x = 96.; y = 170.; w = 768.; h = Float.fma (2. *. section) head_line (2. *. pad) }
   in
   let section_sub =
     {
       x = 96.;
       y = section_title.y +. section_title.h +. 8.;
       w = 768.;
-      h = (2. *. sub *. line) +. (2. *. pad);
+      h = Float.fma (2. *. sub) line (2. *. pad);
     }
   in
   let section_bar =

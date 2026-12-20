@@ -31,7 +31,7 @@ let box values =
       let a = sorted values in
       let q1 = quantile a 0.25 and median = quantile a 0.5 and q3 = quantile a 0.75 in
       let iqr = q3 -. q1 in
-      let lo_fence = q1 -. (1.5 *. iqr) and hi_fence = q3 +. (1.5 *. iqr) in
+      let lo_fence = Float.fma (-1.5) iqr q1 and hi_fence = Float.fma 1.5 iqr q3 in
       let inside = List.filter (fun v -> v >= lo_fence && v <= hi_fence) (Array.to_list a) in
       let low = List.fold_left Float.min q1 inside and high = List.fold_left Float.max q3 inside in
       Some
@@ -52,11 +52,11 @@ let fit points =
     let mx = List.fold_left (fun s (x, _) -> s +. x) 0. points /. n in
     let my = List.fold_left (fun s (_, y) -> s +. y) 0. points /. n in
     let sxx = List.fold_left (fun s (x, _) -> s +. ((x -. mx) ** 2.)) 0. points in
-    let sxy = List.fold_left (fun s (x, y) -> s +. ((x -. mx) *. (y -. my))) 0. points in
+    let sxy = List.fold_left (fun s (x, y) -> Float.fma (x -. mx) (y -. my) s) 0. points in
     if sxx <= 0. then None
     else
       let slope = sxy /. sxx in
-      Some (slope, my -. (slope *. mx))
+      Some (slope, Float.fma (-.slope) mx my)
 
 let nice_up x =
   let e = Float.floor (Float.log10 x) in
@@ -84,7 +84,7 @@ let bins values =
         let start = snap w (Float.floor ((lo /. w) +. 1e-9) *. w) in
         let count = max 1 (int_of_float (Float.ceil (((hi -. start) /. w) -. 1e-9))) in
         let count =
-          if start +. (float_of_int count *. w) <= hi +. 1e-12 then count + 1 else count
+          if Float.fma (float_of_int count) w start <= hi +. 1e-12 then count + 1 else count
         in
         (start, w, count)
 
@@ -157,7 +157,7 @@ let%test "Freedman–Diaconis bins, rounded to readable edges" =
   && bins [ 3.; 3.; 3. ] = (3., 1., 1)
   &&
   let start, w, n = bins [ 0.12; 0.4; 0.41; 0.55; 0.9 ] in
-  start <= 0.12 && start +. (float_of_int n *. w) > 0.9
+  start <= 0.12 && Float.fma (float_of_int n) w start > 0.9
 
 let%test "error bars over raw values: sd, se and the t-based 95% interval" =
   let v = [ 2.; 4.; 4.; 4.; 5.; 5.; 7.; 9. ] in

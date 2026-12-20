@@ -25,7 +25,7 @@ let sequential t =
   let i = min (n - 1) (int_of_float p) in
   let f = p -. float_of_int i in
   let (r0, g0, b0), (r1, g1, b1) = (viridis.(i), viridis.(i + 1)) in
-  let mix a b = int_of_float (Float.round (float_of_int a +. (f *. float_of_int (b - a)))) in
+  let mix a b = int_of_float (Float.round (Float.fma f (float_of_int (b - a)) (float_of_int a))) in
   Printf.sprintf "#%02X%02X%02X" (mix r0 r1) (mix g0 g1) (mix b0 b1)
 
 (* ── Findings ── *)

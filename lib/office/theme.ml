@@ -35,7 +35,7 @@ let mix hex malformed f =
              Printf.sprintf "%02X" (Float.to_int (Float.round (f (float_of_int (pair hex i))))))
            [ 0; 2; 4 ])
 
-let tint hex share = mix hex "#FFFFFF" (fun v -> v +. ((255. -. v) *. share))
+let tint hex share = mix hex "#FFFFFF" (fun v -> Float.fma (255. -. v) share v)
 let shade hex share = mix hex "#000000" (fun v -> v *. (1. -. share))
 
 let base =
@@ -352,9 +352,9 @@ let layout t (paper : Paper.t) ~(text : Sfnt.face option) ~(heading : Sfnt.face 
      printers) and 40 mm, so small text on wide paper still reads in lines a reader can follow. *)
   let avg = match text with Some f when f.avg_char > 0. -> f.avg_char | _ -> 0.5 in
   let char_mm = avg *. t.base *. 25.4 /. 72. in
-  let margin = Float.min 40. (Float.max 19. ((paper.width_mm -. (72. *. char_mm)) /. 2.)) in
+  let margin = Float.min 40. (Float.max 19. (Float.fma (-72.) char_mm paper.width_mm /. 2.)) in
   let margin = Float.round (margin *. 2.) /. 2. in
-  let text_width = paper.width_mm -. (2. *. margin) in
+  let text_width = Float.fma (-2.) margin paper.width_mm in
   let natural = function Some (f : Sfnt.face) when f.natural > 0. -> f.natural | _ -> 1.2 in
   {
     theme = t;

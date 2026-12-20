@@ -16,7 +16,7 @@ let mix hex white =
   | Some v when String.length hex = 7 ->
       let ch shift =
         let c = float ((v lsr shift) land 0xff) in
-        int_of_float (c +. ((255. -. c) *. white) +. 0.5)
+        int_of_float (Float.fma (255. -. c) white c +. 0.5)
       in
       Printf.sprintf "#%02X%02X%02X" (ch 16) (ch 8) (ch 0)
   | _ -> "#F3F4F6"

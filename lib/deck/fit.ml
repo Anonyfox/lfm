@@ -79,8 +79,8 @@ let extent kids =
 let body_pieces c (s : Slide.t) (m : H.mark) div kids =
   let at e =
     {
-      Design.x = m.box.x +. ((e.x -. div.x) *. px_to_pt);
-      y = m.box.y +. ((e.y -. div.y) *. px_to_pt);
+      Design.x = Float.fma (e.x -. div.x) px_to_pt m.box.x;
+      y = Float.fma (e.y -. div.y) px_to_pt m.box.y;
       w = e.w *. px_to_pt;
       h = e.h *. px_to_pt;
     }
@@ -162,7 +162,9 @@ let layout (c : H.ctx) ~papers ~lang slides =
                       if lines > room then Some (Lines { slide = m.slide; lines; room }) else None
                   | part ->
                       let have =
-                        match part with Notes _ -> m.box.h | _ -> m.box.h -. (2. *. c.design.pad)
+                        match part with
+                        | Notes _ -> m.box.h
+                        | _ -> Float.fma (-2.) c.design.pad m.box.h
                       in
                       if need > have +. 0.5 then Some (Box { slide = m.slide; part; need; have })
                       else None)

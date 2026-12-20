@@ -54,6 +54,10 @@ rquickjs = { version = "0.15", default-features = false, features = ["std", "loa
 # page alike (work stealing, so nesting never oversubscribes the cores); already linked through
 # Stylo, Blitz and Lightning CSS.
 rayon = "1"
+# The math functions every part of the binary calls (cbrt, pow, sin…), one implementation on every
+# platform so verdicts and outputs agree between macOS and Linux (src/floats.rs); musl's and
+# CORE-MATH's, pure Rust; already in the dependency tree through num-traits.
+libm = "0.2.16"
 # FxHash for the engines' own maps (node ids, style addresses, interned strings): no attacker
 # chooses their keys, and SipHash cost more than the lookups; already linked through Stylo.
 rustc-hash = "2"

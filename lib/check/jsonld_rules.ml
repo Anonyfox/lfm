@@ -218,7 +218,7 @@ let calendar s =
         let doe = (yoe * 365) + (yoe / 4) - (yoe / 100) + doy in
         (era * 146097) + doe - 719468
       in
-      let at secs = Some (String.sub s 0 10, (float days *. 86400.) +. secs) in
+      let at secs = Some (String.sub s 0 10, float (days * 86400) +. secs) in
       if n = 10 then at 0.
       else if s.[10] <> 'T' || n < 16 || s.[13] <> ':' || not (digits 11 2 && digits 14 2) then None
       else

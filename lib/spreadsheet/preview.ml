@@ -10,7 +10,7 @@ let marks = Xlsx.marks
    it is laid out, so a listing image can scale it to fit. *)
 let row_px = 24
 let numbers_px = 36
-let col_px chars = int_of_float (Float.round ((chars *. 7.2) +. 10.))
+let col_px chars = int_of_float (Float.round (Float.fma chars 7.2 10.))
 
 let css (pal : Xlsx.palette) =
   Printf.sprintf
@@ -157,12 +157,12 @@ let chart_svg (pal : Xlsx.palette) (f : Fill.t) (l : L.sheet) (ch : L.chart) ~w 
       let bh = float_of_int (sh - 4) /. float_of_int n in
       List.iteri
         (fun i (label, v, _) ->
-          let y = 2. +. (float_of_int i *. bh) in
+          let y = Float.fma (float_of_int i) bh 2. in
           add
             {|<text x="0" y="%.1f" font-size="12" fill="#374151">%s</text><rect x="120" y="%.1f" width="%.1f" height="%.1f" fill="%s"/>|}
-            (y +. (bh *. 0.65))
+            (Float.fma bh 0.65 y)
             (esc (truncate_to 16 label))
-            (y +. (bh *. 0.15))
+            (Float.fma bh 0.15 y)
             (float_of_int (sw - 130) *. Float.abs v /. top)
             (bh *. 0.7) pal.accent)
         pts
@@ -182,8 +182,7 @@ let chart_svg (pal : Xlsx.palette) (f : Fill.t) (l : L.sheet) (ch : L.chart) ~w 
               (base -. hh)
           else
             add {|<rect x="%.1f" y="%.1f" width="%.1f" height="%.1f" fill="%s"/>|}
-              (x +. (cw *. 0.15))
-              (base -. hh) (cw *. 0.7) hh pal.accent;
+              (Float.fma cw 0.15 x) (base -. hh) (cw *. 0.7) hh pal.accent;
           add {|<text x="%.1f" y="%d" font-size="11" text-anchor="middle" fill="#374151">%s</text>|}
             (x +. (cw /. 2.))
             (sh - 4)

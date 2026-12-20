@@ -480,7 +480,7 @@ let audits : audit list =
                   j <> i && w' > 0.
                   && (let dx = Float.max 0. (Float.max (x' -. cx) (cx -. (x' +. w'))) in
                       let dy = Float.max 0. (Float.max (y' -. cy) (cy -. (y' +. h'))) in
-                      (dx *. dx) +. (dy *. dy) < 144.)
+                      Float.fma dy dy (dx *. dx) < 144.)
                 in
                 (* Anything within 12 px of the centre is in a cell the square around it touches. *)
                 let near =

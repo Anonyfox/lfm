@@ -80,6 +80,10 @@ if [ ! -f "$dir/.complete" ]; then
     echo "lfm native: building archives for key $key ($os-$arch), once" >&2
     # Cargo's build folder per platform: a Linux build in a container never clobbers the macOS one.
     target="$here/_prebuilt/cargo-target-$os-$arch"
+    # The C parts (QuickJS, the image codecs, libxml2) round as the Rust and OCaml parts do: no
+    # product fused into a sum, which clang does within an expression by default and GCC across
+    # them, so every platform computes the same bits (spec/design.md, same verdicts everywhere).
+    export CFLAGS="-ffp-contract=off"
     # Check the library before producing an archive. The lint configuration
     # and the Fs platform layer are part of the attested archive key.
     # In cargo's build folder too, so a container's run keeps what it compiled for the next.

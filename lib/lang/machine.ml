@@ -333,7 +333,7 @@ let mean_cv (v : float array) =
     let mean = Array.fold_left ( +. ) 0. v /. float n in
     if mean = 0. then (0., 0.)
     else
-      let sq = Array.fold_left (fun a x -> a +. ((x -. mean) *. (x -. mean))) 0. v in
+      let sq = Array.fold_left (fun a x -> Float.fma (x -. mean) (x -. mean) a) 0. v in
       (mean, sqrt (sq /. float n) /. mean)
 
 (* Counting integer keys. *)

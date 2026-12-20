@@ -89,9 +89,7 @@ let make ~lang ~css ~files ~first:((e : Build.edition), pages) ~covers =
     let n = List.length shown in
     let cols = if n <= 4 then max 1 n else (n + 1) / 2 in
     let thumb =
-      Float.min 330.
-        ((float_of_int width -. 160. -. (float_of_int (cols - 1) *. 34.))
-        /. float_of_int cols /. ratio)
+      Float.min 330. (float_of_int (width - 160 - ((cols - 1) * 34)) /. float_of_int cols /. ratio)
     in
     if parts = [] then []
     else

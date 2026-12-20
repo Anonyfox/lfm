@@ -424,19 +424,20 @@ and call c (f : Fn.t) args : Value.t =
       else if rate = 0. then Value.finite (-.(pv +. fv) /. n)
       else
         let g = (1. +. rate) ** n in
-        Value.finite (-.(rate *. ((pv *. g) +. fv)) /. ((1. +. (rate *. typ)) *. (g -. 1.)))
+        Value.finite (-.(rate *. Float.fma pv g fv) /. (Float.fma rate typ 1. *. (g -. 1.)))
   | FV ->
       let rate, n, payment, pv, typ = money c args in
-      if rate = 0. then Value.finite (-.(pv +. (payment *. n)))
+      if rate = 0. then Value.finite (-.Float.fma payment n pv)
       else
         let g = (1. +. rate) ** n in
-        Value.finite (-.((pv *. g) +. (payment *. (1. +. (rate *. typ)) *. (g -. 1.) /. rate)))
+        Value.finite (-.Float.fma pv g (payment *. Float.fma rate typ 1. *. (g -. 1.) /. rate))
   | NPER ->
       let rate, payment, pv, fv, typ = money c args in
       if rate = 0. then if payment = 0. then Error Num else Value.finite (-.(pv +. fv) /. payment)
       else
-        let num = (payment *. (1. +. (rate *. typ))) -. (fv *. rate) in
-        let den = (pv *. rate) +. (payment *. (1. +. (rate *. typ))) in
+        let k = Float.fma rate typ 1. in
+        let num = Float.fma (-.fv) rate (payment *. k) in
+        let den = Float.fma payment k (pv *. rate) in
         if not (num /. den > 0.) then Error Num
         else Value.finite (Float.log (num /. den) /. Float.log (1. +. rate))
   | LEN -> Number (float (Lfm_base.Utf8.length (text_arg c args 0)))

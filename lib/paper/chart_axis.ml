@@ -25,7 +25,7 @@ let ticks ?(count = 5) lo hi =
   let lo, hi =
     if hi -. lo > 0. && Float.is_finite (hi -. lo) then (lo, hi)
     else if lo = 0. then (0., 1.)
-    else (lo -. (Float.abs lo *. 0.5), hi +. (Float.abs hi *. 0.5))
+    else (Float.fma (-.Float.abs lo) 0.5 lo, Float.fma (Float.abs hi) 0.5 hi)
   in
   let range = nice (hi -. lo) false in
   let step = nice (range /. float_of_int (max 1 (count - 1))) true in
@@ -62,7 +62,8 @@ let decimals_for ts =
       if
         List.for_all
           (fun t ->
-            Float.abs ((t *. m) -. Float.round (t *. m)) < 1e-6 *. Float.max 1. (Float.abs t *. m))
+            Float.abs (Float.fma t m (-.Float.round (t *. m)))
+            < 1e-6 *. Float.max 1. (Float.abs t *. m))
           ts
       then d
       else go (d + 1)
