@@ -14,8 +14,12 @@
  (modules corpus)
  (libraries unix lfm_base lfm_lang lfm_compile lfm_native lfm_train))
 
+; generate and pages call an LLM through chatoyant, Anonyfox's SDK, which is pinned on the machines
+; that run them and published nowhere: elsewhere (CI) they are skipped, not failed.
+
 (executable
  (name generate)
+ (optional)
  (modules generate)
  (libraries lfm_base lfm_lang chatoyant eio_main))
 
@@ -36,6 +40,7 @@
 
 (executable
  (name pages)
+ (optional)
  (modules pages)
  (libraries
   unix
