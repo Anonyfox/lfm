@@ -2,33 +2,15 @@
 //! simulator Lighthouse and Chrome DevTools use (bundled, `assets/lantern.js`), run in QuickJS on
 //! the dependency graph lfm knows exactly (`lantern_driver.js` builds its inputs).
 //!
-//! One QuickJS context per worker thread holds Lantern, compiled to bytecode once per process:
+//! One QuickJS context per worker thread holds Lantern, compiled to bytecode when lfm is built:
 //! Lantern keeps no state between pages, so every page reuses it.
 
 use rquickjs::{Context, Function, Module, Runtime};
 use std::cell::RefCell;
 
-const LANTERN: &str = include_str!("../assets/lantern.js");
-const DRIVER: &str = include_str!("lantern_driver.js");
-
-/// The bundle and the driver as one module, its bytecode written once.
+/// The bundle and the driver as one module, compiled when lfm is built (build.rs).
 fn bytecode() -> &'static [u8] {
-    static BYTES: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
-    BYTES.get_or_init(|| {
-        let rt = Runtime::new().expect("a QuickJS runtime");
-        let ctx = Context::full(&rt).expect("a QuickJS context");
-        // The bundle declares `var Lantern`: in a module that is the module's own, so it is made
-        // global for the driver.
-        let source = format!("{LANTERN}\nglobalThis.Lantern = Lantern;\n{DRIVER}");
-        ctx.with(|ctx| {
-            Module::declare(ctx.clone(), "lfm:lantern", source)
-                .and_then(|m| m.write(rquickjs::WriteOptions { strip_source: true, strip_debug: true, ..Default::default() }))
-                .unwrap_or_else(|e| {
-                    let m = ctx.catch();
-                    panic!("Lantern does not compile: {e} {}", m.as_exception().and_then(|x| x.message()).unwrap_or_default())
-                })
-        })
-    })
+    include_bytes!(concat!(env!("OUT_DIR"), "/lantern.qjs"))
 }
 
 thread_local! {
@@ -42,7 +24,8 @@ fn engine() -> rquickjs::Result<(Runtime, Context)> {
     rt.set_memory_limit(256 << 20);
     let ctx = Context::full(&rt)?;
     ctx.with(|ctx| -> rquickjs::Result<()> {
-        // SAFETY: the bytes are QuickJS's own bytecode of the module above, written by this build.
+        // SAFETY: the bytes are QuickJS's own bytecode of the module, written by this build's QuickJS
+        // (build.rs).
         let (_, done) = unsafe { Module::load(ctx.clone(), bytecode()) }?.eval()?;
         done.finish::<()>()
     })?;

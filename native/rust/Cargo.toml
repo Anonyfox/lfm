@@ -104,6 +104,8 @@ rustls-pki-types = { version = "1", features = ["std"] }
 # libxml2 (vendor/libxml2) and its glue, compiled into the archive; already built through mozjpeg,
 # libwebp and mimalloc.
 cc = "1"
+# The engine's own QuickJS, to compile its JavaScript to bytecode once, at build time (build.rs).
+rquickjs = { version = "0.15", default-features = false, features = ["std", "loader"] }
 
 # The archives lfm ships: whole-program optimisation, about 8 % fewer cycles on a compile than
 # `quick`, for a 15-minute build. Only release builds ask for it (LFM_NATIVE_PROFILE=release).

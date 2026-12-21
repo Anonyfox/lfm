@@ -30,6 +30,8 @@ Notable changes per release. Older releases: https://github.com/Anonyfox/lfm/rel
 
 - Sites compile about a third faster on a busy machine: every core lfm compiles on gets as large a scratch heap as the first, so cores stop each other for memory cleanup a quarter as often. A 150-page site went from 0.93 to 0.60 s on a loaded 10-core Mac.
 
+- Every compile starts its checks sooner: the JavaScript lfm runs pages' scripts and Lighthouse's load simulation on is compiled when lfm is built, where each process compiled it again (about 12 ms on a Mac, before the first page's checks could begin).
+
 - Soft shadows paint about six times faster. A blurred `box-shadow` computes a power per pixel, and lfm's power function now follows musl's current one, which is also more exact (off by one unit in the last place for one result in 1 600, against one in 16), on every platform alike. Listing images, slides and screenshots with shadows build in a fraction of the time.
 
 - Every rule ID of Go lfm is accounted for. `lfm rules <old-id>` says which rules took it over, or why it was retired, and config that names one is told the same. `lfm migrate` moves a former rule's level to each of its successors. `Open:` questions in a book's concept.md and in any listing.md are now reported as `concept.open`, as they are in the page's concept.md.

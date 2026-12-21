@@ -27,8 +27,6 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
-const PRELUDE: &str = include_str!("script.js");
-
 /// How long the clock runs after `load`, in virtual milliseconds.
 pub(crate) const SETTLE_MS: f64 = 2000.0;
 /// QuickJS asks the interrupt handler about every 10 000 operations: this many asks is the budget
@@ -699,23 +697,9 @@ fn natives<'js>(ctx: &Ctx<'js>, host: &Shared) -> rquickjs::Result<Object<'js>> 
     Ok(n)
 }
 
-/// The prelude's bytecode, compiled on first use.
+/// The prelude (script.js) as bytecode, compiled when lfm is built (build.rs).
 fn prelude() -> &'static [u8] {
-    static BYTES: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
-    BYTES.get_or_init(|| {
-        let rt = Runtime::new().expect("a QuickJS runtime");
-        let ctx = Context::full(&rt).expect("a QuickJS context");
-        ctx.with(|ctx| {
-            // Without its source text and line tables: page scripts never see them, and they were
-            // most of what each page read in.
-            Module::declare(ctx.clone(), "lfm:platform", PRELUDE)
-                .and_then(|m| m.write(rquickjs::WriteOptions { strip_source: true, strip_debug: true, ..Default::default() }))
-                .unwrap_or_else(|e| {
-                    let m = ctx.catch();
-                    panic!("the prelude does not compile: {e} {}", m.as_exception().and_then(|x| x.message()).unwrap_or_default())
-                })
-        })
-    })
+    include_bytes!(concat!(env!("OUT_DIR"), "/platform.qjs"))
 }
 
 /// A function of `__lfm`, the prelude's side of the engine.
@@ -884,9 +868,10 @@ fn execute_in(rt: &Runtime, host: &Shared, scripts: Vec<PageScript>, failed: &st
         let w = work.clone();
         n.set("work", Function::new(ctx.clone(), move || w.get())?)?;
         ctx.globals().set("__n", n)?;
-        // The prelude as a module from bytecode compiled once per process (parsing it took most
-        // of a run).
-        // SAFETY: the bytes are QuickJS's own bytecode of the prelude, written by this build.
+        // The prelude as a module from bytecode compiled at build time (parsing it took most of a
+        // run).
+        // SAFETY: the bytes are QuickJS's own bytecode of the prelude, written by this build's
+        // QuickJS (build.rs).
         let module = unsafe { Module::load(ctx.clone(), prelude()) }?;
         let (_, done) = module.eval()?;
         done.finish::<()>().map_err(|e| {

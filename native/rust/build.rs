@@ -4,6 +4,9 @@
 //! The predictability model's reference texts (assets/references, design section 13) are counted
 //! here, once, when lfm is built: the engine carries their counts, so no process ever counts them.
 //!
+//! The scripts' platform (src/script.js) and Lantern with its driver are compiled to QuickJS bytecode
+//! here, with the same QuickJS the engine runs them on: no process parses them.
+//!
 //! libxml2 (vendor/libxml2, only what XML Schema validation needs) and its glue (src/xsd.c) are
 //! compiled into the archive, and the Office schemas (assets/ooxml) are indexed for xsd.rs: each
 //! file with its target namespace, and every other name a schema imports it by.
@@ -30,8 +33,38 @@ fn main() {
         println!("cargo:rustc-env=LFM_NATIVE_KEY={v}-dev");
     }
     references();
+    bytecode();
     libxml2();
     schemas();
+}
+
+/// The engine's JavaScript as QuickJS bytecode, without source text or line tables (page scripts
+/// never see them, and they were most of what each page read in). Cargo.lock gives this script and
+/// the engine the same rquickjs, so the bytes are what the engine's own QuickJS writes and reads.
+fn bytecode() {
+    let out = std::path::PathBuf::from(std::env::var("OUT_DIR").expect("cargo sets OUT_DIR"));
+    let read = |f: &str| {
+        println!("cargo:rerun-if-changed={f}");
+        std::fs::read_to_string(f).unwrap_or_else(|e| panic!("{f}: {e}"))
+    };
+    let compile = |name: &str, source: String, file: &str| {
+        let rt = rquickjs::Runtime::new().expect("a QuickJS runtime");
+        let ctx = rquickjs::Context::full(&rt).expect("a QuickJS context");
+        let bytes = ctx.with(|ctx| {
+            rquickjs::Module::declare(ctx.clone(), name, source)
+                .and_then(|m| m.write(rquickjs::WriteOptions { strip_source: true, strip_debug: true, ..Default::default() }))
+                .unwrap_or_else(|e| {
+                    let m = ctx.catch();
+                    panic!("{name} does not compile: {e} {}", m.as_exception().and_then(|x| x.message()).unwrap_or_default())
+                })
+        });
+        std::fs::write(out.join(file), bytes).expect("OUT_DIR is writable");
+    };
+    compile("lfm:platform", read("src/script.js"), "platform.qjs");
+    // The bundle declares `var Lantern`: in a module that is the module's own, so it is made global
+    // for the driver.
+    let lantern = format!("{}\nglobalThis.Lantern = Lantern;\n{}", read("assets/lantern.js"), read("src/lantern_driver.js"));
+    compile("lfm:lantern", lantern, "lantern.qjs");
 }
 
 /// libxml2's sources, as its meson build lists them for a library with schemas, regexps and patterns
