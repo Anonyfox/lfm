@@ -81,10 +81,11 @@ let index = function
 module H = Hashtbl.Make (String)
 
 (* What a word is in every class at once, so a sentence's words are looked up once each: the classes
-   it is a one-word entry of (bit [index k]), and per class the phrases it starts, longest first. *)
-type info = { mask : int; starts : string array list array }
+   it is a one-word entry of (bit [index k]), per class the phrases it starts, longest first, and
+   the classes it starts one of. *)
+type info = { mask : int; starts : string array list array; opens : int }
 
-let nothing = { mask = 0; starts = Array.make 8 [] }
+let nothing = { mask = 0; starts = Array.make 8 []; opens = 0 }
 
 type lexicon = { infos : info H.t; elided : string list array  (** Per class. *) }
 
@@ -105,7 +106,8 @@ let lexicon parsed =
           let n = info w in
           let starts = Array.copy n.starts in
           starts.(i) <- ps;
-          H.replace infos w { n with starts })
+          let opens = if ps = [] then n.opens land lnot (1 lsl i) else n.opens lor (1 lsl i) in
+          H.replace infos w { n with starts; opens })
         e.phrases)
     parsed;
   { infos; elided }
@@ -114,17 +116,16 @@ let table =
   Once.table (fun lang ->
       Option.map (fun d -> lexicon (parse d)) (List.assoc_opt lang Classes_data.files))
 
-type words = { ws : string array; at : info array; lex : lexicon option }
+(* [present]: the classes some word is an entry of or starts a phrase of. *)
+type words = { ws : string array; at : info array; lex : lexicon option; present : int }
 
 let read ~lang ws =
   match table lang with
-  | None -> { ws; at = [||]; lex = None }
+  | None -> { ws; at = [||]; lex = None; present = 0 }
   | Some l ->
-      {
-        ws;
-        at = Array.map (fun w -> Option.value (H.find_opt l.infos w) ~default:nothing) ws;
-        lex = Some l;
-      }
+      let at = Array.map (fun w -> Option.value (H.find_opt l.infos w) ~default:nothing) ws in
+      let present = Array.fold_left (fun m i -> m lor i.mask lor i.opens) 0 at in
+      { ws; at; lex = Some l; present }
 
 let is w k i =
   match w.lex with
@@ -143,29 +144,39 @@ let is w k i =
 let find w k =
   match w.lex with
   | None -> []
-  | Some _ ->
-      let ws = w.ws and c = index k in
-      let n = Array.length ws in
-      let matches_at i p =
-        let m = Array.length p in
-        i + m <= n
-        &&
-        let rec go j = j >= m || (String.equal ws.(i + j) p.(j) && go (j + 1)) in
-        go 0
-      in
-      let rec go i acc =
-        if i >= n then List.rev acc
-        else
-          match
-            (* Most words start no phrase of the class. *)
-            match w.at.(i).starts.(c) with
-            | [] -> None
-            | ps -> List.find_opt (matches_at i) ps
-          with
-          | Some p -> go (i + Array.length p) ((i, i + Array.length p) :: acc)
-          | None -> if is w k i then go (i + 1) ((i, i + 1) :: acc) else go (i + 1) acc
-      in
-      go 0 []
+  | Some l ->
+      let c = index k in
+      let bit = 1 lsl c and elides = match l.elided.(c) with [] -> false | _ -> true in
+      (* Most sentences hold no entry of a class (nothing to walk), and most words of one that does
+         neither are an entry nor start a phrase of it (nothing to look at). *)
+      if (not elides) && w.present land bit = 0 then []
+      else
+        let ws = w.ws in
+        let n = Array.length ws in
+        let matches_at i p =
+          let m = Array.length p in
+          i + m <= n
+          &&
+          let rec go j = j >= m || (String.equal ws.(i + j) p.(j) && go (j + 1)) in
+          go 0
+        in
+        let rec go i acc =
+          if i >= n then List.rev acc
+          else if
+            (not elides)
+            && (Array.unsafe_get w.at i).mask lor (Array.unsafe_get w.at i).opens land bit = 0
+          then go (i + 1) acc
+          else
+            match
+              (* Most words start no phrase of the class. *)
+              match w.at.(i).starts.(c) with
+              | [] -> None
+              | ps -> List.find_opt (matches_at i) ps
+            with
+            | Some p -> go (i + Array.length p) ((i, i + Array.length p) :: acc)
+            | None -> if is w k i then go (i + 1) ((i, i + 1) :: acc) else go (i + 1) acc
+        in
+        go 0 []
 
 let mem_normal ~lang k w = is (read ~lang [| w |]) k 0
 let mem ~lang k w = mem_normal ~lang k (lower w)
@@ -187,6 +198,50 @@ let%test "every language file parses into all eight classes" =
           | None -> false)
         kinds)
     (languages ())
+
+let%prop "a sentence with no entry of a class finds none, as walking every word finds" =
+  (* Sentences of each language's own entries, phrase words and fillers; [present] set to every class
+     makes find walk every word. *)
+  let gen =
+    QCheck2.Gen.(
+      pair
+        (oneof_list (languages ()))
+        (list_size (int_range 0 14)
+           (oneof_list
+              [
+                "because";
+                "for";
+                "this";
+                "reason";
+                "weil";
+                "aus";
+                "diesem";
+                "grund";
+                "however";
+                "then";
+                "and";
+                "so";
+                "in";
+                "other";
+                "words";
+                "the";
+                "l'homme";
+                "d'abord";
+                "donc";
+                "pero";
+                "porque";
+                "dus";
+                "maar";
+                "więc";
+                "quindi";
+                "portanto";
+                "house";
+                "x";
+              ])))
+  in
+  Fennec_hunt_prop.forall ~count:400 gen (fun (lang, ws) ->
+      let w = read ~lang (Array.of_list ws) in
+      List.for_all (fun k -> find w k = find { w with present = -1 } k) kinds)
 
 let%test "phrases before words, longest first, whole words only" =
   found ~lang:"en" Restate (words "In other words, that is the point. That is to say: no.")
