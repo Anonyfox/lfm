@@ -1093,7 +1093,11 @@ let%fixture ctx () =
     { Lfm_office.Images.src = "images/plan.png"; bytes = png; ext = "png"; px = 1800; py = 1000 };
   { Slide_html.design = D.make theme ~text:regular ~heading:regular; fonts; pictures }
 
-let%fixture written () =
+(* The deck written twice, once per process: the tests read it, none changes it. Two domains that
+   ask at once may both write it, the same bytes. *)
+let%fixture written_once = { contents = None }
+
+let%fixture write_twice () =
   let ctx = ctx () in
   let slides = slides () in
   let geometry = Result.get_ok (Fit.layout ctx ~papers:[ Lfm_office.Paper.a4 ] ~lang:"en" slides) in
@@ -1104,6 +1108,14 @@ let%fixture written () =
   in
   let a = write () in
   (a, write (), geometry)
+
+let%fixture written () =
+  match written_once.contents with
+  | Some w -> w
+  | None ->
+      let w = write_twice () in
+      written_once.contents <- Some w;
+      w
 
 let%fixture part pptx name =
   match Zip.read pptx with
