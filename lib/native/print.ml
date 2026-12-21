@@ -14,9 +14,17 @@ type running = {
 
 (* The PDF writer's book request (pdf.rs hands it to book.rs). *)
 let book ?running ?even ?(mirror = false) ?(columns = 1) ?(column_gap = 18.) ?(footnotes = false)
-    ?(floats = false) ?(line_numbers = 0) ~html ~base ~lang ~title ~author ~size:(w, h) ~margins
-    ~profile ~numbers () =
+    ?(floats = false) ?(line_numbers = 0) ?(files = []) ~html ~base ~lang ~title ~author
+    ~size:(w, h) ~margins ~profile ~numbers () =
   let base = try Lfm_base.Fs.realpath base with Unix.Unix_error _ -> Lfm_base.Fs.absolute base in
+  (* lfm's own files of the book, at their paths in its folder: handed over with the request, ahead
+     of the folder's own. *)
+  let own = List.map (fun (path, data) -> (Filename.concat base path, data)) files in
+  let resolve ~root file =
+    match List.assoc_opt file own with
+    | Some data -> `Data (Some data)
+    | None -> Resource.resolve ~root file
+  in
   let build wr =
     [
       ( "book",
@@ -73,7 +81,8 @@ let book ?running ?even ?(mirror = false) ?(columns = 1) ?(column_gap = 18.) ?(f
               ]) );
     ]
   in
-  Resource.call ~root:base "the book's PDF writer" pdf_print build (fun v blob ->
+  Resource.call ~resolve ~initial:(List.map fst own) ~root:base "the book's PDF writer" pdf_print
+    build (fun v blob ->
       let start = function
         | `List [ `String id; `Int n ] -> (id, n)
         | _ -> malformed "a section's first page"

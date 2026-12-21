@@ -38,6 +38,7 @@ val book :
   ?footnotes:bool ->
   ?floats:bool ->
   ?line_numbers:int ->
+  ?files:(string * string) list ->
   html:string ->
   base:string ->
   lang:string ->
@@ -55,7 +56,10 @@ val book :
     cutting a line, an image, a figure, a row or what the CSS keeps whole ([break-inside: avoid]);
     headings stay with what follows; a paragraph leaves at least two lines on each side of a break
     when moving it can. [base] is the book's folder: images, stylesheets and [@font-face] fonts are
-    read from it, and from nowhere else. [author]: [""] for none.
+    read from it, and from nowhere else. [files] are lfm's own files of the book, by their path in
+    the folder (fonts it ships, say): served from memory, ahead of the folder's, so [html] links
+    them rather than inlining them as [data:] URLs, which the CSS parser would crawl through.
+    [author]: [""] for none.
 
     [`Screen]: page numbers centred in the bottom margin, an outline of the sections with an [h1],
     links to [#id] opening their page. [`Paperback]: mirrored margins, numbers in the outer corner,

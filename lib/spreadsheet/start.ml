@@ -111,7 +111,7 @@ li{margin:0 0 3pt}
 .note{color:%s}
 footer{margin-top:18pt;padding-top:6pt;border-top:1px solid %s;font-size:8.5pt;color:%s}
 |}
-    (Face.inline_css ()) Face.family pal.ink pal.muted pal.accent pal.accent pal.accent pal.muted
+    Face.linked_css Face.family pal.ink pal.muted pal.accent pal.accent pal.accent pal.muted
     pal.accent pal.muted pal.line pal.muted
 
 let footer i (w : Wording.t) =
@@ -190,8 +190,8 @@ let print ?(par = Lfm_par.sequential) ~dir i eds =
               pdf = b.pdf;
               pages = b.pages;
             })
-          (Lfm_native.Print.book ~html ~base:dir ~lang:e.language ~title:(title i ed)
-             ~author:i.seller ~size ~margins ~profile:`Screen ~numbers:false ()))
+          (Lfm_native.Print.book ~files:Face.paths ~html ~base:dir ~lang:e.language
+             ~title:(title i ed) ~author:i.seller ~size ~margins ~profile:`Screen ~numbers:false ()))
       eds
   in
   List.fold_right

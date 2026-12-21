@@ -6,14 +6,11 @@
 val family : string
 (** The CSS family name, quoted: ["\"lfm sans\""]. *)
 
-val inline_css : unit -> string
-(** The two [@font-face] rules with the fonts inline as data URLs: for documents printed from
-    nothing but their HTML (the start guide). *)
-
 val linked_css : string
 (** The two [@font-face] rules naming the fonts by URL under {!files}' base. *)
 
-val files : base:string -> Lfm_native.Style.file list
-(** The fonts as files at [base ^ "fonts/…"] for painting with {!linked_css}; [base] ends in [/].
+val paths : (string * string) list
+(** The fonts at the paths {!linked_css} names, for a printed guide's [Print.book ~files]. *)
 
-    Both are built once, on first use, from any domain. *)
+val files : base:string -> Lfm_native.Style.file list
+(** The fonts as files at [base ^ "fonts/…"] for painting with {!linked_css}; [base] ends in [/]. *)
