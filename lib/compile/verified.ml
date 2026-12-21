@@ -392,8 +392,8 @@ let run ~checkpoint ~stale ~finished ~par ~interact ~base ~files ~paths ~sizes ~
 
 (* ── The stage: every page a compile ships ── *)
 
-let pages ?(prior = []) ?schedule ?(par = Lfm_par.sequential) ?(interact = fun _ -> true) ~served
-    ~page ins =
+let pages ?(prior = []) ?schedule ?cache ?(par = Lfm_par.sequential) ?(interact = fun _ -> true)
+    ~served ~page ins =
   let base = Served.base served in
   let asset = Served.asset served and shipped = Served.shipped served in
   let made = Served.made served in
@@ -417,12 +417,31 @@ let pages ?(prior = []) ?schedule ?(par = Lfm_par.sequential) ?(interact = fun _
     valid ~asset ~shipped ~made v
     && Option.fold ~none:true ~some:(fun inputs -> compare inputs (files, paths, sizes) = 0) guard
   in
+  (* A page this process has not verified is looked up on disk, where a compile before it left its
+     result with every read it made ({!Stage.export}): a new process verifies only what changed. A
+     memory hit is not named, so that compile sweeps nothing. *)
+  let disk p k =
+    Option.bind cache (fun c ->
+        Option.bind (Stage.disk_key p.file k) (fun key ->
+            let name = Cache_dir.name c key in
+            Cache_dir.use c name;
+            Option.bind
+              (Fs.observing_with None (fun () -> Cache_dir.load c name))
+              (Stage.import ~valid_value memo p.file k)))
+  in
   let known =
     Prof.stage "keys" (fun () ->
         Lfm_par.map par
           (fun p ->
             let k = (loose, p) in
-            (p, k, Option.map fst (Stage.find ~valid_value memo p.file k)))
+            let v =
+              match Stage.find ~valid_value memo p.file k with
+              | Some v ->
+                  Option.iter Cache_dir.unnamed cache;
+                  Some v
+              | None -> disk p k
+            in
+            (p, k, Option.map fst v))
           ins)
   in
   let urls = Hashtbl.create 64 in
@@ -467,6 +486,20 @@ let pages ?(prior = []) ?schedule ?(par = Lfm_par.sequential) ?(interact = fun _
             })
   in
   Prof.count "pages verified" (List.length fresh.pages);
+  Option.iter
+    (fun c ->
+      Prof.stage "kept" @@ fun () ->
+      Lfm_par.map ~light:true par
+        (fun ((k, (p : Oracle.page)) : _ * Oracle.page) ->
+          match (Stage.export memo p.file k, Stage.disk_key p.file k) with
+          | Some bytes, Some key ->
+              let name = Cache_dir.name c key in
+              Cache_dir.use c name;
+              Fs.observing_with None (fun () -> Cache_dir.store c name bytes)
+          | _ -> ())
+        misses
+      |> ignore)
+    cache;
   (* [run] answers every page it was given, by its key. *)
   let by_key = Hashtbl.create 64 in
   List.iter (fun (k, v) -> Hashtbl.replace by_key k v) fresh.pages;

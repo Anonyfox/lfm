@@ -63,7 +63,7 @@ let%fixture sequence seed par =
   in
   let compare_run () =
     let s, warm = live () in
-    Stage.forget cold;
+    Lfm_compile.Build.forget cold;
     let project = Result.get_ok (Lfm_site.Discover.discover Project.fs cold) in
     let frames = ref None in
     let reference = Compile.held ~publish:false ~preview:(fun v -> frames := Some v) ~par project in
@@ -193,7 +193,7 @@ let%test
       let warm = ref None and cold = ref None in
       let _, _, actual = Service.live ~par ~snapshot ~preview:(fun p -> warm := Some p) root in
       let project = Result.get_ok (Lfm_site.Discover.discover Project.fs root) in
-      Stage.forget root;
+      Lfm_compile.Build.forget root;
       let expected = Compile.held ~par ~publish:false ~preview:(fun p -> cold := Some p) project in
       actual.findings = expected.findings
       && actual.scored = expected.scored

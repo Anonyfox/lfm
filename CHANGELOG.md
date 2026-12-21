@@ -28,6 +28,8 @@ Notable changes per release. Older releases: https://github.com/Anonyfox/lfm/rel
 
 - Books print about a third faster: a page is written into the PDF while the next one is painted, and a page no longer paints the lines of paragraphs running over from the page before or onto the next. The PDF is byte for byte the same.
 
+- An unchanged site compiles again in a fraction of the time: each page's verified result is kept in `.lfm/pages` with everything it read, and a new process reuses it only while all of that is unchanged. A 150-page site compiled again went from 0.7 to 0.3 s on a loaded Mac; its findings and output are identical. Deleting `.lfm/` is still always safe.
+
 - Sites compile about a third faster on a busy machine: every core lfm compiles on gets as large a scratch heap as the first, so cores stop each other for memory cleanup a quarter as often. A 150-page site went from 0.93 to 0.60 s on a loaded 10-core Mac.
 
 - Every compile starts its checks sooner: the JavaScript lfm runs pages' scripts and Lighthouse's load simulation on is compiled when lfm is built, where each process compiled it again (about 12 ms on a Mac, before the first page's checks could begin).

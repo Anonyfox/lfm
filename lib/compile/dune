@@ -1,6 +1,11 @@
 (library
  (name lfm_compile)
- (private_modules listing_cache build_inputs build_graph product_assembly)
+ (private_modules
+  cache_dir
+  listing_cache
+  build_inputs
+  build_graph
+  product_assembly)
  (libraries
   lfm_base
   lfm_lang

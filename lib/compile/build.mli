@@ -123,3 +123,7 @@ val distribution_dir : ?profile:string -> Lfm_site.Discover.project -> string
 
 val preview_dir : ?profile:string -> Lfm_site.Discover.project -> string
 (** [.lfm/preview/] of the project: what lfm dev serves at /_dev/preview/. *)
+
+val forget : string -> unit
+(** Everything kept of a site's results, in this process and in its [.lfm] folder: the next compile
+    of the site verifies every page again. *)

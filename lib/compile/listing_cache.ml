@@ -1,56 +1,13 @@
 open Lfm_base
 
-(* Only lfm's regular, digest-named JPEGs present at the start are candidates.
-   Never follow a redirected cache or sweep a replacement folder. *)
-let identity kind path =
-  match Fs.lstat path with
-  | s when s.st_kind = kind -> Some (s.st_dev, s.st_ino)
-  | _ | (exception Unix.Unix_error _) -> None
-
-let directory dir =
-  Option.bind (identity Unix.S_DIR (Filename.dirname dir)) (fun _ -> identity Unix.S_DIR dir)
-
-let owned name =
-  String.length name = 36
-  && Filename.check_suffix name ".jpg"
-  && String.for_all (function '0' .. '9' | 'a' .. 'f' -> true | _ -> false) (String.sub name 0 32)
-
-type generation = {
-  dir : string;
-  before : (int * int) option;
-  candidates : (string * (int * int)) list;
-}
-
+(* Listing images, kept by their content in a folder of lfm's digest-named JPEGs ({!Cache_dir}). *)
 let at dir make =
-  let before = directory dir in
-  let files =
-    match before with
-    | None -> []
-    | Some _ ->
-        Fs.observing_with None (fun () -> Fs.entries dir)
-        |> List.filter_map (fun name ->
-            if not (owned name) then None
-            else Option.map (fun id -> (name, id)) (identity Unix.S_REG (Filename.concat dir name)))
-  in
-  let load name = Fs.read (Filename.concat dir name) in
-  let store name bytes =
-    let path = Filename.concat dir name in
-    try Fs.write_atomic path bytes with Sys_error _ | Unix.Unix_error _ -> ()
-  in
-  let value, names = Stage.with_cache ~load ~store make in
-  let keep = Hashtbl.create 64 in
-  List.iter (fun name -> Hashtbl.replace keep name ()) names;
-  let candidates = List.filter (fun (name, _) -> not (Hashtbl.mem keep name)) files in
-  (value, { dir; before; candidates })
+  let t = Cache_dir.scan ~suffix:".jpg" dir in
+  let value, names = Stage.with_cache ~load:(Cache_dir.load t) ~store:(Cache_dir.store t) make in
+  List.iter (Cache_dir.use t) names;
+  (value, t)
 
-let sweep { dir; before; candidates } =
-  if before <> None && directory dir = before then
-    List.iter
-      (fun (name, id) ->
-        let path = Filename.concat dir name in
-        if identity Unix.S_REG path = Some id then try Fs.unlink path with Sys_error _ -> ())
-      candidates
-
+let sweep = Cache_dir.sweep
 let%fixture key = Lfm_deliver.Painted.key
 let%fixture cached k f = Lfm_deliver.Painted.cached k f
 let%fixture forget = Lfm_deliver.Painted.forget

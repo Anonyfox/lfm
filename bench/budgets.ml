@@ -413,10 +413,9 @@ let budgets =
     ("lfm version", [ "version" ], 10., ignore);
     ("compile one page, cold", [ "compile"; page1 ], 50., cold page1 "output");
     ("compile a 150-page site, cold", [ "compile"; site150 ], 1000., cold site150 "_output");
-    (* Warm: about 0.4 s here, nearly all of it laying out and checking every page, which no
-       compile skips (nothing is kept on disk, C1). Its own budget, half the cold one, catches a
-       warm path that does cold work (images probed and encoded again); the media test checks the
-       index itself. *)
+    (* Warm: a new process on an unchanged site answers every page from .lfm/pages and every
+       image from .lfm/img (design 6.3); its budget, half the cold one, catches a warm path that
+       does cold work (pages verified, images probed or encoded again). *)
     ("compile a 150-page site, warm", [ "compile"; site150 ], 500., ignore);
     ("compile a 73-page binder, 2 editions", [ "compile"; binder ], 1000., cold binder "output");
     (* An agent compiles after every chapter: the checks, the ledger and a preview EPUB. *)

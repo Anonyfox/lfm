@@ -108,6 +108,14 @@ let other_files project ~mounts ~slash (pages : Discover.page list) generated =
   in
   (List.filter (fun (o : Output.t) -> not (Hashtbl.mem paths o.path)) all, findings)
 
+let forget root =
+  Stage.forget root;
+  let dir = Filename.concat root ".lfm" in
+  List.iter
+    (fun name ->
+      if String.starts_with ~prefix:"pages" name then Fs.rm_rf (Filename.concat dir name))
+    (Fs.observing_with None (fun () -> Fs.entries dir))
+
 let schema_stage = Stage.create ()
 let public = Stage.create ()
 let model_stage = Stage.create ()
@@ -472,8 +480,16 @@ let pipeline ?schedule ?preview ?profile ~par ~today (project : Discover.project
       model.pages;
     Hashtbl.find_opt t
   in
+  (* Each page's verified result, kept for the next process (design 6.3): what a compile of the whole
+     site did not use is swept after it. A profile's build keeps its own. *)
+  let kept =
+    if not (Stage.active ()) then None
+    else
+      let dir = match project with Standalone p -> p.dir | Site { root; _ } -> root in
+      Some (Cache_dir.scan ~suffix:".page" (Filename.concat dir (named ?profile ".lfm/pages")))
+  in
   let verified, fresh, engine =
-    Verified.pages ?schedule ~par
+    Verified.pages ?schedule ?cache:kept ~par
       ~prior:
         [
           root_errs;
@@ -510,6 +526,7 @@ let pipeline ?schedule ?preview ?profile ~par ~today (project : Discover.project
            })
          shipped)
   in
+  if whole_site then Option.iter Cache_dir.sweep kept;
   let shipped =
     List.map2
       (fun ((p : Discover.page), tree, _) (_, (v : Verified.t)) -> (p, tree, v.bytes))
@@ -1149,8 +1166,8 @@ let%test
 (* ── Compiles again in one process (lfm dev, the agent service) ── *)
 
 let%test
-    "a compile again answers from memory, equal to a fresh one; what a page read is verified again \
-     when it changes [budget 1500ms: seven compiles]" =
+    "a compile again answers from memory, a new process from .lfm/pages, both equal to a fresh \
+     one; what a page read is verified again when it changes [budget 2000ms: ten compiles]" =
   Lfm_testkit.with_temp_dir "lfm-again" @@ fun root ->
   let write rel s = Fs.write_atomic (Filename.concat root rel) s in
   write "lfm-root.json"
@@ -1175,11 +1192,25 @@ let%test
     match Discover.discover Project.fs root with Ok p -> compile p | Error _ -> failwith "no site"
   in
   let same (x : result) (y : result) = x.findings = y.findings && x.outputs = y.outputs in
-  let forget () = Stage.forget root in
+  let forget () = forget root in
   let first = compile () in
   let again = compile () in
+  (* A new process: nothing in memory, every page's result in the folder. *)
+  Stage.forget root;
+  let disk = compile () in
+  let kept = Filename.concat root ".lfm/pages" in
+  let entries () = List.sort compare (Fs.entries kept) in
+  let three = entries () in
+  (* A damaged entry is a miss, made again; the others still answer. *)
+  let damaged = Filename.concat kept (List.hd three) in
+  Fs.write_atomic damaged (String.map (fun c -> if c = 'a' then 'b' else c) (Fs.read_exn damaged));
+  Stage.forget root;
+  let repaired = compile () in
   write "b/page.html" (page {|<meta name="robots" content="noindex">|});
+  Stage.forget root;
   let edited = compile () in
+  (* The edited page's old result is swept: one entry per page. *)
+  let swept = List.length (entries ()) = 3 && entries () <> three in
   forget ();
   let edited_fresh = compile () in
   write "_public/site.css" "p{color:#654321}";
@@ -1189,7 +1220,10 @@ let%test
   let script = compile () in
   write "c/lfm.json" {|{"title":"Page C, renamed"}|};
   let config = compile () in
-  first.verified = 3 && again.verified = 0 && same first again && edited.verified = 1
+  first.verified = 3 && again.verified = 0 && same first again && disk.verified = 0
+  && same first disk
+  && List.length three = 3
+  && repaired.verified = 1 && same first repaired && edited.verified = 1 && swept
   && edited_fresh.verified = 3 && same edited edited_fresh
   (* A stylesheet not named by its content may be loaded by any page or stylesheet: all again. *)
   && loaded.verified = 3
@@ -1265,7 +1299,7 @@ let%test
   match run () with
   | None -> false
   | Some first -> (
-      Stage.forget root;
+      forget root;
       match run () with
       | None -> false
       | Some again ->

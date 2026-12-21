@@ -341,6 +341,56 @@ let compute ?(keep = fun _ -> true) memo page input make =
         Memo.add memo ~scope:run.scope page { ambient = run.ambient; input; id; reads; value };
       value
 
+(* A result kept on disk between processes ({!export}, {!import}): the entry with its recorded reads,
+   under a name from the run's ambient, the page and the input. The input is marshalled without
+   sharing so equal inputs name the same file in every process. The payload carries its own digest:
+   a damaged file is a miss, never a value. *)
+let disk_key page input =
+  Option.map
+    (fun (run : run) ->
+      Digest.BLAKE128.to_hex
+        (Digest.BLAKE128.string
+           (Marshal.to_string (run.ambient, run.scope, page, input) [ Marshal.No_sharing ])))
+    (Thread_local.get current)
+
+let export memo page input =
+  match Thread_local.get current with
+  | None -> None
+  | Some run ->
+      Memo.find memo ~scope:run.scope page ~valid:(fun e ->
+          e.input == input && e.ambient = run.ambient)
+      |> Option.map (fun e ->
+          let reads =
+            List.map (fun (file, event, digest, _) -> (file, event, digest, None)) e.reads
+          in
+          let payload = Marshal.to_string (reads, e.value) [] in
+          Digest.BLAKE128.string payload ^ payload)
+
+let import ?(valid_value = fun _ -> true) memo page input bytes =
+  match Thread_local.get current with
+  | None -> None
+  | Some run -> (
+      let n = 16 in
+      if String.length bytes < n then None
+      else
+        let payload = String.sub bytes n (String.length bytes - n) in
+        if not (String.equal (String.sub bytes 0 n) (Digest.BLAKE128.string payload)) then None
+        else
+          let (reads : read list), value = Marshal.from_string payload 0 in
+          match
+            Fs.observing_with None (fun () ->
+                valid_value value && List.for_all (valid run.snapshot) reads)
+          with
+          | false -> None
+          | true ->
+              Option.iter
+                (fun record -> List.iter (fun (f, event, _, _) -> record f event) reads)
+                (Fs.observing ());
+              let id = if reads = [] then 0 else Atomic.fetch_and_add serial 1 in
+              track run page id reads;
+              Memo.add memo ~scope:run.scope page { ambient = run.ambient; input; id; reads; value };
+              Some value)
+
 let get ?equal ?valid_value ?keep memo page input make =
   match find ?equal ?valid_value memo page input with
   | Some v -> v

@@ -44,7 +44,12 @@ The work itself must be fast. A cache is a last resort and needs a measurement t
 | A 200-page book, EPUB and every PDF, cold | about 200 ms | Chrome twice or three times, release only |
 | One Office file with all verification layers | ≤ 20 ms | pure-Go file fast; LibreOffice and Word in seconds, behind flags |
 
-These budgets hold with no persistent cache at all. Parallelism uses OCaml 5 domains across pages.
+These budgets hold with no persistent cache at all, except the unchanged 150-page site. A new process
+cannot verify 150 pages in 500 ms on a 4-core CI runner: each page is laid out, simulated and checked in
+about 17 ms of CPU, and the cold run measured 1.27 s there (2026-12-21). That measurement is the cache's
+justification: each page's verified result is kept in `.lfm/pages` (6.3), so an unchanged page costs a
+file read in a new process, as it costs a memory lookup in `lfm dev`. Parallelism uses OCaml 5 domains
+across pages.
 
 **No slow path behind a flag.** There is one build, and every check in it meets these budgets. Slow work
 is never moved behind `--release`, `--validate` or any other flag: agents run the flag every time "to be
@@ -1439,7 +1444,18 @@ get a cache designed for it.
   rules, like `.git`. Being project-local, it is visible, safe to delete, cacheable in CI, and never piles
   up on a machine.
 - **What**: only outputs of expensive transforms: image encodes and rasterised listing images (6.6),
-  plus `.lfm/lock` (section 7, Inside), which serialises builds. Everything else runs in milliseconds and is never cached.
+  each page's verified result (`.lfm/pages`, below), plus `.lfm/lock` (section 7, Inside), which
+  serialises builds. Everything else runs in milliseconds and is never cached.
+- **Verified pages** (decided 2026-12-21, C1): the in-memory result of a page (its findings, repairs,
+  site summary and shipped bytes) is also written to `.lfm/pages`, with every file read it made and the
+  digests of what it loaded. Its name hashes the run's ambient (the executable, the day, `LFM_*`, the
+  options), the page's bytes, tree, config and concept. A new process uses it only when that name
+  matches and every recorded read still holds, exactly as the memory memo decides, so a page answered
+  from disk is the page verified now. The executable's identity is in every name, so a file another
+  build or machine wrote (a committed `.lfm/`, say) is never read. The payload carries its digest: a
+  damaged file is a miss. A
+  profile's build keeps `.lfm/pages-<profile>`. After every compile of the whole site, errors or not,
+  entries it did not use are deleted: one per page, about 20 KB each.
 - **Key**: a hash of the source bytes, the operation and its parameters, and the encoder versions. Each
   entry is one file named by its hash. The public filename hashes the encoded bytes instead, so an encoder upgrade only renames images whose bytes change.
 - **The index** (`.lfm/index`, decided while building, 2026-12-06): each source's digest and probe

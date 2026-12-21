@@ -76,6 +76,19 @@ val get :
   'b
 (** [get stage page input make] reuses a complete answer while its inputs and reads agree. *)
 
+val disk_key : string -> 'a -> string option
+(** The name of [page]'s result for this input under the current run's ambient, the same in every
+    process: 32 hex digits. [None] outside a run. *)
+
+val export : ('a, 'b) t -> string -> 'a -> string option
+(** The result [compute] recorded for [page] and this very input in the current run, with its reads,
+    as bytes for a disk cache. [None] when none was kept (an unsettled read, or outside a run). *)
+
+val import : ?valid_value:('b -> bool) -> ('a, 'b) t -> string -> 'a -> string -> 'b option
+(** An {!export}ed result, if it is intact and its reads and [valid_value] still hold: kept in
+    memory as if computed by this run, its reads recorded as a hit's are. The caller names it by
+    {!disk_key}, so the ambient and input match, and only reads bytes lfm itself wrote. *)
+
 type retained
 (** The immutable names of cached files used by one stage result. *)
 

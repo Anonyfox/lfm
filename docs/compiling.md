@@ -54,6 +54,8 @@ _output/
 - HTML is compacted without touching text; CSS and JS are minified, the first screen's CSS inlined.
 - Images are encoded as responsive WebP and sized against layout shift. Encoded files are cached in
   `.lfm/`, so a compile re-encodes only what changed.
+- Each page's checked result is kept in `.lfm/pages` with everything it read, so a compile checks
+  again only the pages whose bytes, config or read files changed. Deleting `.lfm/` is always safe.
 - `public/` (`_public/` in a site) is copied to the root as it is.
 - `mounts` in `lfm-root.json` ship a folder built elsewhere at a path (`/docs/`) or declare a path
   another server answers; their pages count as link targets and join the sitemap.

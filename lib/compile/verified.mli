@@ -33,6 +33,7 @@ type page = {
 val pages :
   ?prior:Lfm_base.Diagnostic.t list list ->
   ?schedule:Schedule.t ->
+  ?cache:Cache_dir.t ->
   ?par:Lfm_par.t ->
   ?interact:(string -> bool) ->
   served:Served.t ->
@@ -47,4 +48,6 @@ val pages :
   (page * t) list * int * Lfm_base.Diagnostic.t list
 (** [prior] supplies findings already available when the live verification queue is known. Every
     page, in order, with its result; how many were verified now (the rest answered from memory); and
-    engine failures no page owns. [page] makes a page for the catalogue. *)
+    engine failures no page owns. [page] makes a page for the catalogue. With [cache], a page this
+    process has not verified is answered from the folder when a compile before left its result there
+    and nothing it read changed, and every page verified now is left there for the next. *)

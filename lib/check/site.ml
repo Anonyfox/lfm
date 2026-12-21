@@ -84,7 +84,9 @@ type item = {
 
 type summary = {
   file : string;
-  level : Rule_id.t -> Page.level option;
+  levels : (Rule_id.t * Page.level option) list;
+      (** Each site rule's level on this page ({!site_rules}): data, so a summary is kept on disk
+          with its page's result. *)
   indexable : bool;
   title : item option;
   description : item option;
@@ -182,6 +184,21 @@ let prose c =
   let _, _, p = copy_summary c in
   p
 
+(* Every rule the site checks report through [report]. *)
+let site_rules =
+  [
+    duplicates;
+    sitemap_rule;
+    lastmod;
+    hreflang;
+    triplets;
+    cross_page;
+    machine;
+    Jsonld_rules.graph;
+    Jsonld_rules.identity;
+    Design_machine.cross_page;
+  ]
+
 let summarize c =
   let d = Ctx.dom c and page = Ctx.page c in
   let long, triplet, prose = copy_summary c in
@@ -278,7 +295,7 @@ let summarize c =
          if Dom.has d i "data-reason" then incr n
        done;
        !n);
-    level = page.level;
+    levels = List.map (fun r -> (Rule.id r, page.level (Rule.id r))) site_rules;
     indexable = (not robots) && not (error_page page.file);
     title;
     description;
@@ -338,8 +355,13 @@ let triplet_message ~total ~scope ~limit t =
 
 let triplet_fix = "Rewrite the ending as one specific claim, or vary the sentence structure."
 
+let level (s : summary) rule =
+  match List.assoc_opt (Rule.id rule) s.levels with
+  | Some l -> l
+  | None -> invalid_arg ("Site: " ^ Rule_id.to_string (Rule.id rule) ^ " is not in site_rules")
+
 let report (s : summary) rule at m ~fix =
-  match s.level (Rule.id rule) with
+  match level s rule with
   | Some Page.Off -> None
   | Some (Page.On severity) -> Some (Rule.at_level severity rule ~at m ~fix)
   | None -> Some (Rule.report rule ~at m ~fix)
@@ -439,9 +461,7 @@ let check ?(model = Lfm_lang.Machine_model.fitted) summaries =
   (* copy.machine: every page's windows in one call to each engine. *)
   (* Pages that turn the rule off are not estimated at all. *)
   (let pages =
-     List.filter
-       (fun s -> snd s.prose <> [] && s.level (Rule.id machine) <> Some Page.Off)
-       summaries
+     List.filter (fun s -> snd s.prose <> [] && level s machine <> Some Page.Off) summaries
    in
    match analyze model pages with
    | Error e ->
