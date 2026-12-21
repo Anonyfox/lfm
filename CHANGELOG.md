@@ -22,6 +22,7 @@ Notable changes per release. Older releases: https://github.com/Anonyfox/lfm/rel
 
 - Pages compile faster the more elements they have: the load model placed every text block's box anew from the top of the page, where it now reuses the boxes it placed. A 135-page site with long articles compiles about a fifth faster.
 
+- copy.machine reads text about a third faster: its predictability model keeps the window's contexts as a tree and asks the reference texts once per context, not at every byte. Every estimate is unchanged.
 - Lighthouse's metrics are computed about 30 times faster: Lantern, the load simulator Lighthouse uses, now runs ported to Rust instead of as JavaScript, to the same numbers. A 150-page site compiles cold with about an eighth less work. Scores and metrics are unchanged.
 
 - A crash of lfm itself (exit code 3) names where to report it: https://github.com/Anonyfox/lfm/issues.
