@@ -197,6 +197,13 @@ let map ?(light = false) ?(heavy = false) t f l =
 
 let iter ?light ?heavy t f l = ignore (map ?light ?heavy t f l)
 
+(* Two independent pieces of work at once: [f] here, so the maps it calls stay parallel, and [g] on
+   a worker domain when the pool has one free. *)
+let both t f g =
+  let a = ref None and b = ref None in
+  iter ~heavy:true t (fun k -> k ()) [ (fun () -> a := Some (f ())); (fun () -> b := Some (g ())) ];
+  match (!a, !b) with Some a, Some b -> (a, b) | _ -> assert false
+
 let%test "map keeps order and matches List.map, sequential or pooled [budget 300ms: pool start]" =
   let l = List.init 1000 (fun i -> i) in
   let f i = i * i mod 97 in
@@ -242,3 +249,34 @@ let%test
              [ 1; 2 ])
       in
       List.length (where ~heavy:true ()) = 2 && List.length (where ()) = 1)
+
+let%test
+    "both: the second runs on another domain; the first stays here and its maps stay parallel \
+     [budget 300ms: pool start]" =
+  let busy _ =
+    Unix.sleepf 0.01;
+    (Domain.self () :> int)
+  in
+  both sequential (fun () -> 1) (fun () -> 2) = (1, 2)
+  && run ~domains:3 (fun p ->
+      let here = (Domain.self () :> int) in
+      let (main, inner), other =
+        both p
+          (fun () ->
+            ((Domain.self () :> int), List.sort_uniq compare (map ~heavy:true p busy [ 1; 2; 3; 4 ])))
+          (fun () -> busy ())
+      in
+      main = here && other <> here && List.length inner >= 2)
+
+let%test "both: an exception in either is raised once both are done [budget 300ms: pool start]" =
+  run ~domains:2 (fun p ->
+      let finished = Atomic.make false in
+      match
+        both p
+          (fun () -> failwith "first")
+          (fun () ->
+            Unix.sleepf 0.01;
+            Atomic.set finished true)
+      with
+      | _ -> false
+      | exception Failure m -> m = "first" && Atomic.get finished)

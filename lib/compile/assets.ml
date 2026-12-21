@@ -600,32 +600,35 @@ let assemble ?(par = Lfm_par.sequential) ~(mode : Bundling.mode) ~root ~outdir ~
     per_page;
   let css, css_found = bundle_css ~bounds comp_css per_page in
   add css_found;
-  (* ── Files the pages and stylesheets reference: one probe and one encode call ── *)
-  let media =
-    Prof.stage "  media" @@ fun () ->
-    Media.run ~par ~mode
-      ~root:
-        (match (root, pages) with
-        | Some r, _ -> r
-        | None, p :: _ -> p.page.dir
-        | None, [] -> Sys.getcwd ())
-      ~outdir ~site:base ~model:site ~note
-      ~render_svg:(fun ~note -> svg_renderer ~note ~site ~site_shape pages)
-      ~comp_dir
-      (List.map
-         (fun p ->
-           {
-             Media.path = p.page.path;
-             dir = p.page.dir;
-             html = p.html;
-             config_dirs = p.config_dirs;
-           })
-         pages)
-      (List.concat_map (fun (_, (r : N.Css.result)) -> r.urls) css)
+  (* ── Files the pages and stylesheets reference: one probe and one encode call; the scripts'
+     bundle, which reads none of them, beside it ── *)
+  let media, (js, js_found) =
+    Lfm_par.both par
+      (fun () ->
+        Prof.stage "  media" @@ fun () ->
+        Media.run ~par ~mode
+          ~root:
+            (match (root, pages) with
+            | Some r, _ -> r
+            | None, p :: _ -> p.page.dir
+            | None, [] -> Sys.getcwd ())
+          ~outdir ~site:base ~model:site ~note
+          ~render_svg:(fun ~note -> svg_renderer ~note ~site ~site_shape pages)
+          ~comp_dir
+          (List.map
+             (fun p ->
+               {
+                 Media.path = p.page.path;
+                 dir = p.page.dir;
+                 html = p.html;
+                 config_dirs = p.config_dirs;
+               })
+             pages)
+          (List.concat_map (fun (_, (r : N.Css.result)) -> r.urls) css))
+      (fun () -> bundle_js ~mode ~outdir ~bounds comp_js per_page)
   in
   add media.findings;
   let sheet_code = sheet_codes css media.css in
-  let js, js_found = bundle_js ~mode ~outdir ~bounds comp_js per_page in
   add js_found;
   (* ── Placement: per page, in parallel; everything it reads is computed before ── *)
   let pl = placing ~mode ~asset_url ~used_comps ~sheet_code ~site js media pages in
