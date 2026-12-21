@@ -48,3 +48,14 @@ All are marked `lfm:` and are to be offered upstream.
   pairs changes nothing. Compiling the xlsx set took 44% fewer cycles (2026-12-21). Checked against
   the original loop on every such state of the xlsx, docx and pptx sets: the same flags, result and
   last transition.
+- `xmlschemas.c`, lazy content models (`xmlSchemaLfmSetLazy`, `schemasInternals.h`'s `lfmLazy` and
+  `lfmSubstGroups`): a schema compiled with it builds a complex type's content model the first time a
+  validator needs it (`xmlSchemaLfmContentModel`), not every type's in `xmlSchemaFixupComponents`.
+  The Office sets hold thousands of types and a document uses a few dozen: the xlsx set compiles in
+  14 ms where it took 28, docx in 9 (23), pptx in 10 (24) (2026-12-21). The model is the one the
+  compile builds, from the same particles and the substitution groups the schema now keeps; one lock
+  serialises the builds, and `xmlSchemaBuildContentModel` publishes a model with release order only
+  once it is compiled and checked, so validators read it without the lock. libxml2's own behaviour
+  (every model at compile time) stays the default. `src/xsd.rs` compiles every set both ways in its
+  tests: eagerly, which fails on a model that does not build or is not deterministic, and lazily,
+  judging valid and broken parts of each format alike from eight threads at once.

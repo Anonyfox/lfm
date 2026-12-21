@@ -792,6 +792,10 @@ struct _xmlSchema {
     int counter; /* used to give anonymous components unique names */
     xmlHashTable *idcDef; /* All identity-constraint defs. */
     void *volatiles; /* Obsolete */
+    /* lfm: content models built on first use (xmlSchemaLfmSetLazy), and the substitution groups
+       they are built from, kept for them. */
+    int lfmLazy;
+    xmlHashTable *lfmSubstGroups;
 };
 
 XMLPUBFUN void         xmlSchemaFreeType        (xmlSchemaType *type);

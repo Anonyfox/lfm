@@ -26,7 +26,7 @@ struct File {
 type Report = extern "C" fn(ctx: *mut c_void, offset: i64, line: c_int, column: c_int, code: c_int, warning: c_int, message: *const u8, len: usize);
 
 unsafe extern "C" {
-    fn lfm_xsd_compile(driver: *const u8, driver_len: usize, files: *const File, n: usize, report: Report, ctx: *mut c_void) -> *mut c_void;
+    fn lfm_xsd_compile(driver: *const u8, driver_len: usize, files: *const File, n: usize, lazy: c_int, report: Report, ctx: *mut c_void) -> *mut c_void;
     fn lfm_xsd_validate(schema: *mut c_void, bytes: *const u8, len: usize, report: Report, ctx: *mut c_void, root_ns: *mut c_char, cap: usize) -> c_int;
 }
 
@@ -146,7 +146,8 @@ fn compile(format: Format) -> Result<&'static Schema, String> {
             let t = table();
             let mut c = Collected::default();
             // SAFETY: the driver and table outlive the call; `c` is only touched by `collect`.
-            let s = unsafe { lfm_xsd_compile(d.as_ptr(), d.len(), t.as_ptr(), t.len(), collect, &mut c as *mut _ as *mut c_void) };
+            // Each content model is built when a part first needs it (vendor/libxml2/SOURCES.md).
+            let s = unsafe { lfm_xsd_compile(d.as_ptr(), d.len(), t.as_ptr(), t.len(), 1, collect, &mut c as *mut _ as *mut c_void) };
             if s.is_null() {
                 // A schema that failed to load is a warning, and it explains the errors after it.
                 let why: Vec<String> = c.warnings.into_iter().filter(|w| !w.contains("Skipping import")).chain(c.raw.into_iter().map(|r| r.4)).take(8).collect();
@@ -273,6 +274,108 @@ mod tests {
         assert_eq!(a, b);
     }
 
+    unsafe extern "C" {
+        fn lfm_xsd_free_schema(schema: *mut c_void);
+    }
+
+    /// A set compiled apart from the one lfm keeps: every content model now (`lazy` false, as
+    /// libxml2 compiles), or each when a part first needs it.
+    struct Owned(Schema);
+    impl Drop for Owned {
+        fn drop(&mut self) {
+            // SAFETY: compiled by `compiled`, freed once, after every validation that used it.
+            unsafe { lfm_xsd_free_schema((self.0).0) }
+        }
+    }
+    // SAFETY: as Schema: libxml2 validates with one compiled set from many threads.
+    unsafe impl Sync for Owned {}
+
+    fn compiled(format: Format, lazy: bool) -> Owned {
+        let (d, t) = (driver(format), table());
+        let mut c = Collected::default();
+        // SAFETY: as in `compile`.
+        let s = unsafe { lfm_xsd_compile(d.as_ptr(), d.len(), t.as_ptr(), t.len(), lazy as c_int, collect, &mut c as *mut _ as *mut c_void) };
+        assert!(!s.is_null(), "the {format:?} set does not compile (lazy {lazy}): {:?}", c.raw);
+        assert!(c.raw.is_empty(), "the {format:?} set compiles with errors (lazy {lazy}): {:?}", c.raw);
+        Owned(Schema(s))
+    }
+
+    /// Parts of every format, valid and not: wrong order, missing and unknown children, bad values,
+    /// substitution groups (Dublin Core in the core properties), markup compatibility.
+    fn corpus() -> Vec<(Format, String)> {
+        let rel = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+        let dml = "http://schemas.openxmlformats.org/drawingml/2006/main";
+        let chart = "http://schemas.openxmlformats.org/drawingml/2006/chart";
+        let w = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+        let p = "http://schemas.openxmlformats.org/presentationml/2006/main";
+        let mc = "http://schemas.openxmlformats.org/markup-compatibility/2006";
+        let x14ac = "http://schemas.microsoft.com/office/spreadsheetml/2009/9/ac";
+        let core = "<cp:coreProperties xmlns:cp=\"http://schemas.openxmlformats.org/package/2006/metadata/core-properties\" xmlns:dc=\"http://purl.org/dc/elements/1.1/\" xmlns:dcterms=\"http://purl.org/dc/terms/\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"><dc:title>T</dc:title><dc:creator>A</dc:creator><dcterms:created xsi:type=\"dcterms:W3CDTF\">2026-01-01T00:00:00Z</dcterms:created></cp:coreProperties>".to_string();
+        let sheet = format!("<worksheet xmlns=\"{SML}\" xmlns:r=\"{rel}\"><dimension ref=\"A1:B2\"/><sheetViews><sheetView workbookViewId=\"0\"><pane ySplit=\"1\" topLeftCell=\"A2\" activePane=\"bottomLeft\" state=\"frozen\"/></sheetView></sheetViews><cols><col min=\"1\" max=\"1\" width=\"9\"/></cols><sheetData><row r=\"1\"><c r=\"A1\" t=\"s\"><v>0</v></c><c r=\"B1\" t=\"str\"><f>A1&amp;\"x\"</f><v></v></c></row></sheetData><conditionalFormatting sqref=\"A1\"><cfRule type=\"expression\" dxfId=\"0\" priority=\"1\"><formula>A1&gt;1</formula></cfRule></conditionalFormatting><dataValidations count=\"1\"><dataValidation type=\"list\" sqref=\"A2\"><formula1>\"a,b\"</formula1></dataValidation></dataValidations><pageMargins left=\"0.7\" right=\"0.7\" top=\"0.75\" bottom=\"0.75\" header=\"0.3\" footer=\"0.3\"/></worksheet>");
+        let styles = format!("<styleSheet xmlns=\"{SML}\"><numFmts count=\"1\"><numFmt numFmtId=\"164\" formatCode=\"0.00\"/></numFmts><fonts count=\"1\"><font><b/><sz val=\"11\"/><name val=\"Calibri\"/></font></fonts><fills count=\"1\"><fill><patternFill patternType=\"none\"/></fill></fills><borders count=\"1\"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellXfs count=\"1\"><xf numFmtId=\"164\" fontId=\"0\" fillId=\"0\" borderId=\"0\"/></cellXfs></styleSheet>");
+        let workbook = format!("<workbook xmlns=\"{SML}\" xmlns:r=\"{rel}\"><sheets><sheet name=\"Log\" sheetId=\"1\" r:id=\"rId1\"/></sheets><definedNames><definedName name=\"fee\">Log!$A$1</definedName></definedNames></workbook>");
+        let chart_space = format!("<c:chartSpace xmlns:c=\"{chart}\" xmlns:a=\"{dml}\"><c:chart><c:autoTitleDeleted val=\"1\"/><c:plotArea><c:layout/><c:barChart><c:barDir val=\"col\"/><c:grouping val=\"clustered\"/><c:axId val=\"1\"/><c:axId val=\"2\"/></c:barChart></c:plotArea></c:chart></c:chartSpace>");
+        let mc_sheet = format!("<worksheet xmlns=\"{SML}\" xmlns:mc=\"{mc}\" xmlns:x14ac=\"{x14ac}\" mc:Ignorable=\"x14ac\"><sheetFormatPr defaultRowHeight=\"15\" x14ac:dyDescent=\"0.25\"/><sheetData/></worksheet>");
+        let doc = format!("<w:document xmlns:w=\"{w}\"><w:body><w:p><w:pPr><w:pStyle w:val=\"Title\"/></w:pPr><w:r><w:rPr><w:b/></w:rPr><w:t xml:space=\"preserve\">Hi </w:t></w:r></w:p><w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w=\"100\"/></w:tblGrid><w:tr><w:tc><w:p/></w:tc></w:tr></w:tbl><w:sectPr/></w:body></w:document>");
+        let wstyles = format!("<w:styles xmlns:w=\"{w}\"><w:style w:type=\"paragraph\" w:styleId=\"Title\"><w:name w:val=\"Title\"/><w:basedOn w:val=\"Normal\"/><w:rPr><w:sz w:val=\"48\"/></w:rPr></w:style></w:styles>");
+        let pres = format!("<p:presentation xmlns:p=\"{p}\" xmlns:r=\"{rel}\"><p:sldMasterIdLst><p:sldMasterId id=\"2147483648\" r:id=\"rId1\"/></p:sldMasterIdLst><p:sldIdLst><p:sldId id=\"256\" r:id=\"rId2\"/></p:sldIdLst><p:sldSz cx=\"9144000\" cy=\"6858000\"/><p:notesSz cx=\"6858000\" cy=\"9144000\"/></p:presentation>");
+        let slide = format!("<p:sld xmlns:p=\"{p}\" xmlns:a=\"{dml}\"><p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id=\"1\" name=\"\"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/><p:sp><p:nvSpPr><p:cNvPr id=\"2\" name=\"T\"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr/><p:txBody><a:bodyPr/><a:p><a:r><a:t>Hi</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:sld>");
+        let mut out = Vec::new();
+        for (f, part) in [
+            (Format::Xlsx, sheet.clone()), (Format::Xlsx, styles.clone()), (Format::Xlsx, workbook.clone()), (Format::Xlsx, chart_space.clone()),
+            (Format::Xlsx, mc_sheet.clone()), (Format::Xlsx, core.clone()), (Format::Docx, doc.clone()), (Format::Docx, wstyles.clone()),
+            (Format::Docx, core.clone()), (Format::Pptx, pres.clone()), (Format::Pptx, slide.clone()), (Format::Pptx, core.clone()),
+        ] {
+            out.push((f, part));
+        }
+        let broken = [
+            (Format::Xlsx, sheet.replace("<cols>", "<sheetData/><cols>").replace("</cols><sheetData>", "</cols><x>")),
+            (Format::Xlsx, sheet.replace("<pageMargins", "<cols/><pageMargins")),
+            (Format::Xlsx, sheet.replace("t=\"s\"", "t=\"q\"").replace("width=\"9\"", "width=\"wide\"")),
+            (Format::Xlsx, styles.replace("<b/><sz val=\"11\"/>", "<sz val=\"11\"/><b/>")),
+            (Format::Xlsx, styles.replace("<left/>", "")),
+            (Format::Xlsx, workbook.replace("<sheets>", "<definedNames/><sheets>")),
+            (Format::Xlsx, chart_space.replace("<c:layout/>", "").replace("<c:barDir val=\"col\"/>", "")),
+            (Format::Xlsx, mc_sheet.replace(" mc:Ignorable=\"x14ac\"", "")),
+            (Format::Xlsx, core.replace("<dc:title>T</dc:title>", "<dc:title>T</dc:title><dc:title>U</dc:title><dc:nope/>")),
+            (Format::Docx, doc.replace("<w:sectPr/></w:body>", "</w:body><w:sectPr/>")),
+            (Format::Docx, doc.replace("<w:tblGrid>", "<w:tr/><w:tblGrid>")),
+            (Format::Docx, wstyles.replace("<w:name w:val=\"Title\"/><w:basedOn", "<w:basedOn").replace("</w:style>", "<w:name w:val=\"Title\"/></w:style>")),
+            (Format::Pptx, pres.replace("<p:sldSz cx=\"9144000\" cy=\"6858000\"/>", "")),
+            (Format::Pptx, slide.replace("<p:grpSpPr/>", "").replace("<a:bodyPr/>", "")),
+            (Format::Pptx, slide.replace("<p:cNvSpPr/><p:nvPr/>", "<p:nvPr/><p:cNvSpPr/>")),
+        ];
+        out.extend(broken);
+        out
+    }
+
+    /// Lazy content models change nothing but when they are built: every set builds every model
+    /// (an eager compile fails on one that does not, or is not deterministic), and a lazy set
+    /// judges every part as the eager one does, from many threads at once.
+    #[test]
+    fn lazy_content_models_judge_as_the_whole_compile_does() {
+        let corpus = corpus();
+        for format in [Format::Xlsx, Format::Docx, Format::Pptx] {
+            let eager = compiled(format, false);
+            let lazy = compiled(format, true);
+            let parts: Vec<&String> = corpus.iter().filter(|(f, _)| *f == format).map(|(_, p)| p).collect();
+            let expected: Vec<String> = parts.iter().map(|p| format!("{:?}", check(&eager.0, p.as_bytes()))).collect();
+            assert!(expected.iter().any(|e| e.contains("problems: []")) && expected.iter().any(|e| !e.contains("problems: []")), "{format:?}: {expected:?}");
+            std::thread::scope(|scope| {
+                for t in 0..8 {
+                    let (lazy, parts, expected) = (&lazy, &parts, &expected);
+                    scope.spawn(move || {
+                        // Each thread its own order, so first uses race.
+                        for k in 0..parts.len() {
+                            let i = (k * (t + 1) + t) % parts.len();
+                            assert_eq!(format!("{:?}", check(&lazy.0, parts[i].as_bytes())), expected[i], "{format:?} part {i}");
+                        }
+                    });
+                }
+            });
+        }
+    }
+
     fn run(format: Format, part: &str) -> Outcome {
         check(compile(format).expect("compiles"), part.as_bytes()).expect("validates")
     }
@@ -394,3 +497,5 @@ mod speed {
         eprintln!("{} workbooks ({} KB of XML), mean {:.2} ms, worst {worst:.2} ms", books.len(), bytes / 1024, total / books.len().max(1) as f64);
     }
 }
+
+

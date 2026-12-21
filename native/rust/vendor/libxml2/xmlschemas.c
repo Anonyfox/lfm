@@ -56,6 +56,7 @@
 #ifdef LIBXML_SCHEMAS_ENABLED
 
 #include <string.h>
+#include <pthread.h>
 #include <libxml/xmlmemory.h>
 #include <libxml/parser.h>
 #include <libxml/parserInternals.h>
@@ -629,6 +630,7 @@ struct _xmlSchemaParserCtxt {
 
     xmlResourceLoader resourceLoader;
     void *resourceCtxt;
+    int lfmLazy; /* lfm: content models built on first use */
 };
 
 /**
@@ -4034,6 +4036,8 @@ xmlSchemaComponentListFree(xmlSchemaItemListPtr list)
     }
 }
 
+static void xmlSchemaLfmSubstGroupFreeEntry(void *group, const xmlChar *name);
+
 /**
  * Deallocate a Schema structure.
  *
@@ -4063,6 +4067,8 @@ xmlSchemaFree(xmlSchema *schema)
         xmlHashFree(schema->groupDecl, NULL);
     if (schema->idcDef != NULL)
         xmlHashFree(schema->idcDef, NULL);
+    if (schema->lfmSubstGroups != NULL)
+        xmlHashFree(schema->lfmSubstGroups, xmlSchemaLfmSubstGroupFreeEntry);
 
     if (schema->schemasImports != NULL)
 	xmlHashFree(schema->schemasImports, xmlSchemaBucketFreeEntry);
@@ -5458,6 +5464,13 @@ static void
 xmlSchemaSubstGroupFreeEntry(void *group, const xmlChar *name ATTRIBUTE_UNUSED)
 {
     xmlSchemaSubstGroupFree((xmlSchemaSubstGroupPtr) group);
+}
+
+/* lfm: the same, for the groups a lazy schema keeps (xmlSchemaFree is above). */
+static void
+xmlSchemaLfmSubstGroupFreeEntry(void *group, const xmlChar *name)
+{
+    xmlSchemaSubstGroupFreeEntry(group, name);
 }
 
 static xmlSchemaSubstGroupPtr
@@ -12857,6 +12870,8 @@ static void
 xmlSchemaBuildContentModel(xmlSchemaTypePtr type,
 			   xmlSchemaParserCtxtPtr ctxt)
 {
+    xmlRegexpPtr model;
+
     if ((type->type != XML_SCHEMA_TYPE_COMPLEX) ||
 	(type->contModel != NULL) ||
 	((type->contentType != XML_SCHEMA_CONTENT_ELEMENTS) &&
@@ -12875,13 +12890,15 @@ xmlSchemaBuildContentModel(xmlSchemaTypePtr type,
     */
     xmlSchemaBuildAContentModel(ctxt, WXS_TYPE_PARTICLE(type));
     xmlAutomataSetFinalState(ctxt->am, ctxt->state);
-    type->contModel = xmlAutomataCompile(ctxt->am);
-    if (type->contModel == NULL) {
+    /* lfm: compiled and checked before it is published, so a validator on another thread that
+       finds it (xmlSchemaLfmContentModel) finds it whole. */
+    model = xmlAutomataCompile(ctxt->am);
+    if (model == NULL) {
         xmlSchemaPCustomErr(ctxt,
 	    XML_SCHEMAP_INTERNAL,
 	    WXS_BASIC_CAST type, type->node,
 	    "Failed to compile the content model", NULL);
-    } else if (xmlRegexpIsDeterminist(type->contModel) != 1) {
+    } else if (xmlRegexpIsDeterminist(model) != 1) {
         xmlSchemaPCustomErr(ctxt,
 	    XML_SCHEMAP_NOT_DETERMINISTIC,
 	    /* XML_SCHEMAS_ERR_NOTDETERMINIST, */
@@ -12889,6 +12906,7 @@ xmlSchemaBuildContentModel(xmlSchemaTypePtr type,
 	    "The content model is not determinist", NULL);
     } else {
     }
+    __atomic_store_n(&type->contModel, model, __ATOMIC_RELEASE);
     ctxt->state = NULL;
     xmlFreeAutomata(ctxt->am);
     ctxt->am = NULL;
@@ -20817,7 +20835,9 @@ xmlSchemaFixupComponents(xmlSchemaParserCtxtPtr pctxt,
 	item = items[i];
 	switch (item->type) {
 	    case XML_SCHEMA_TYPE_COMPLEX:
-		xmlSchemaBuildContentModel((xmlSchemaTypePtr) item, pctxt);
+		/* lfm: a lazy schema builds it when a validator first needs it */
+		if (!pctxt->lfmLazy)
+		    xmlSchemaBuildContentModel((xmlSchemaTypePtr) item, pctxt);
 		/* FIXHFAILURE; */
 		break;
 	    default:
@@ -20846,6 +20866,13 @@ exit:
     */
     con->bucket = oldbucket;
     con->pending->nbItems = 0;
+    /* lfm: a lazy schema keeps its substitution groups for the content models still to build */
+    if ((pctxt->lfmLazy) && (ret == 0) && (pctxt->nberrors == 0) &&
+        (pctxt->schema != NULL) && (pctxt->schema->lfmSubstGroups == NULL)) {
+	pctxt->schema->lfmLazy = 1;
+	pctxt->schema->lfmSubstGroups = con->substGroups;
+	con->substGroups = NULL;
+    }
     if (con->substGroups != NULL) {
 	xmlHashFree(con->substGroups, xmlSchemaSubstGroupFreeEntry);
 	con->substGroups = NULL;
@@ -25587,6 +25614,70 @@ xmlSchemaVCheckINodeDataType(xmlSchemaValidCtxtPtr vctxt,
 /*
 * Process END of element.
 */
+/*
+ * lfm: lazy content models. A schema compiled with xmlSchemaLfmSetLazy builds a complex type's
+ * content model the first time a validator needs it, not every type's while compiling: the Office
+ * sets hold thousands of types, and a document uses a few dozen (the xlsx set compiled in half the
+ * time, 2026-12-21). The model is the one the compile would have built, from the same particles
+ * and the substitution groups the schema keeps; one lock serialises the builds, and a model is
+ * published whole (xmlSchemaBuildContentModel), so validators on other threads read it without the
+ * lock. A set whose models would not build is a set whose eager compile fails: lfm's tests compile
+ * every set eagerly too.
+ */
+static pthread_mutex_t xmlSchemaLfmLock = PTHREAD_MUTEX_INITIALIZER;
+
+static void
+xmlSchemaLfmCount(void *data, const xmlError *error ATTRIBUTE_UNUSED)
+{
+    (*(int *) data)++;
+}
+
+static xmlRegexpPtr
+xmlSchemaLfmContentModel(xmlSchemaValidCtxtPtr vctxt, xmlSchemaTypePtr type)
+{
+    xmlRegexpPtr model = __atomic_load_n(&type->contModel, __ATOMIC_ACQUIRE);
+    xmlSchemaPtr schema = vctxt->schema;
+
+    if ((model != NULL) || (schema == NULL) || (!schema->lfmLazy))
+        return(model);
+    pthread_mutex_lock(&xmlSchemaLfmLock);
+    if (type->contModel == NULL) {
+        xmlSchemaParserCtxtPtr pctxt = xmlSchemaNewParserCtxt("lfm");
+
+        if (pctxt != NULL) {
+            xmlSchemaConstructionCtxt con;
+            int errors = 0;
+
+            memset(&con, 0, sizeof(con));
+            con.substGroups = schema->lfmSubstGroups;
+            pctxt->constructor = &con;
+            pctxt->ownsConstructor = 0;
+            pctxt->serror = xmlSchemaLfmCount;
+            pctxt->errCtxt = &errors;
+            xmlSchemaBuildContentModel(type, pctxt);
+            pctxt->constructor = NULL;
+            xmlSchemaFreeParserCtxt(pctxt);
+        }
+    }
+    model = type->contModel;
+    pthread_mutex_unlock(&xmlSchemaLfmLock);
+    return(model);
+}
+
+/**
+ * lfm: compile the schema's content models when a validator first needs them (see above), or
+ * every one while compiling, as libxml2 does (the default).
+ *
+ * @param ctxt  a schema parser context
+ * @param lazy  1 for lazy content models, 0 for libxml2's own behaviour
+ */
+void
+xmlSchemaLfmSetLazy(xmlSchemaParserCtxt *ctxt, int lazy)
+{
+    if (ctxt != NULL)
+        ctxt->lfmLazy = lazy;
+}
+
 static int
 xmlSchemaValidatorPopElem(xmlSchemaValidCtxtPtr vctxt)
 {
@@ -25634,7 +25725,7 @@ xmlSchemaValidatorPopElem(xmlSchemaValidCtxtPtr vctxt)
 		* Create the regex context.
 		*/
 		inode->regexCtxt =
-		    xmlRegNewExecCtxt(inode->typeDef->contModel,
+		    xmlRegNewExecCtxt(xmlSchemaLfmContentModel(vctxt, inode->typeDef),
 		    xmlSchemaVContentModelCallback, vctxt);
 		if (inode->regexCtxt == NULL) {
 		    VERROR_INT("xmlSchemaValidatorPopElem",
@@ -26139,7 +26230,7 @@ xmlSchemaValidateChildElem(xmlSchemaValidCtxtPtr vctxt)
 
 	    /* VAL TODO: Optimized "anyType" validation.*/
 
-	    if (ptype->contModel == NULL) {
+	    if (xmlSchemaLfmContentModel(vctxt, ptype) == NULL) {
 		VERROR_INT("xmlSchemaValidateChildElem",
 		    "type has elem content but no content model");
 		return (-1);

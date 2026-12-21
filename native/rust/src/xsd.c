@@ -76,15 +76,21 @@ static void pass_on(void *data, const xmlError *err) {
 
 void lfm_xsd_init(void) { xmlInitParser(); }
 
-/* The compiled set, or NULL with its errors reported. */
+/* lfm's patch to libxml2 (vendor/libxml2/SOURCES.md): content models built on first use. */
+void xmlSchemaLfmSetLazy(xmlSchemaParserCtxt *ctxt, int lazy);
+
+/* The compiled set, or NULL with its errors reported. `lazy`: each complex type's content model
+   is built when a part first needs it, not every one now (lfm validates with these); 0 builds them
+   all, as libxml2 does, which proves every one builds. */
 void *lfm_xsd_compile(const unsigned char *driver, size_t driver_len, const lfm_xsd_file *files,
-                      size_t n, lfm_xsd_report report, void *ctx) {
+                      size_t n, int lazy, lfm_xsd_report report, void *ctx) {
   xmlInitParser();
   loader_table t = {files, n};
   sink s = {report, ctx};
   xmlSchemaParserCtxt *p = xmlSchemaNewMemParserCtxt((const char *)driver, (int)driver_len);
   if (p == NULL) return NULL;
   xmlSchemaSetResourceLoader(p, load, &t);
+  xmlSchemaLfmSetLazy(p, lazy);
   xmlSchemaSetParserStructuredErrors(p, pass_on, &s);
   xmlSchema *schema = xmlSchemaParse(p);
   xmlSchemaFreeParserCtxt(p);

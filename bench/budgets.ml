@@ -434,14 +434,14 @@ let budgets =
       cold book_whole "output" );
     (* spreadsheet.md 9: 3,000 formulas evaluated, written and checked within 30 ms, 60 ms with
        Formualizer and libxml2 (in process, warm: 23 and 49 ms for these two editions). A fresh
-       process also compiles the xlsx schema set once (44 ms on one core, beside the writing,
+       process also compiles the xlsx schema set once (14 ms on one core, beside the writing,
        spreadsheet.md 6.5) and compiles the page (50 ms budget). *)
     ( "compile a spreadsheet: 3,000 formulas, two editions",
       [ "compile"; sheet ],
       180.,
       cold sheet "output" );
     (* spec/document.md 10: the whole set, prints included, under 150 ms on one core's share; a
-       fresh process also compiles the docx schema set once (about 40 ms, beside the writing) and the
+       fresh process also compiles the docx schema set once (about 9 ms, beside the writing) and the
        page (50 ms). *)
     ( "compile three documents in two editions, printed",
       [ "compile"; docs ],
