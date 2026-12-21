@@ -36,5 +36,6 @@ val iter : ?light:bool -> ?heavy:bool -> t -> ('a -> unit) -> 'a list -> unit
 
 val both : t -> (unit -> 'a) -> (unit -> 'b) -> 'a * 'b
 (** [(f (), g ())], with the two at once: [f] on the calling domain, where the maps it calls stay
-    parallel, and [g] on a worker domain when the pool has one. For independent work, such as one
-    engine's call beside another stage. An exception in either is re-raised after both finish. *)
+    parallel, and [g] on the first worker domain free (or on the calling domain, if it gets there
+    first; a sequential [t] runs both there). For independent work, such as one engine's call beside
+    another stage. An exception in either is re-raised after both finish. *)

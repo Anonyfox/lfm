@@ -174,9 +174,9 @@ let map ?(light = false) ?(heavy = false) t f l =
             done;
             Condition.broadcast p.ready);
         work 0;
-        (* The main domain helps with what is still queued, then waits for the rest. Only one map
-           runs at a time (maps are called from the main domain), so every queued job is this
-           map's. *)
+        (* The main domain helps with what is still queued, then waits for the rest. Maps are
+           called from the main domain, one inside another only through [both]; any queued job is
+           safe to run here, and this map waits only for its own chunks. *)
         let rec help () =
           match take p with
           | Some j ->
@@ -251,22 +251,24 @@ let%test
       List.length (where ~heavy:true ()) = 2 && List.length (where ()) = 1)
 
 let%test
-    "both: the second runs on another domain; the first stays here and its maps stay parallel \
-     [budget 300ms: pool start]" =
-  let busy _ =
-    Unix.sleepf 0.01;
-    (Domain.self () :> int)
+    "both: the two run at the same time, the first on the calling domain [budget 300ms: pool start]"
+    =
+  (* Each side waits for the other to have started: only work running at once gets past it. *)
+  let meet mine theirs =
+    Atomic.set mine true;
+    let t = Unix.gettimeofday () in
+    while (not (Atomic.get theirs)) && Unix.gettimeofday () -. t < 5. do
+      Unix.sleepf 0.0005
+    done;
+    Atomic.get theirs
   in
   both sequential (fun () -> 1) (fun () -> 2) = (1, 2)
-  && run ~domains:3 (fun p ->
-      let here = (Domain.self () :> int) in
-      let (main, inner), other =
-        both p
-          (fun () ->
-            ((Domain.self () :> int), List.sort_uniq compare (map ~heavy:true p busy [ 1; 2; 3; 4 ])))
-          (fun () -> busy ())
+  && run ~domains:2 (fun p ->
+      let here = (Domain.self () :> int) and a = Atomic.make false and b = Atomic.make false in
+      let (main, met_g), met_f =
+        both p (fun () -> ((Domain.self () :> int), meet a b)) (fun () -> meet b a)
       in
-      main = here && other <> here && List.length inner >= 2)
+      main = here && met_g && met_f)
 
 let%test "both: an exception in either is raised once both are done [budget 300ms: pool start]" =
   run ~domains:2 (fun p ->

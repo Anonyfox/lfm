@@ -28,7 +28,7 @@ left out.
 
 ## lfm's patches
 
-Both are marked `lfm:` and are to be offered upstream.
+All are marked `lfm:` and are to be offered upstream.
 
 - `xmlschemas.c`, `xmlSchemaParseNewDoc`: the schema parser context made for each imported or
   included document gets the caller's resource loader (`xmlSchemaSetResourceLoader`), as the context
@@ -39,3 +39,12 @@ Both are marked `lfm:` and are to be offered upstream.
   queued on it (about a third of a spreadsheet's validation time, 2026-12-18). The flag is now read
   with acquire order before the mutex is taken and set with release order after the last type is
   made, so once the types exist the call takes no lock.
+- `xmlregexp.c`, `xmlFAComputesDeterminism`: the determinism check of a content model compared every
+  pair of transitions out of a state, and asked both values of each pair again whether they hold a
+  namespace part. A string atom now reads its value once (`strflags`). A state with 16 transitions
+  or more takes `xmlFAIndexedDeterminism`: a plain atom (a string with no wildcard, not negated) can
+  only conflict with a plain atom of the same value, found through a hash of values, and is still
+  compared with every other earlier transition; the loop only ever sets flags, so the order of the
+  pairs changes nothing. Compiling the xlsx set took 44% fewer cycles (2026-12-21). Checked against
+  the original loop on every such state of the xlsx, docx and pptx sets: the same flags, result and
+  last transition.

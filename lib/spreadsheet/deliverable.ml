@@ -371,12 +371,6 @@ let make_fresh ?(par = Lfm_par.sequential) ?verify (i : input) =
                 let verify =
                   match verify with Some v -> v | None -> native ~par ~file:workbook_file
                 in
-                List.iter add
-                  (verify ~today
-                     (List.map
-                        (fun (f : file) ->
-                          { Verify.name = f.name; bytes = f.bytes; written = f.written })
-                        files));
                 (* ── What buyers and shops see besides the files ── *)
                 let version = Option.value (str "version") ~default:"" in
                 let blank = List.map (fun ((_ : W.edition), (ed : Layout.t), _) -> ed) editions in
@@ -389,9 +383,22 @@ let make_fresh ?(par = Lfm_par.sequential) ?verify (i : input) =
                     palette = pal;
                   }
                 in
+                (* The start guide reads only the editions' layouts: it is printed while the files
+                   are verified, which mostly waits for the schemas' compile. *)
+                let verified, printed =
+                  Lfm_par.both par
+                    (fun () ->
+                      verify ~today
+                        (List.map
+                           (fun (f : file) ->
+                             { Verify.name = f.name; bytes = f.bytes; written = f.written })
+                           files))
+                    (fun () -> Start.print ~par ~dir:i.dir guide_in blank)
+                in
+                List.iter add verified;
                 List.iter add (meta ~file:workbook_file ~name !root w);
                 let guides =
-                  match Start.print ~par ~dir:i.dir guide_in blank with
+                  match printed with
                   | Ok g -> g
                   | Error why ->
                       add

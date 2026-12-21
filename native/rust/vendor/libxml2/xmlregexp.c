@@ -246,6 +246,9 @@ struct _xmlRegAtom {
     int nbRanges;
     xmlRegRangePtr *ranges;
     void *data;
+    /* lfm: what a string atom's value holds, read once: 0 not yet read, else 1 | 2 when it has a
+       namespace part ('|') | 4 when it has a wildcard ('*') */
+    int strflags;
 };
 
 typedef struct _xmlRegCounter xmlRegCounter;
@@ -2611,6 +2614,26 @@ xmlFAEqualAtoms(xmlRegAtomPtr atom1, xmlRegAtomPtr atom2, int deep) {
     return(ret);
 }
 
+/*
+ * lfm: whether a string atom's value has a namespace part. The determinism check compares every pair
+ * of transitions from a state and asked this of both values on each comparison; a value never changes
+ * once the automaton is built, so the answer is kept on the atom.
+ */
+static int
+xmlRegAtomStrFlags(xmlRegAtomPtr atom) {
+    if (atom->strflags == 0) {
+        const xmlChar *v = (const xmlChar *)atom->valuep;
+        atom->strflags = 1 | ((xmlStrchr(v, '|') != NULL) ? 2 : 0) |
+                         ((xmlStrchr(v, '*') != NULL) ? 4 : 0);
+    }
+    return(atom->strflags);
+}
+
+static int
+xmlRegAtomCompound(xmlRegAtomPtr atom) {
+    return((xmlRegAtomStrFlags(atom) & 2) != 0);
+}
+
 /**
  * Compares two atoms to check whether they intersect in some ways,
  * this is used by xmlFAComputesDeterminism and xmlFARecurseDeterminism only
@@ -2652,8 +2675,8 @@ xmlFACompareAtoms(xmlRegAtomPtr atom1, xmlRegAtomPtr atom2, int deep) {
             else {
                 xmlChar *val1 = (xmlChar *)atom1->valuep;
                 xmlChar *val2 = (xmlChar *)atom2->valuep;
-                int compound1 = (xmlStrchr(val1, '|') != NULL);
-                int compound2 = (xmlStrchr(val2, '|') != NULL);
+                int compound1 = xmlRegAtomCompound(atom1);
+                int compound2 = xmlRegAtomCompound(atom2);
 
                 /* Ignore negative match flag for ##other namespaces */
                 if (compound1 != compound2)
@@ -2793,6 +2816,127 @@ xmlFAFinishRecurseDeterminism(xmlRegParserCtxtPtr ctxt, xmlRegStatePtr state) {
     }
 }
 
+/*
+ * lfm: a string atom that only ever matches its own value: no wildcard, not negated. Two such atoms
+ * intersect (xmlFACompareAtoms, deep) exactly when their values are equal.
+ */
+static int
+xmlFAPlainAtom(xmlRegAtomPtr atom) {
+    return((atom != NULL) && (atom->type == XML_REGEXP_STRING) &&
+           (atom->neg == 0) && (atom->valuep != NULL) &&
+           ((xmlRegAtomStrFlags(atom) & 4) == 0));
+}
+
+#define LFM_INDEXED_MIN 16
+
+/*
+ * lfm: the conflict check of xmlFAComputesDeterminism for one state, the same pairs judged the same
+ * way, without comparing every pair. A plain transition is compared with the earlier plain ones of
+ * the same value, found through a hash of values, and with every earlier transition that is not
+ * plain; any other is compared with every earlier one. The loop body only ever sets flags (nd, a
+ * zero result, last), so the order pairs are visited in changes nothing.
+ *
+ * Returns 1 or 0 as the loop in xmlFAComputesDeterminism would leave ret for this state, or -1 when
+ * out of memory, before anything was changed, so the caller runs that loop instead.
+ */
+static int
+xmlFAIndexedDeterminism(xmlRegParserCtxtPtr ctxt, xmlRegStatePtr state,
+                        int statenr, int deep, xmlRegTransPtr *lastp) {
+    int n = state->nbTrans;
+    int size = 32, mask, transnr, i, k, nothers = 0, ret = 1;
+    int *slots, *prev, *others;
+    xmlRegTransPtr t1, t2;
+
+    while (size < 2 * n)
+        size *= 2;
+    mask = size - 1;
+    slots = (int *) xmlMalloc(size * sizeof(int));
+    prev = (int *) xmlMalloc(n * sizeof(int));
+    others = (int *) xmlMalloc(n * sizeof(int));
+    if ((slots == NULL) || (prev == NULL) || (others == NULL)) {
+        xmlFree(slots);
+        xmlFree(prev);
+        xmlFree(others);
+        return(-1);
+    }
+    for (i = 0; i < size; i++)
+        slots[i] = -1;
+
+    for (transnr = 0; transnr < n; transnr++) {
+        int plain, slot = -1;
+        unsigned int h = 2166136261u;
+
+        t1 = &(state->trans[transnr]);
+        plain = xmlFAPlainAtom(t1->atom);
+        if (plain) {
+            const xmlChar *v = (const xmlChar *) t1->atom->valuep;
+
+            for (; *v != 0; v++)
+                h = (h ^ *v) * 16777619u;
+            slot = h & mask;
+            while ((slots[slot] >= 0) &&
+                   (!xmlStrEqual((const xmlChar *) state->trans[slots[slot]].atom->valuep,
+                                 (const xmlChar *) t1->atom->valuep)))
+                slot = (slot + 1) & mask;
+        }
+
+        if ((t1->atom != NULL) && (t1->to >= 0)) {
+            int count = plain ? nothers : transnr;
+
+            for (k = 0; ; k++) {
+                if (k < count) {
+                    i = plain ? others[k] : k;
+                } else if (plain) {
+                    /* then the earlier plain ones with the same value, newest first */
+                    i = (k == count) ? slots[slot] : prev[i];
+                    if (i < 0)
+                        break;
+                } else {
+                    break;
+                }
+                t2 = &(state->trans[i]);
+                if (t2->to < 0) /* eliminated */
+                    continue;
+                if (t2->atom != NULL) {
+                    if (xmlFACompareAtoms(t1->atom, t2->atom, 1)) {
+                        if ((t1->to != t2->to) ||
+                            (t1->counter == t2->counter) ||
+                            (!xmlFAEqualAtoms(t1->atom, t2->atom, deep)))
+                            ret = 0;
+                        t1->nd = 1;
+                        t2->nd = 1;
+                        *lastp = t1;
+                    }
+                } else {
+                    int res;
+
+                    res = xmlFARecurseDeterminism(ctxt, ctxt->states[t2->to],
+                                                  statenr, t1->to, t1->atom);
+                    xmlFAFinishRecurseDeterminism(ctxt, ctxt->states[t2->to]);
+                    if (res == 0) {
+                        t1->nd = 1;
+                        *lastp = t1;
+                        ret = 0;
+                    }
+                }
+            }
+        }
+
+        /* t1 is an earlier transition for the ones after it */
+        if (plain) {
+            prev[transnr] = slots[slot];
+            slots[slot] = transnr;
+        } else {
+            others[nothers++] = transnr;
+        }
+    }
+
+    xmlFree(slots);
+    xmlFree(prev);
+    xmlFree(others);
+    return(ret);
+}
+
 /**
  * Check whether the associated regexp is determinist,
  * should be called after xmlFAEliminateEpsilonTransitions
@@ -2866,6 +3010,16 @@ xmlFAComputesDeterminism(xmlRegParserCtxtPtr ctxt) {
 	if (state->nbTrans < 2)
 	    continue;
 	last = NULL;
+	/* lfm: states with many transitions take the indexed check */
+	if (state->nbTrans >= LFM_INDEXED_MIN) {
+	    int res = xmlFAIndexedDeterminism(ctxt, state, statenr, deep, &last);
+
+	    if (res >= 0) {
+		if (res == 0)
+		    ret = 0;
+		goto marked;
+	    }
+	}
 	for (transnr = 0;transnr < state->nbTrans;transnr++) {
 	    t1 = &(state->trans[transnr]);
 	    /*
@@ -2929,6 +3083,7 @@ xmlFAComputesDeterminism(xmlRegParserCtxtPtr ctxt) {
 		break; */
 	}
 
+marked:
 	/*
 	 * mark specifically the last non-deterministic transition
 	 * from a state since there is no need to set-up rollback
