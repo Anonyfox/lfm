@@ -25,6 +25,8 @@ Notable changes per release. Older releases: https://github.com/Anonyfox/lfm/rel
 - copy.machine reads text about a third faster: its predictability model keeps the window's contexts as a tree and asks the reference texts once per context, not at every byte. Every estimate is unchanged.
 
 - Spreadsheets, documents and decks compile faster. Compiling the Office schemas their files are validated against takes 44% fewer cycles: the content models' determinism check compared every pair of a state's transitions, where it now looks plain names up by value; every check answers as before. A spreadsheet's start guide prints while its files are verified, and a site bundles its scripts while its images encode.
+
+- Books, listing images and nonfiction checks are faster, with the same output. A book's PDF lays its paragraphs out on every core, about a quarter faster for a 200-page book. Listing images with soft box shadows paint in about a quarter fewer cycles: each shadow computed its curve three times per pixel, and now reuses what the pixels beside it computed. copy.machine reads the reference texts from a tree that grows with the window, and the cohesion check adds word vectors in one call per word, about a quarter less work per chapter. Every PDF, image, estimate and finding is byte for byte as before.
 - Lighthouse's metrics are computed about 30 times faster: Lantern, the load simulator Lighthouse uses, now runs ported to Rust instead of as JavaScript, to the same numbers. A 150-page site compiles cold with about an eighth less work. Scores and metrics are unchanged.
 
 - A crash of lfm itself (exit code 3) names where to report it: https://github.com/Anonyfox/lfm/issues.

@@ -5148,7 +5148,8 @@ These are what make immersive affordable: rich, and still fast, cool and accessi
 
 lfm builds on vendored copies of Blitz (blitz-dom, blitz-html, blitz-paint), Stylo and Taffy in
 `native/rust/vendor/`. Every change is marked `lfm:` where it is made; this is the list to carry
-across an upgrade, and what to offer upstream. stylo_taffy is vendored too (`vendor/stylo_taffy`). Whole modules of lfm's own: `blitz-dom/src/lfm_fonts.rs`,
+across an upgrade, and what to offer upstream. stylo_taffy and vello_cpu are vendored too
+(`vendor/stylo_taffy`, `vendor/vello_cpu`). Whole modules of lfm's own: `blitz-dom/src/lfm_fonts.rs`,
 `blitz-dom/src/lfm_inline.rs` and `blitz-dom/src/lfm_spread.rs`.
 
 - **Fonts** (blitz-dom `lfm_fonts`, `document.rs`, `resolve.rs`, `font_metrics.rs`,
@@ -5179,6 +5180,13 @@ across an upgrade, and what to offer upstream. stylo_taffy is vendored too (`ven
   PDF's ToUnicode map and tags).
 - **Ink** (blitz-dom `lfm_fonts::ink`): the union of glyph outlines' bounds, what a printed page
   shows of text.
+- **Box shadows' powers** (vello_cpu `fine/common/rounded_blurred_rect.rs`): the blurred rounded
+  rectangle called `powf` three times per pixel, lane by lane (upstream's `TODO: SIMD`). Each call
+  site now keeps each lane's last input and power: where the transform keeps axes a column's lanes
+  share their `x` and every step of a strip meets the same rows' `y`, so most powers are taken from
+  the lane or the step before, the same bits as computed (a 3000 × 2250 listing image paints in
+  about a quarter fewer cycles). `lfm_plain_powers` computes every one, as upstream does, for the
+  test that compares the pixels (`frames.rs`).
 - **Inline layout on helper threads** (blitz-dom `lfm_spread`, `resolve.rs`): while a
   `lfm_spread::spread` guard lives, a resolve on that thread shapes its inline roots with up to
   that many helper threads of its own, taking them from one queue, each with a fresh layout context

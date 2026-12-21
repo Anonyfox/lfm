@@ -107,6 +107,11 @@ cc = "1"
 # The engine's own QuickJS, to compile its JavaScript to bytecode once, at build time (build.rs).
 rquickjs = { version = "0.15", default-features = false, features = ["std", "loader"] }
 
+[dev-dependencies]
+# The painter anyrender_vello_cpu draws with (already a dependency through it): the tests reach
+# lfm's switch in its patched copy (vendor/vello_cpu).
+vello_cpu = "=0.4.0"
+
 # The archives lfm ships: whole-program optimisation, about 8 % fewer cycles on a compile than
 # `quick`, for a 15-minute build. Only release builds ask for it (LFM_NATIVE_PROFILE=release).
 [profile.release]
@@ -145,3 +150,6 @@ blitz-paint = { path = "vendor/blitz-paint" }
 resvg = { path = "vendor/resvg" }
 # anyrender_svg with its usvg-to-graph conversion public, for CSS `filter: url(#id)` (lfm's patch).
 anyrender_svg = { path = "vendor/anyrender_svg" }
+# vello_cpu with a blurred rounded rectangle (box shadows) that computes each distinct power once
+# per strip instead of three per pixel, to the same bits (lfm's patch, to be offered upstream).
+vello_cpu = { path = "vendor/vello_cpu" }

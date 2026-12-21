@@ -564,6 +564,38 @@ mod tests {
         Options { frames: true, full: false, scale: 1.0, dark: false, reduced: false, scripts: true, format: String::new(), limit: 0 }
     }
 
+    /// Box shadows of every kind (wide and soft, small and sharp, inset, rounded, turned, scaled)
+    /// paint the same pixels with vello_cpu's powers remembered from lane to lane as with each one
+    /// computed (lfm's patch of the vendored vello_cpu).
+    #[test]
+    fn remembered_shadow_powers_change_no_pixel() {
+        prefs();
+        let net = Arc::new(MemNet { files: Default::default(), paths: Default::default(), sizes: Default::default(), scheme: false, reduce: false, gzipped: Default::default() });
+        let card = |style: &str| format!(r#"<div style="width:220px;height:140px;margin:40px;display:inline-block;background:#fff;{style}"></div>"#);
+        let page = [
+            "box-shadow:0 30px 80px rgba(20,30,60,.35);border-radius:18px",
+            "box-shadow:0 1px 2px #0006",
+            "box-shadow:inset 0 0 24px #a00;border-radius:50%",
+            "box-shadow:12px 12px 0 4px #08f, -6px -6px 30px #0a0",
+            "box-shadow:0 20px 60px #000a;border-radius:24px;transform:rotate(17deg)",
+            "box-shadow:0 10px 40px #3008;transform:scale(1.37) skewX(9deg)",
+        ]
+        .map(card)
+        .concat();
+        let page = format!("<!doctype html><body style=\"margin:0;background:#eef\">{page}");
+        let paint = |plain: bool| {
+            vello_cpu::fine::lfm_plain_powers(plain);
+            let o = Options { frames: false, full: true, scale: 2.0, format: "rgb".into(), ..options() };
+            let out = one(&(page.clone(), "https://x.dev/".to_string(), 900, 700), &net, &o);
+            vello_cpu::fine::lfm_plain_powers(false);
+            assert_eq!(out.error, None);
+            out.full_bytes
+        };
+        let plain = paint(true);
+        assert!(plain.iter().any(|&b| b < 0xc0), "the shadows paint");
+        assert!(plain == paint(false), "remembered powers paint the computed pixels");
+    }
+
     /// A JPEG over its byte limit is encoded again at a lower quality until it fits, as shops cap
     /// listing images; without a limit it stays at 90.
     #[test]
