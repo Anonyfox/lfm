@@ -212,16 +212,30 @@ let member (l : lists) kind table w =
          k = kind && String.length w > String.length p && String.starts_with ~prefix:p w)
        l.elisions
 
-(* Words as integers, shared by every text of one call: windows count with integer keys. *)
-type vocabulary = int H.t
+(* Words as integers, shared by every text of one call: windows count with integer keys, which
+   only ever compare. Each language keeps a word's id with what its lists say of it, so a word met
+   again costs one lookup. *)
+type vocabulary = { ids : int H.t; known : (string, int H.t) Hashtbl.t }
+
+let vocabulary () = { ids = H.create 4096; known = Hashtbl.create 8 }
 
 let id (v : vocabulary) w =
-  match H.find_opt v w with
+  match H.find_opt v.ids w with
   | Some i -> i
   | None ->
-      let i = H.length v in
-      H.replace v w i;
+      let i = H.length v.ids in
+      H.replace v.ids w i;
       i
+
+(* What a language's lists say of a lowercased word, as bits beside its id. *)
+let person = 1
+let filler = 2
+let nominal = 4
+
+let nominal_word (l : lists) t =
+  Utf8.length t >= 7
+  && String.for_all (fun c -> not (c >= '0' && c <= '9')) t
+  && List.exists (fun s -> String.ends_with ~suffix:s t) l.pack.nominal
 
 type para = {
   tokens : int array;  (** Lowercased words, as vocabulary ids. *)
@@ -247,14 +261,32 @@ let read_para (l : lists option) (v : vocabulary) ~matches p =
   let ws = Array.of_list (words p) in
   let lowered = Array.map lower ws in
   let ss = Split.sentence_texts ?lang:(Option.map (fun l -> l.code) l) p in
+  (* Each sentence with words: its first word and how many it has, counted without a list. *)
   let per =
-    List.filter_map (fun s -> match words s with [] -> None | w :: _ as l -> Some (s, w, l)) ss
+    List.filter_map
+      (fun s ->
+        let first = ref "" in
+        let n =
+          Split.fold_words
+            (fun n a b ->
+              if n = 0 then first := String.sub s a (b - a);
+              n + 1)
+            0 s
+        in
+        if n = 0 then None else Some (s, !first, n))
+      ss
   in
-  let count c =
-    let n = ref 0 in
-    String.iter (fun x -> if x = c then incr n) p;
-    !n
-  in
+  (* The five marks counted in one pass. *)
+  let commas = ref 0 and semis = ref 0 and parens = ref 0 and colons = ref 0 and exclaims = ref 0 in
+  for i = 0 to String.length p - 1 do
+    match String.unsafe_get p i with
+    | ',' -> incr commas
+    | ';' -> incr semis
+    | '(' -> incr parens
+    | ':' -> incr colons
+    | '!' -> incr exclaims
+    | _ -> ()
+  done;
   let dashes =
     let n = ref 0 and i = ref 0 in
     while !i < String.length p do
@@ -264,7 +296,33 @@ let read_para (l : lists option) (v : vocabulary) ~matches p =
     done;
     !n
   in
-  let tally pred = Array.fold_left (fun a w -> if pred w then a + 1 else a) 0 lowered in
+  let known =
+    let code = match l with Some l -> l.code | None -> "" in
+    match Hashtbl.find_opt v.known code with
+    | Some t -> t
+    | None ->
+        let t = H.create 1024 in
+        Hashtbl.replace v.known code t;
+        t
+  in
+  let entry w =
+    match H.find_opt known w with
+    | Some e -> e
+    | None ->
+        let flags =
+          match l with
+          | None -> 0
+          | Some l ->
+              (if member l `Person l.person w then person else 0)
+              lor (if member l `Filler l.fillers w then filler else 0)
+              lor if nominal_word l w then nominal else 0
+        in
+        let e = (id v w lsl 3) lor flags in
+        H.replace known w e;
+        e
+  in
+  let entries = Array.map entry lowered in
+  let tally bit = Array.fold_left (fun a e -> if e land bit <> 0 then a + 1 else a) 0 entries in
   let corrections, nominals, persons, fillers =
     match l with
     | None -> (0, 0, 0, 0)
@@ -287,18 +345,12 @@ let read_para (l : lists option) (v : vocabulary) ~matches p =
               go (if hit then n + 1 else n) rest
           | _ -> n
         in
-        ( go 0 ss,
-          tally (fun t ->
-              Utf8.length t >= 7
-              && String.for_all (fun c -> not (c >= '0' && c <= '9')) t
-              && List.exists (fun s -> String.ends_with ~suffix:s t) l.pack.nominal),
-          tally (member l `Person l.person),
-          tally (member l `Filler l.fillers) )
+        (go 0 ss, tally nominal, tally person, tally filler)
   in
   {
-    tokens = Array.map (id v) lowered;
+    tokens = Array.map (fun e -> e lsr 3) entries;
     lengths = Array.map Utf8.length ws;
-    sentence_words = Array.of_list (List.map (fun (_, _, l) -> List.length l) per);
+    sentence_words = Array.of_list (List.map (fun (_, _, n) -> n) per);
     openers = Array.of_list (List.map (fun (_, w, _) -> id v (lower w)) per);
     questions =
       List.length
@@ -310,12 +362,12 @@ let read_para (l : lists option) (v : vocabulary) ~matches p =
              let e = strip (String.length s) in
              e > 0 && s.[e - 1] = '?')
            per);
-    commas = count ',';
-    semis = count ';';
-    parens = count '(';
-    colons = count ':';
+    commas = !commas;
+    semis = !semis;
+    parens = !parens;
+    colons = !colons;
     dashes;
-    exclaims = count '!';
+    exclaims = !exclaims;
     habits = fst matches + corrections;
     participles = snd matches;
     nominals;
@@ -339,22 +391,24 @@ let mean_cv (v : float array) =
 (* Counting integer keys. *)
 module Counts = Hashtbl.Make (Int)
 
+(* Counts per word id, in an array as long as the largest id: ids are dense. *)
+let tally_ids (tokens : int array) = Array.make (1 + Array.fold_left max (-1) tokens) 0
+
 (* The moving-average type-token ratio over windows of [n] words. *)
 let mattr (tokens : int array) n =
   let len = Array.length tokens in
   let n = min n len in
   if n = 0 then 0.
   else
-    let counts = Counts.create 256 and distinct = ref 0 in
-    let get t = Option.value ~default:0 (Counts.find_opt counts t) in
+    let counts = tally_ids tokens and distinct = ref 0 in
     let add t =
-      let c = get t in
+      let c = counts.(t) in
       if c = 0 then incr distinct;
-      Counts.replace counts t (c + 1)
+      counts.(t) <- c + 1
     and drop t =
-      let c = get t in
+      let c = counts.(t) in
       if c = 1 then decr distinct;
-      Counts.replace counts t (c - 1)
+      counts.(t) <- c - 1
     in
     for i = 0 to n - 1 do
       add tokens.(i)
@@ -368,27 +422,48 @@ let mattr (tokens : int array) n =
     done;
     !sum /. float !windows
 
-(* Three word ids packed into one key; ids beyond 2^20 (a vocabulary of a million words) share a
-   slot, which only a training run of that size could reach. *)
+(* The share of positions whose trigram came before. Three word ids are packed into one key (never
+   negative); ids beyond 2^20 (a vocabulary of a million words) share a slot, which only a training
+   run of that size could reach. The keys seen are an open-addressing set, at most half full. *)
 let repeated_trigrams (t : int array) =
   let n = Array.length t in
   if n < 3 then 0.
   else
-    let seen = Counts.create n and repeats = ref 0 and m = 0xfffff in
+    let m = 0xfffff in
+    let rec room r = if r >= 2 * n then r else room (2 * r) in
+    let slots = Array.make (room 16) (-1) in
+    let mask = Array.length slots - 1 in
+    (* Whether [k] was there already; it is from now on. *)
+    let rec seen k i =
+      let s = Array.unsafe_get slots i in
+      if s = k then true
+      else if s < 0 then (
+        Array.unsafe_set slots i k;
+        false)
+      else seen k ((i + 1) land mask)
+    in
+    let repeats = ref 0 in
     for i = 0 to n - 3 do
       let k = ((t.(i) land m) lsl 40) lor ((t.(i + 1) land m) lsl 20) lor (t.(i + 2) land m) in
-      if Counts.mem seen k then incr repeats else Counts.replace seen k 0
+      if seen k (((k * 0x1E3779B97F4A7C15) lsr 20) land mask) then incr repeats
     done;
     float !repeats /. float (n - 2)
 
+(* The share of the words that the [k] most frequent take: summed from a histogram of the counts,
+   largest first. *)
 let top_share (t : int array) k =
-  let counts = Counts.create 256 in
-  Array.iter
-    (fun w -> Counts.replace counts w (1 + Option.value ~default:0 (Counts.find_opt counts w)))
-    t;
-  let v = List.sort (fun a b -> compare b a) (Counts.fold (fun _ c l -> c :: l) counts []) in
-  let rec take i acc = function x :: r when i < k -> take (i + 1) (acc + x) r | _ -> acc in
-  float (take 0 0 v) /. float (Array.length t)
+  let counts = tally_ids t in
+  Array.iter (fun w -> counts.(w) <- counts.(w) + 1) t;
+  let by_count = Array.make (Array.length t + 1) 0 in
+  Array.iter (fun c -> if c > 0 then by_count.(c) <- by_count.(c) + 1) counts;
+  let top = ref 0 and left = ref k and c = ref (Array.length t) in
+  while !left > 0 && !c > 0 do
+    let take = min !left by_count.(!c) in
+    top := !top + (take * !c);
+    left := !left - take;
+    decr c
+  done;
+  float !top /. float (Array.length t)
 
 (* [bits.(m)] for each paragraph: model 0 alone, then the language's references (generic, current,
    human) where it has them. *)
@@ -558,7 +633,7 @@ let prepare texts =
             ps
       | _ -> failwith ("copy.machine: the " ^ lang ^ " patterns do not compile"))
     by_lang;
-  let vocabulary = H.create 4096 in
+  let vocabulary = vocabulary () in
   let read lang p =
     read_para (lists lang) vocabulary
       ~matches:(Option.value ~default:(0, 0) (Hashtbl.find_opt counts (lang, p)))
@@ -852,6 +927,65 @@ let analyze ?(model = Machine_model.fitted) ?(limit = 3) texts =
 
 (* ── Tests ── *)
 
+(* The window features as hash tables counted them: the oracles of the test below. *)
+let%fixture mattr_before (tokens : int array) n =
+  let len = Array.length tokens in
+  let n = min n len in
+  if n = 0 then 0.
+  else
+    let counts = Counts.create 256 and distinct = ref 0 in
+    let get t = Option.value ~default:0 (Counts.find_opt counts t) in
+    let add t =
+      let c = get t in
+      if c = 0 then incr distinct;
+      Counts.replace counts t (c + 1)
+    and drop t =
+      let c = get t in
+      if c = 1 then decr distinct;
+      Counts.replace counts t (c - 1)
+    in
+    for i = 0 to n - 1 do
+      add tokens.(i)
+    done;
+    let sum = ref (float !distinct /. float n) and windows = ref 1 in
+    for i = n to len - 1 do
+      drop tokens.(i - n);
+      add tokens.(i);
+      sum := !sum +. (float !distinct /. float n);
+      incr windows
+    done;
+    !sum /. float !windows
+
+(* Three word ids packed into one key; ids beyond 2^20 (a vocabulary of a million words) share a
+   slot, which only a training run of that size could reach. *)
+let%fixture repeated_trigrams_before (t : int array) =
+  let n = Array.length t in
+  if n < 3 then 0.
+  else
+    let seen = Counts.create n and repeats = ref 0 and m = 0xfffff in
+    for i = 0 to n - 3 do
+      let k = ((t.(i) land m) lsl 40) lor ((t.(i + 1) land m) lsl 20) lor (t.(i + 2) land m) in
+      if Counts.mem seen k then incr repeats else Counts.replace seen k 0
+    done;
+    float !repeats /. float (n - 2)
+
+let%fixture top_share_before (t : int array) k =
+  let counts = Counts.create 256 in
+  Array.iter
+    (fun w -> Counts.replace counts w (1 + Option.value ~default:0 (Counts.find_opt counts w)))
+    t;
+  let v = List.sort (fun a b -> compare b a) (Counts.fold (fun _ c l -> c :: l) counts []) in
+  let rec take i acc = function x :: r when i < k -> take (i + 1) (acc + x) r | _ -> acc in
+  float (take 0 0 v) /. float (Array.length t)
+
+let%prop "the window features count as the hash tables did" =
+  Fennec_hunt_prop.forall ~count:500
+    QCheck2.Gen.(pair (array_size (int_range 0 300) (int_range 0 40)) (int_range 1 60))
+    (fun (t, n) ->
+      Float.equal (mattr t n) (mattr_before t n)
+      && Float.equal (repeated_trigrams t) (repeated_trigrams_before t)
+      && Float.equal (top_share t (n mod 12)) (top_share_before t (n mod 12)))
+
 let%test "every feature has its own position and name, in the order of the names" =
   Array.length features = 30
   && Array.for_all Fun.id (Array.mapi (fun i f -> to_int f = i) features)
@@ -959,11 +1093,11 @@ let%test "silent without a fitted model" =
   match analyze ~model:None [ ("en", text 8) ] with Ok [ a ] -> not a.estimate.scored | _ -> false
 
 let%test "questions behind closing quotes; German quotes end sentences; French elisions count" =
-  let p = read_para (lists "fr") (H.create 16) ~matches:(0, 0) in
+  let p = read_para (lists "fr") (vocabulary ()) ~matches:(0, 0) in
   (p "Il a demandé : « Vraiment ? » Puis il est parti, et j'ai attendu sans rien dire du tout.")
     .questions = 1
   && (p "Il a demandé : « Vraiment ? » Puis il est parti, et j'ai attendu sans rien dire du tout.")
        .persons = 1
-  && (read_para (lists "en") (H.create 16) ~matches:(0, 0)
+  && (read_para (lists "en") (vocabulary ()) ~matches:(0, 0)
         "She asked, \"Is it ready?\u{201D} Nobody knew.")
        .questions = 1
