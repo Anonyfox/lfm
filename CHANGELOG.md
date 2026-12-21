@@ -22,6 +22,8 @@ Notable changes per release. Older releases: https://github.com/Anonyfox/lfm/rel
 
 - Pages compile faster the more elements they have: the load model placed every text block's box anew from the top of the page, where it now reuses the boxes it placed. A 135-page site with long articles compiles about a fifth faster.
 
+- Lighthouse's metrics are computed about 30 times faster: Lantern, the load simulator Lighthouse uses, now runs ported to Rust instead of as JavaScript, to the same numbers. A 150-page site compiles cold with about an eighth less work. Scores and metrics are unchanged.
+
 - A crash of lfm itself (exit code 3) names where to report it: https://github.com/Anonyfox/lfm/issues.
 
 - Faster compiles. A book being written compiles about a fifth faster: copy.machine and the cohesion checks look each word up once, and the preview EPUB links chapters, picks its typefaces and renders each chapter once for EPUB and PDF in one pass. A warm site compile is faster too: renderers keep their glyph caches from page to page, scripts are bundled in one pass, and design.machine reads a painted page in about half the time. Spreadsheets compile about a fifth faster and decks a tenth: the Office schemas compile while the files are being written, and parts are validated side by side without queuing on a lock. The binary is 9 MB smaller, since embedded fonts and word vectors are stored as bytes rather than base64 and need no decoding. Output is byte for byte the same.

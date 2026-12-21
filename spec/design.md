@@ -4919,7 +4919,10 @@ These are what make immersive affordable: rich, and still fast, cool and accessi
    **Slice 9, Lantern metrics and the four Lighthouse scores** (2026-12-09):
    - **Lantern** is the copy in Chrome DevTools' trace engine (`@paulirish/trace_engine` 0.0.70,
      BSD-3-Clause), bundled with esbuild into `native/rust/assets/lantern.js` (`lantern-bundle.sh`
-     rebuilds it) and run in a QuickJS context of its own per worker thread, compiled once.
+     rebuilds it). lfm runs it ported to Rust (`lantern_sim.rs`, 2026-12-21): the same operations
+     in the same order, with JavaScript's rounding, `Math.max` and Map orders, 0.2 ms a page
+     against 7 ms in QuickJS. The bundle and the driver run only in the tests, which hold the
+     port to the bundle's numbers bit for bit on thousands of generated loads.
    - **The load lfm knows** (`lantern.rs`): from the styled document, the requests a phone makes
      (the document, blocking and async stylesheets and scripts, fonts the first screen uses, the
      images Chrome would load at 412 px and DPR 1.75: `srcset` and `<picture>` media evaluated,
@@ -5284,7 +5287,7 @@ each host several libraries; C libraries build alongside them (section 10).
 | Chrome: runtime probe and frame-by-frame layout audit (`release/runtime.go`, `layout.go`) | Overflow, covered text, empty stretches, small text, contrast, split values, missing glyphs, first screen, reduced motion, no-JS, frames for agents | **Decided (section 6.5)**: static checks; Blitz for geometry, pixels and frames; quickjs-ng with a DOM bound to Blitz and a virtual clock for everything script-driven. All in every build | Gate: spike |
 | Chrome: PDF printing (printables, books, kits, deck and document prints) | PDFs | **Decided (section 6.6)**: Blitz layout plus our own paginator (built: notes at chapter end, hypher hyphenation, contents page numbers by two passes, gutter); **Krilla** writes every PDF (tagged; PDF/UA-1 for printables and the screen book; PDF/A and CMYK planned); no PDF/X (IngramSpark, the one store that asks for it, refuses AI-drafted books; decided 2026-12-12); **hayro** renders the shipped bytes for comparison. go-weasyprint rejected: a second Go runtime next to esbuild, no tags or PDF/A | lfm-engines measured weasyprint at 1.4 s for 50 PDFs; fulgur (Blitz + Krilla) about 1 ms per page; gate: spike |
 | Chrome: page images, listing pictures, social cards, book SVGs, bundle hero | Raster images | Social cards: **decided** as SVG templates through **resvg** (section 6.2). Page images, previews and listing art: **Decided (section 6.6)**, painted from the Blitz scene with **vello_cpu** (Rust staticlib, native, not WASM) | vello_cpu: 14 page images 3.5 s → 0.57 s; WASM is 3–4× slower for pixels |
-| Lighthouse CLI + Node 22 + its own Chrome | Perf, a11y, best-practices and SEO scores | Scores reported in every build: **Decided**; the engine: **Decided (section 6.5)**: Lighthouse's Lantern (bundled, BSD-3-Clause) and Lighthouse's scoring, reported as the four category scores in every build on our exact dependency graph, with CPU cost from executing the scripts in QuickJS; accessibility as our own DOM, cascade and pixel rules; no browser, no Node | lfm-engines: Lantern in QuickJS matches Lighthouse, 1 s vs 10–13 s |
+| Lighthouse CLI + Node 22 + its own Chrome | Perf, a11y, best-practices and SEO scores | Scores reported in every build: **Decided**; the engine: **Decided (section 6.5)**: Lighthouse's Lantern (bundled, BSD-3-Clause) and Lighthouse's scoring, reported as the four category scores in every build on our exact dependency graph, with CPU cost from executing the scripts in QuickJS; accessibility as our own DOM, cascade and pixel rules; no browser, no Node | lfm-engines: Lantern in QuickJS matches Lighthouse, 1 s vs 10–13 s; now ported to Rust, held to the bundle bit for bit |
 | LibreOffice (`office/`): docx/pptx → PDF, xlsx → CSV cross-check | Rendering check and formula second opinion | **Decided (section 6.6)**: prints come from Blitz and Krilla, never from converting our own files back. Formulas: **Formualizer** recalculates our `.xlsx` bytes and must agree cell by cell. Fit: **harfrust** + **ICU4X segmenter** with Word's and PowerPoint's box rules. Validity: our package and semantic checker plus **libxml2** XSD validation. LibreOffice moves to lfm's nightly canary | It is optional today (`LFM_SOFFICE=none`) |
 | Microsoft Word, Excel and PowerPoint on macOS (`office/`) | Repair prompts, recalculation | **Decided (section 6.6)**: the semantic checker ports the Open XML SDK constraints and every known repair trigger; **rdocx** reads our docx as an outside parser, in tests. Real Office runs only in lfm's nightly macOS canary, whose findings become checker rules | Repair detection exists today only in tests and behind env flags |
 | epubcheck (Java) | EPUB validity | **Decided (section 6.6)**: our own validator, keyed to EPUBCheck's message IDs, covering everything our writer can get wrong; epubveri as checklist and linking candidate (AGPL; quality first, section 10). EPUBCheck runs in lfm's nightly canary | Needed in CI today; stores refuse files with EPUBCheck errors |
@@ -5300,7 +5303,8 @@ each host several libraries; C libraries build alongside them (section 10).
 
 - **Blitz** (Rust staticlib): headless layout and CPU raster for critical CSS, layout checks and frames.
 - **html5ever**, `selectors`, `url` (Rust, through Blitz): HTML5 parsing of foreign pages, selectors, URLs.
-- **quickjs-ng** (C): page scripts against a DOM bound to Blitz, with a virtual clock; Lantern for metrics.
+- **quickjs-ng** (C): page scripts against a DOM bound to Blitz, with a virtual clock. Lantern runs ported
+  to Rust; QuickJS runs the bundled Lantern only in the tests, as the port's oracle.
 
 ### New engines (section 6.6, deliverables)
 

@@ -1,49 +1,49 @@
 //! Lighthouse's performance metrics without a browser (design 6.5, tier 3): Lantern, the load
-//! simulator Lighthouse and Chrome DevTools use (bundled, `assets/lantern.js`), run in QuickJS on
-//! the dependency graph lfm knows exactly (`lantern_driver.js` builds its inputs).
-//!
-//! One QuickJS context per worker thread holds Lantern, compiled to bytecode when lfm is built:
-//! Lantern keeps no state between pages, so every page reuses it.
+//! simulator Lighthouse and Chrome DevTools use, run on the dependency graph lfm knows exactly.
+//! `lantern_sim` is Lantern in Rust; the bundled JavaScript it follows (`assets/lantern.js` with
+//! `lantern_driver.js`) runs only in the tests, which hold the two to the same numbers.
 
-use rquickjs::{Context, Function, Module, Runtime};
-use std::cell::RefCell;
+/// The bundled Lantern in QuickJS, as lfm ran it before the port: what the port must agree with.
+#[cfg(test)]
+pub(crate) mod oracle {
+    use rquickjs::{Context, Function, Module, Runtime};
+    use std::cell::RefCell;
 
-/// The bundle and the driver as one module, compiled when lfm is built (build.rs).
-fn bytecode() -> &'static [u8] {
-    include_bytes!(concat!(env!("OUT_DIR"), "/lantern.qjs"))
-}
+    /// The bundle and the driver as one module, compiled when lfm is built (build.rs).
+    fn bytecode() -> &'static [u8] {
+        include_bytes!(concat!(env!("OUT_DIR"), "/lantern.qjs"))
+    }
 
-thread_local! {
-    static ENGINE: RefCell<Option<(Runtime, Context)>> = const { RefCell::new(None) };
-}
+    thread_local! {
+        static ENGINE: RefCell<Option<(Runtime, Context)>> = const { RefCell::new(None) };
+    }
 
-/// The thread's Lantern, loaded on first use.
-fn engine() -> rquickjs::Result<(Runtime, Context)> {
-    if let Some(e) = ENGINE.with(|e| e.borrow().clone()) { return Ok(e); }
-    let rt = Runtime::new()?;
-    rt.set_memory_limit(256 << 20);
-    let ctx = Context::full(&rt)?;
-    ctx.with(|ctx| -> rquickjs::Result<()> {
-        // SAFETY: the bytes are QuickJS's own bytecode of the module, written by this build's QuickJS
-        // (build.rs).
-        let (_, done) = unsafe { Module::load(ctx.clone(), bytecode()) }?.eval()?;
-        done.finish::<()>()
-    })?;
-    ENGINE.with(|e| *e.borrow_mut() = Some((rt.clone(), ctx.clone())));
-    Ok((rt, ctx))
-}
+    fn engine() -> rquickjs::Result<(Runtime, Context)> {
+        if let Some(e) = ENGINE.with(|e| e.borrow().clone()) { return Ok(e); }
+        let rt = Runtime::new()?;
+        rt.set_memory_limit(256 << 20);
+        let ctx = Context::full(&rt)?;
+        ctx.with(|ctx| -> rquickjs::Result<()> {
+            // SAFETY: the bytes are QuickJS's own bytecode of the module, written by this build's
+            // QuickJS (build.rs).
+            let (_, done) = unsafe { Module::load(ctx.clone(), bytecode()) }?.eval()?;
+            done.finish::<()>()
+        })?;
+        ENGINE.with(|e| *e.borrow_mut() = Some((rt.clone(), ctx.clone())));
+        Ok((rt, ctx))
+    }
 
-/// The metrics of one load (the driver's JSON in, its JSON out).
-pub(crate) fn simulate(model: &str) -> Result<String, String> {
-    let (_rt, ctx) = engine().map_err(|e| format!("Lantern does not start: {e}"))?;
-    ctx.with(|ctx| {
-        let run: Function = ctx.globals().get("lfmLantern").map_err(|e| e.to_string())?;
-        run.call::<_, String>((model,)).map_err(|e| {
-            let m = ctx.catch();
-            let why = m.as_exception().map(|x| format!("{} {}", x.message().unwrap_or_default(), x.stack().unwrap_or_default().lines().next().unwrap_or("").trim())).unwrap_or_else(|| e.to_string());
-            format!("Lantern failed on this page: {why}")
+    /// The metrics of one load (the driver's JSON in, its JSON out), or the exception's message.
+    pub(crate) fn simulate(model: &str) -> Result<String, String> {
+        let (_rt, ctx) = engine().map_err(|e| format!("Lantern does not start: {e}"))?;
+        ctx.with(|ctx| {
+            let run: Function = ctx.globals().get("lfmLantern").map_err(|e| e.to_string())?;
+            run.call::<_, String>((model,)).map_err(|e| {
+                let m = ctx.catch();
+                m.as_exception().map(|x| x.message().unwrap_or_default()).unwrap_or_else(|| e.to_string())
+            })
         })
-    })
+    }
 }
 
 // ── The load lfm knows ──
@@ -437,8 +437,7 @@ pub(crate) struct Metrics { pub fcp: f64, pub lcp: f64, pub si: f64, pub tbt: f6
 
 /// The metrics of a load model (with its scripts' share when it has scripts).
 pub(crate) fn metrics(m: &Value) -> Result<Metrics, String> {
-    let out = simulate(&m.to_string())?;
-    serde_json::from_str(&out).map_err(|e| format!("Lantern answered something else: {e}"))
+    crate::lantern_sim::metrics(m).map_err(|e| format!("Lantern failed on this page: {e}"))
 }
 
 #[cfg(test)]
@@ -447,22 +446,16 @@ mod tests {
 
     #[test]
     fn a_page_with_a_blocking_stylesheet_and_a_hero_image() {
-        let model = r#"{"url":"https://x.dev/","doc":{"bytes":30000,"transfer":8000},"parseMs":2,"layoutMs":20,"paintMs":8,"repaintMs":2,
+        let model: Value = serde_json::from_str(r#"{"url":"https://x.dev/","doc":{"bytes":30000,"transfer":8000},"parseMs":2,"layoutMs":20,"paintMs":8,"repaintMs":2,
           "resources":[
             {"id":1,"url":"https://x.dev/s.css","type":"Stylesheet","transfer":12000,"bytes":40000,"priority":"VeryHigh","blocking":true,"initiator":"parser","parseMs":1},
             {"id":2,"url":"https://x.dev/hero.webp","type":"Image","transfer":60000,"bytes":60000,"priority":"High","blocking":false,"initiator":"parser"},
             {"id":3,"url":"https://x.dev/f.woff2","type":"Font","transfer":12000,"bytes":12000,"priority":"VeryHigh","blocking":false,"initiator":"layout","by":"https://x.dev/s.css"}
-          ],"scriptTasks":[],"lcp":{"image":2,"needs":[2]},"firstScreen":[{"area":3,"needs":[2]},{"area":1,"needs":[3]}]}"#;
-        let t = std::time::Instant::now();
-        let out = simulate(model).unwrap();
-        eprintln!("{out} in {:.1} ms", t.elapsed().as_secs_f64() * 1e3);
-        let v: serde_json::Value = serde_json::from_str(&out).unwrap();
-        let fcp = v["fcp"].as_f64().unwrap();
-        let lcp = v["lcp"].as_f64().unwrap();
-        assert!(fcp > 900.0 && fcp < 2500.0, "{out}");
-        assert!(lcp > fcp, "{out}");
-        let t = std::time::Instant::now();
-        for _ in 0..20 { simulate(model).unwrap(); }
-        eprintln!("per page {:.2} ms", t.elapsed().as_secs_f64() * 1e3 / 20.0);
+          ],"scriptTasks":[],"lcp":{"image":2,"needs":[2]},"firstScreen":[{"area":3,"needs":[2]},{"area":1,"needs":[3]}]}"#).unwrap();
+        let m = metrics(&model).unwrap();
+        assert!(m.fcp > 900.0 && m.fcp < 2500.0, "{m:?}");
+        assert!(m.lcp > m.fcp, "{m:?}");
+        let js: Value = serde_json::from_str(&oracle::simulate(&model.to_string()).unwrap()).unwrap();
+        assert_eq!((m.fcp, m.lcp), (js["fcp"].as_f64().unwrap(), js["lcp"].as_f64().unwrap()));
     }
 }

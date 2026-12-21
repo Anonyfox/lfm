@@ -12,6 +12,7 @@ mod hook;
 mod bib;
 mod critical;
 mod lantern;
+mod lantern_sim;
 mod math;
 mod script;
 mod resource;
