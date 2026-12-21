@@ -5,9 +5,7 @@ let attribution =
    CC BY-SA 3.0 https://creativecommons.org/licenses/by-sa/3.0/, reduced to 64 dimensions and \
    quantized by lfm"
 
-module H = Hashtbl.Make (String)
-
-type table = { index : int H.t; codes : string; offset : int; scale : float }
+type table = { index : Lexicon.t; codes : string; offset : int; scale : float }
 
 let parse data =
   let nl = String.index data '\n' in
@@ -15,11 +13,11 @@ let parse data =
   | [ "LFMV1"; d; n; scale ] ->
       assert (int_of_string d = dim);
       let n = int_of_string n and scale = float_of_string scale in
-      let index = H.create n in
+      let index = Lexicon.create ~words:n data in
       let pos = ref (nl + 1) in
       for i = 0 to n - 1 do
         let e = String.index_from data !pos '\n' in
-        H.replace index (String.sub data !pos (e - !pos)) i;
+        Lexicon.add index ~keep:`Last !pos (e - !pos) i;
         pos := e + 1
       done;
       (* The word list ends with an empty line. *)
@@ -36,9 +34,13 @@ let%fixture row t i =
 let%fixture word ~lang w =
   match table lang with
   | None -> None
-  | Some t -> Option.map (row t) (H.find_opt t.index (Freq.normalise w))
+  | Some t -> (
+      match Lexicon.find t.index (Freq.normalise w) with -1 -> None | i -> Some (row t i))
 
-let index ~lang w = Option.bind (table lang) (fun t -> H.find_opt t.index w)
+let index ~lang w =
+  match table lang with
+  | None -> None
+  | Some t -> ( match Lexicon.find t.index w with -1 -> None | i -> Some i)
 
 let weight ~lang w =
   let p = match Freq.zipf_normal ~lang w with Some z -> 10. ** (z -. 9.) | None -> 1e-7 in
@@ -117,9 +119,9 @@ let%fixture mean ~lang words =
       List.iter
         (fun w ->
           if not (Classes.mem ~lang Function w || Classes.mem ~lang Pronoun w) then
-            match H.find_opt t.index (Freq.normalise w) with
-            | None -> ()
-            | Some i ->
+            match Lexicon.find t.index (Freq.normalise w) with
+            | -1 -> ()
+            | i ->
                 let p = match Freq.zipf ~lang w with Some z -> 10. ** (z -. 9.) | None -> 1e-7 in
                 let weight = 1e-4 /. (1e-4 +. p) in
                 let v = row t i in
@@ -132,6 +134,25 @@ let%fixture mean ~lang words =
         if norm = 0. then None else Some (Array.map (fun x -> x /. norm) acc)
 
 (* ── Tests ── *)
+
+let%test
+    "every language's lexicon gives each word the row the hash table gave it [budget 300ms: eight \
+     tables read both ways]" =
+  List.for_all
+    (fun (_, data) ->
+      let t = parse data in
+      let nl = String.index data '\n' in
+      let n = int_of_string (List.nth (String.split_on_char ' ' (String.sub data 0 nl)) 2) in
+      let h = Hashtbl.create n and pos = ref (nl + 1) in
+      for i = 0 to n - 1 do
+        let e = String.index_from data !pos '\n' in
+        Hashtbl.replace h (String.sub data !pos (e - !pos)) i;
+        pos := e + 1
+      done;
+      t.offset = !pos + 1
+      && Lexicon.length t.index = Hashtbl.length h
+      && Hashtbl.fold (fun w i ok -> ok && Lexicon.find t.index w = i) h true)
+    Vectors_data.files
 
 let%test "the C loops compute what the OCaml ones do, bit for bit" =
   let r = Random.State.make [| 7 |] in

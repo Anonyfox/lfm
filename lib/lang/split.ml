@@ -5,7 +5,14 @@ open Lfm_base
 (* Text as phrases are matched in it, in one pass: ASCII is copied byte by byte, and only other code
    points are decoded. Every mapping keeps or shortens a code point's bytes, so the result fits in
    the input's length. *)
-let normalise s =
+(* Whether every byte is ASCII and none a capital: what normalise leaves as it is. *)
+let rec plain s i =
+  i >= String.length s
+  ||
+  let c = String.unsafe_get s i in
+  c < '\x80' && (c < 'A' || c > 'Z') && plain s (i + 1)
+
+let normalise_bytes s =
   let n = String.length s in
   let b = Bytes.create n in
   let rec go i o =
@@ -35,6 +42,8 @@ let normalise s =
   let o = go 0 0 in
   if o = n then Bytes.unsafe_to_string b else Bytes.sub_string b 0 o
 
+(* Most words are lowercase ASCII already: those come back as they are, without a copy. *)
+let normalise s = if plain s 0 then s else normalise_bytes s
 let apostrophe c = c = 0x27 || c = 0x2019
 
 (* Whether the code point at byte [i] is a word character: ASCII without decoding. *)
@@ -309,6 +318,32 @@ let%test "normalise lowercases, straightens apostrophes and no-break spaces, byt
   && normalise "\xe2\x80\x98A\xca\xbcB\xc2\xa0\xce\x91\xd0\x96 \xc4\xb0\xff"
      = "'a'b \xce\xb1\xd0\xb6 i\xff"
   && normalise "plain" = "plain"
+
+let%prop "normalise leaves plain words as they are and reads the rest byte by byte" =
+  Fennec_hunt_prop.forall ~count:500
+    QCheck2.Gen.(
+      string_size
+        ~gen:
+          (oneof_list
+             [
+               'a';
+               'z';
+               'Q';
+               'A';
+               '7';
+               '\'';
+               ' ';
+               '\xc3';
+               '\x84';
+               '\xc2';
+               '\xa0';
+               '\xe2';
+               '\x80';
+               '\x99';
+               '\xff';
+             ])
+        (int_range 0 10))
+    (fun w -> normalise w = normalise_bytes w)
 
 let%prop "normalise is Utf8.lowercase with apostrophes and no-break spaces straight" =
   let pieces =

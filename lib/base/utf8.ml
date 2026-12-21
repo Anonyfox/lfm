@@ -170,7 +170,19 @@ let map_case f s =
     go 0;
     Buffer.contents b
 
-let lowercase = map_case lower_cp
+(* 0: lowercase ASCII, 1: ASCII with a capital, 2: other bytes too. *)
+let rec ascii_case s i capital =
+  if i >= String.length s then if capital then 1 else 0
+  else
+    let c = String.unsafe_get s i in
+    if c >= '\x80' then 2 else ascii_case s (i + 1) (capital || (c >= 'A' && c <= 'Z'))
+
+(* Most words are lowercase ASCII already: those come back as they are, without a copy. *)
+let lowercase s =
+  match ascii_case s 0 false with
+  | 0 -> s
+  | 1 -> String.map Char.lowercase_ascii s
+  | _ -> map_case lower_cp s
 
 (* As Python's str.upper, which Jinja's upper is: ß has no capital of one letter and becomes SS. *)
 let uppercase s =
@@ -182,6 +194,14 @@ let%test "code and size are decode's halves, at every byte of valid and broken t
   List.for_all (fun i -> (code s i, size s i) = decode s i) (List.init (String.length s) Fun.id)
   && (match decode s (String.length s) with _ -> false | exception Invalid_argument _ -> true)
   && match code s (-1) with _ -> false | exception Invalid_argument _ -> true
+
+let%prop "lowercase is lower_cp on every code point, ASCII or not" =
+  Fennec_hunt_prop.forall ~count:500
+    QCheck2.Gen.(
+      string_size
+        ~gen:(oneof_list [ 'a'; 'Z'; 'q'; ' '; '\xc3'; '\x84'; '\xa4'; '\xff' ])
+        (int_range 0 12))
+    (fun s -> lowercase s = map_case lower_cp s)
 
 let%test "code points, not bytes" =
   length "éa" = 2
