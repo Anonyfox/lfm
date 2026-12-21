@@ -98,7 +98,7 @@ let inline ?(reader = false) s =
   let n = String.length s in
   let b = Buffer.create n in
   let close_paren i = match String.index_from_opt s i ')' with Some j -> j | None -> n - 1 in
-  let word_at i = Lfm_base.Utf8.word (fst (Lfm_base.Utf8.decode s i)) in
+  let word_at i = Lfm_base.Utf8.word (Lfm_base.Utf8.code s i) in
   let rec go i =
     if i >= n then ()
     else

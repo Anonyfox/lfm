@@ -164,7 +164,7 @@ let%fixture example_value line =
             done;
             !j > k + String.length lead
             && !j < String.length line
-            && (Lfm_base.Utf8.quote_mark (fst (Lfm_base.Utf8.decode line !j))
+            && (Lfm_base.Utf8.quote_mark (Lfm_base.Utf8.code line !j)
                || (line.[!j] >= 'A' && line.[!j] <= 'Z'))
             || go (k + 1)
       in

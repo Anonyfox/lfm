@@ -59,7 +59,7 @@ let make ?max ~fallback name =
           dash := true;
           go (i + 1)
       | _ ->
-          let c, l = Utf8.decode s i in
+          let c = Utf8.code s i and l = Utf8.size s i in
           add (ascii c);
           go (i + l)
   in

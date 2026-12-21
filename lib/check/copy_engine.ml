@@ -18,7 +18,7 @@ type hit = {
 let normalize = Lfm_lang.Split.normalise
 
 (* The code point at byte [i], and the one ending just before it. *)
-let cp_at s i = fst (Utf8.decode s i)
+let cp_at s i = Utf8.code s i
 let cp_before s i = cp_at s (Utf8.prev s i)
 let letter_before s i = i > 0 && Utf8.word (cp_before s i)
 let letter_after s i = i < String.length s && Utf8.word (cp_at s i)

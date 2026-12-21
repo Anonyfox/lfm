@@ -189,7 +189,7 @@ let months_de =
     "dezember";
   ]
 
-let cp s i = fst (Utf8.decode s i)
+let cp s i = Utf8.code s i
 
 (* The token before byte [stop] (a full stop): back to white space or an opening mark, lowercased,
    with inner stops kept ("z.B" for "z.B."). *)
@@ -207,7 +207,7 @@ let token_before s stop =
 (* The word starting at byte [i], lowercased, and its first code point. *)
 let word_at s i =
   let n = String.length s in
-  let rec fwd j = if j < n && Utf8.word (cp s j) then fwd (j + snd (Utf8.decode s j)) else j in
+  let rec fwd j = if j < n && Utf8.word (cp s j) then fwd (j + Utf8.size s j) else j in
   let e = fwd i in
   (Utf8.lowercase (String.sub s i (e - i)), if i < n then cp s i else 0)
 
@@ -255,9 +255,7 @@ let sentences ?(lang = "") s =
   let out = ref [] in
   let emit a b =
     (* Trim white space and line breaks off both ends. *)
-    let rec l i =
-      if i < b && (space (cp s i) || s.[i] = '\n') then l (i + snd (Utf8.decode s i)) else i
-    in
+    let rec l i = if i < b && (space (cp s i) || s.[i] = '\n') then l (i + Utf8.size s i) else i in
     let rec r i =
       if i > a then
         let p = Utf8.prev s i in
@@ -269,12 +267,12 @@ let sentences ?(lang = "") s =
     if b' > a' then out := (a', b') :: !out
   in
   let rec past pred j =
-    if j >= n then j else if pred (cp s j) then past pred (j + snd (Utf8.decode s j)) else j
+    if j >= n then j else if pred (cp s j) then past pred (j + Utf8.size s j) else j
   in
   let rec go start i =
     if i >= n then emit start n
     else
-      let c, l = Utf8.decode s i in
+      let c = Utf8.code s i and l = Utf8.size s i in
       if c = 0x0a then (
         emit start i;
         go (i + 1) (i + 1))
@@ -347,7 +345,7 @@ let%prop "normalise is Utf8.lowercase with apostrophes and no-break spaces strai
 let%prop "fold_words gives the spans of words" =
   Fennec_hunt_prop.forall ~count:300 QCheck2.Gen.string_small (fun s ->
       List.rev (fold_words (fun acc a b -> String.sub s a (b - a) :: acc) [] s)
-      |> List.for_all (fun w -> w <> "" && Utf8.word (fst (Utf8.decode w 0))))
+      |> List.for_all (fun w -> w <> "" && Utf8.word (Utf8.code w 0)))
 
 let%test "sentences end at a mark and white space, behind closing quotes" =
   sentence_texts "One. Two?! \"Three.\" Four… Five 3.5 six"

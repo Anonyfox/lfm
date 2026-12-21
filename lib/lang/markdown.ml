@@ -229,7 +229,7 @@ let go_trim s =
   let rec start i =
     if i >= n then n
     else
-      let c, l = Utf8.decode s i in
+      let c = Utf8.code s i and l = Utf8.size s i in
       if space_cp c then start (i + l) else i
   in
   let a = start 0 in
@@ -417,8 +417,8 @@ let tie_pass at s =
   go 0 0;
   Buffer.contents b
 
-let cp_at s i = if i < String.length s then fst (Utf8.decode s i) else -1
-let cp_len s i = snd (Utf8.decode s i)
+let cp_at s i = if i < String.length s then Utf8.code s i else -1
+let cp_len s i = Utf8.size s i
 
 (* A letter and a dot at [i]: where they end. *)
 let letter_dot s i =
@@ -771,7 +771,7 @@ let parse_inlines ?(task = false) cx s =
     done;
     if !i < n && s.[!i] = '\n' then incr i
   end;
-  let before j = if j = 0 then 0x0a else fst (Utf8.decode s (Utf8.prev s j)) in
+  let before j = if j = 0 then 0x0a else Utf8.code s (Utf8.prev s j) in
   let remove_delim d =
     (* A delimiter's text is set once, when it leaves the stack, not at every match. *)
     if d.count <> d.orig then d.dnode.ik <- Txt (String.make d.count d.dch);
@@ -1016,7 +1016,7 @@ let parse_inlines ?(task = false) cx s =
     done;
     let cnt = !j - st in
     let b = before st in
-    let a = if !j < n then fst (Utf8.decode s !j) else 0x20 in
+    let a = if !j < n then Utf8.code s !j else 0x20 in
     let bw = space_cp b and bp = punct_or_symbol b in
     let aw = space_cp a and ap = punct_or_symbol a in
     let left = (not aw) && ((not ap) || bw || bp) in
@@ -1160,13 +1160,13 @@ let parse_inlines ?(task = false) cx s =
     let e = !line_end in
     let llen = e - st + if e < n then 1 else 0 in
     let lb k = if st + k < n then s.[st + k] else '\n' in
-    let rune k = if st + k < n then fst (Utf8.decode s (st + k)) else 0x0a in
+    let rune k = if st + k < n then Utf8.code s (st + k) else 0x0a in
     let bf = before st in
     let j = ref st in
     while !j < e && s.[!j] = c do
       incr j
     done;
-    let a = if !j < e then fst (Utf8.decode s !j) else if e < n then 0x0a else 0x20 in
+    let a = if !j < e then Utf8.code s !j else if e < n then 0x0a else 0x20 in
     let bw = space_cp bf and bp = punct_or_symbol bf in
     let aw = space_cp a and ap = punct_or_symbol a in
     let can_open = (not aw) && ((not ap) || bw || bp) in
@@ -2324,7 +2324,7 @@ let go_fields s =
   let rec go i start =
     if i >= n then (if start < n then out := String.sub s start (n - start) :: !out)
     else
-      let c, l = Utf8.decode s i in
+      let c = Utf8.code s i and l = Utf8.size s i in
       if space_cp c then begin
         if start < i then out := String.sub s start (i - start) :: !out;
         go (i + l) (i + l)

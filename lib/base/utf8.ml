@@ -6,8 +6,21 @@ let begins c = Char.code c land 0xC0 <> 0x80
 
 (* The code point at byte [i] and its length in bytes; an invalid byte is U+FFFD of length 1. *)
 let decode s i =
-  let d = String.get_utf_8_uchar s i in
-  (Uchar.to_int (Uchar.utf_decode_uchar d), Uchar.utf_decode_length d)
+  let c = Char.code (String.get s i) in
+  if c < 0x80 then (c, 1)
+  else
+    let d = String.get_utf_8_uchar s i in
+    (Uchar.to_int (Uchar.utf_decode_uchar d), Uchar.utf_decode_length d)
+
+(* The code point at byte [i], and its length in bytes: {!decode}'s halves, for loops that read a
+   byte at a time and would otherwise make a pair for each. ASCII is read as it is. *)
+let code s i =
+  let c = Char.code (String.get s i) in
+  if c < 0x80 then c else Uchar.to_int (Uchar.utf_decode_uchar (String.get_utf_8_uchar s i))
+
+let size s i =
+  if Char.code (String.get s i) < 0x80 then 1
+  else Uchar.utf_decode_length (String.get_utf_8_uchar s i)
 
 (* The start of the code point before byte [i]; 0 at the start of the text. *)
 let prev s i =
@@ -41,7 +54,9 @@ let starts s =
 let length s =
   let n = String.length s in
   let rec go i k =
-    if i >= n then k else go (i + Uchar.utf_decode_length (String.get_utf_8_uchar s i)) (k + 1)
+    if i >= n then k
+    else if Char.code (String.unsafe_get s i) < 0x80 then go (i + 1) (k + 1)
+    else go (i + Uchar.utf_decode_length (String.get_utf_8_uchar s i)) (k + 1)
   in
   go 0 0
 
@@ -161,6 +176,12 @@ let lowercase = map_case lower_cp
 let uppercase s =
   let u = map_case upper_cp s in
   if Text.contains u "\xc3\x9f" then Text.replace_all u ~sub:"\xc3\x9f" ~by:"SS" else u
+
+let%test "code and size are decode's halves, at every byte of valid and broken text" =
+  let s = "aé€😀\xff\xc3(\xe2\x82 z" in
+  List.for_all (fun i -> (code s i, size s i) = decode s i) (List.init (String.length s) Fun.id)
+  && (match decode s (String.length s) with _ -> false | exception Invalid_argument _ -> true)
+  && match code s (-1) with _ -> false | exception Invalid_argument _ -> true
 
 let%test "code points, not bytes" =
   length "éa" = 2

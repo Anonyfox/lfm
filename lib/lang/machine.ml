@@ -162,7 +162,7 @@ let capped_at = Array.map capped features
 (* ── Text: words and sentences ── *)
 
 let words = Split.words
-let cp s i = fst (Utf8.decode s i)
+let cp s i = Utf8.code s i
 let closer = Split.closer
 let ender = Split.ender
 let lower = Utf8.lowercase
@@ -258,7 +258,7 @@ let read_para (l : lists option) (v : vocabulary) ~matches p =
   let dashes =
     let n = ref 0 and i = ref 0 in
     while !i < String.length p do
-      let c, l = Utf8.decode p !i in
+      let c = Utf8.code p !i and l = Utf8.size p !i in
       if c = 0x2014 || c = 0x2013 then incr n;
       i := !i + l
     done;
@@ -519,7 +519,7 @@ let prose p =
   let rec any i =
     i < n
     &&
-    let c, l = Utf8.decode p i in
+    let c = Utf8.code p i and l = Utf8.size p i in
     ender c || any (i + l)
   in
   any 0

@@ -29,6 +29,12 @@ val decode : string -> int -> int * int
 (** [decode s i]: the code point at byte [i] and its length in bytes; an invalid byte is U+FFFD of
     length 1. *)
 
+val code : string -> int -> int
+(** [fst (decode s i)], without making the pair. *)
+
+val size : string -> int -> int
+(** [snd (decode s i)], without making the pair. *)
+
 val prev : string -> int -> int
 (** [prev s i]: the byte where the code point before byte [i] starts ([0] at the start). *)
 

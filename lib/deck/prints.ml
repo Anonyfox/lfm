@@ -132,7 +132,7 @@ let lines ?(bold = false) face ~size ~width s =
     let n = ref 0. in
     let i = ref 0 in
     while !i < String.length w do
-      let c, l = Lfm_base.Utf8.decode w !i in
+      let c = Lfm_base.Utf8.code w !i and l = Lfm_base.Utf8.size w !i in
       n := !n +. em (Uchar.of_int c);
       i := !i + l
     done;

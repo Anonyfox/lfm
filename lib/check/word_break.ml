@@ -21,7 +21,7 @@ let letter cp = Utf8.word cp && not (breaks_anywhere cp)
 let inner cp =
   letter cp || cp = shy || cp = Char.code '-' || cp = 0x2010 || cp = Char.code '\'' || cp = 0x2019
 
-let code_at text i = fst (Utf8.decode text i)
+let code_at text i = Utf8.code text i
 
 (* The token around byte [b]: from the white space before it to the white space after it. *)
 let token text b =

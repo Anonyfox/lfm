@@ -40,6 +40,11 @@
 (library
  (name lfm_lang)
  (libraries lfm_vocab lfm_base lfm_html lfm_native fennec_hunt_prop)
+ (foreign_stubs
+  (language c)
+  (flags
+   (:standard -O2 -ffp-contract=off))
+  (names vectors_stubs))
  (inline_tests
   (backend fennec_hunt_runner)
   (deps

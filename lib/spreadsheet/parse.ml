@@ -37,9 +37,9 @@ let lex s =
   let n = String.length s in
   let cp i =
     let c = Char.code (String.unsafe_get s i) in
-    if c < 0x80 then c else fst (Lfm_base.Utf8.decode s i)
+    if c < 0x80 then c else Lfm_base.Utf8.code s i
   in
-  let width i = if Char.code s.[i] < 0x80 then 1 else snd (Lfm_base.Utf8.decode s i) in
+  let width i = if Char.code s.[i] < 0x80 then 1 else Lfm_base.Utf8.size s i in
   let out = ref [] in
   let push t = out := t :: !out in
   let rec skip i ok = if i < n && ok (cp i) then skip (i + width i) ok else i in

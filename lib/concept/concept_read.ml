@@ -9,7 +9,7 @@ let quoted text =
   let mark i =
     if i >= n then None
     else
-      let c, l = Utf8.decode text i in
+      let c = Utf8.code text i and l = Utf8.size text i in
       if Utf8.quote_mark c then Some l else None
   in
   let rec next_mark j =

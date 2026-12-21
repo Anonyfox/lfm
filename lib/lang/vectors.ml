@@ -54,23 +54,50 @@ let add ~lang acc i w =
           acc.(j) +. (k *. float_of_int (Char.code (String.unsafe_get t.codes (base + j)) - 128))
       done
 
+(* vectors_stubs.c: the loops below, a call per vector instead of one per element. Their tests
+   compare them with these. *)
+external add2_c :
+  string ->
+  (int[@untagged]) ->
+  (float[@unboxed]) ->
+  (float[@unboxed]) ->
+  float array ->
+  float array ->
+  unit = "lfm_vectors_add2_byte" "lfm_vectors_add2"
+[@@noalloc]
+
+external sumsq : float array -> (float[@unboxed]) = "lfm_vectors_sumsq_byte" "lfm_vectors_sumsq"
+[@@noalloc]
+
+let%fixture add2_ocaml codes base ka kb a b =
+  for j = 0 to dim - 1 do
+    let x = float_of_int (Char.code (String.unsafe_get codes (base + j)) - 128) in
+    a.(j) <- Float.fma ka x a.(j);
+    b.(j) <- Float.fma kb x b.(j)
+  done
+
+let%fixture sumsq_ocaml acc =
+  let n = ref 0. in
+  Array.iter (fun x -> n := Float.fma x x !n) acc;
+  !n
+
 let add2 ~lang a wa b wb i =
   match table lang with
   | None -> ()
   | Some t ->
-      let base = t.offset + (i * dim) and ka = wa /. t.scale and kb = wb /. t.scale in
-      for j = 0 to dim - 1 do
-        let x = float_of_int (Char.code (String.unsafe_get t.codes (base + j)) - 128) in
-        a.(j) <- Float.fma ka x a.(j);
-        b.(j) <- Float.fma kb x b.(j)
-      done
+      (* Two arrays of [dim] floats and a row inside the codes: what the C loop reads and writes. *)
+      assert (
+        Array.length a = dim
+        && Array.length b = dim
+        && i >= 0
+        && t.offset + ((i + 1) * dim) <= String.length t.codes);
+      add2_c t.codes (t.offset + (i * dim)) (wa /. t.scale) (wb /. t.scale) a b
 
 let unit acc =
-  let n = ref 0. in
-  Array.iter (fun x -> n := Float.fma x x !n) acc;
-  if !n = 0. then None
+  let n = sumsq acc in
+  if n = 0. then None
   else
-    let n = sqrt !n in
+    let n = sqrt n in
     Some (Array.map (fun x -> x /. n) acc)
 
 let cosine a b =
@@ -105,6 +132,24 @@ let%fixture mean ~lang words =
         if norm = 0. then None else Some (Array.map (fun x -> x /. norm) acc)
 
 (* ── Tests ── *)
+
+let%test "the C loops compute what the OCaml ones do, bit for bit" =
+  let r = Random.State.make [| 7 |] in
+  let codes = String.init (dim * 5) (fun _ -> Char.chr (Random.State.int r 256)) in
+  let floats () = Array.init dim (fun _ -> Random.State.float r 2. -. 1.) in
+  List.for_all
+    (fun _ ->
+      let a = floats () and b = floats () in
+      let a', b' = (Array.copy a, Array.copy b) in
+      let base = dim * Random.State.int r 5 in
+      let ka = Random.State.float r 1e-3 and kb = Random.State.float r 1e-3 in
+      add2_c codes base ka kb a b;
+      add2_ocaml codes base ka kb a' b';
+      let bits x = Array.map Int64.bits_of_float x in
+      bits a = bits a'
+      && bits b = bits b'
+      && Int64.bits_of_float (sumsq a) = Int64.bits_of_float (sumsq_ocaml a))
+    (List.init 200 Fun.id)
 
 let%test "one space: a word near its translation, far from an unrelated word" =
   match (word ~lang:"en" "house", word ~lang:"de" "Haus", word ~lang:"de" "Hund") with

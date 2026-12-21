@@ -90,7 +90,7 @@ let quoted_line s =
   let rec mark i =
     if i >= n then None
     else
-      let c, l = Utf8.decode s i in
+      let c = Utf8.code s i and l = Utf8.size s i in
       if Utf8.quote_mark c then Some (i, i + l) else mark (i + l)
   in
   let rec quotes i =

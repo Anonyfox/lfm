@@ -34,7 +34,7 @@ let find s =
       in
       match hit with
       | Some b -> Some (String.sub shown i (String.length b))
-      | None -> scan (i + snd (Utf8.decode low i))
+      | None -> scan (i + Utf8.size low i)
   in
   scan 0
 

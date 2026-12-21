@@ -129,10 +129,16 @@ let read ~lang ws =
 let is w k i =
   match w.lex with
   | None -> false
-  | Some l ->
+  | Some l -> (
       let c = index k in
       w.at.(i).mask land (1 lsl c) <> 0
-      || List.exists (fun p -> String.starts_with ~prefix:p w.ws.(i)) l.elided.(c)
+      ||
+      (* Most classes elide nothing: no search, and no closure made for one, per word. *)
+      match l.elided.(c) with
+      | [] -> false
+      | prefixes ->
+          let word = w.ws.(i) in
+          List.exists (fun p -> String.starts_with ~prefix:p word) prefixes)
 
 let find w k =
   match w.lex with
@@ -150,7 +156,12 @@ let find w k =
       let rec go i acc =
         if i >= n then List.rev acc
         else
-          match List.find_opt (matches_at i) w.at.(i).starts.(c) with
+          match
+            (* Most words start no phrase of the class. *)
+            match w.at.(i).starts.(c) with
+            | [] -> None
+            | ps -> List.find_opt (matches_at i) ps
+          with
           | Some p -> go (i + Array.length p) ((i, i + Array.length p) :: acc)
           | None -> if is w k i then go (i + 1) ((i, i + 1) :: acc) else go (i + 1) acc
       in
