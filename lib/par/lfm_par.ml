@@ -50,10 +50,17 @@ let start () =
   p
 
 (* A dev starting under contention need not create domains for cores
-   another site holds. Add them only when a later map can use them. *)
+   another site holds. Add them only when a later map can use them. Each worker's minor heap is the
+   main domain's size: at the runtime's default a worker filled its own four times as often, and
+   each time every domain stopped; that was a quarter of a 150-page site's CPU time (2026-12-21).
+   Setting it costs one collection per worker, as it starts. *)
 let grow p workers =
   for _ = List.length p.domains + 1 to workers do
-    p.domains <- Domain.spawn (fun () -> work p) :: p.domains
+    p.domains <-
+      Domain.spawn (fun () ->
+          Gc.set { (Gc.get ()) with minor_heap_size = 1 lsl 20 };
+          work p)
+      :: p.domains
   done
 
 let finish p =
@@ -76,9 +83,7 @@ let run ?domains f =
   in
   let workers = max 0 (wanted - 1) in
   (* Rendering allocates many short-lived nodes, and every minor collection pauses all domains: the
-     main domain gets a 1M-word minor heap (8 MB). Pool domains keep the runtime's default: setting
-     it in a new domain costs a collection that pauses all of them, about what a larger heap saves
-     on a 150-page site (measured 2026-12-18). *)
+     main domain gets a 1M-word minor heap (8 MB), and so does each worker as it starts ([grow]). *)
   Gc.set { (Gc.get ()) with minor_heap_size = 1 lsl 20 };
   if workers = 0 then f Sequential
   else
