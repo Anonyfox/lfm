@@ -352,48 +352,87 @@ let popcount m =
   let rec go m n = if m = 0 then n else go (m land (m - 1)) (n + 1) in
   go m 0
 
-(* Solutions, counted up to [limit]: candidates as bitmasks of rows, columns and boxes, always
-   branching on the cell with the fewest. *)
-let solutions g limit =
-  let row = Array.make 9 0 and col = Array.make 9 0 and box = Array.make 9 0 in
-  let bx y x = (y / 3 * 3) + (x / 3) in
-  let set y x v =
-    let b = 1 lsl v in
-    row.(y) <- row.(y) lxor b;
-    col.(x) <- col.(x) lxor b;
-    box.(bx y x) <- box.(bx y x) lxor b
+(* A cell's row, column and box, and the candidates a bitmask holds. *)
+let cell_row = Array.init 81 (fun c -> c / 9)
+let cell_col = Array.init 81 (fun c -> c mod 9)
+let cell_box = Array.init 81 (fun c -> (c / 27 * 3) + (c mod 9 / 3))
+let candidates = Array.init 1024 popcount
+
+(* The digits rows, columns and boxes hold, as bitmasks, and which of the 81 cells are filled. *)
+type board = { filled : Bytes.t; row : int array; col : int array; box : int array }
+
+let board g =
+  let b =
+    {
+      filled = Bytes.make 81 '\000';
+      row = Array.make 9 0;
+      col = Array.make 9 0;
+      box = Array.make 9 0;
+    }
   in
-  for y = 0 to 8 do
-    for x = 0 to 8 do
-      if g.(y).(x) <> 0 then set y x g.(y).(x)
-    done
+  for c = 0 to 80 do
+    let v = g.(c / 9).(c mod 9) in
+    if v <> 0 then (
+      let bit = 1 lsl v in
+      Bytes.unsafe_set b.filled c '\001';
+      b.row.(cell_row.(c)) <- b.row.(cell_row.(c)) lxor bit;
+      b.col.(cell_col.(c)) <- b.col.(cell_col.(c)) lxor bit;
+      b.box.(cell_box.(c)) <- b.box.(cell_box.(c)) lxor bit)
   done;
+  b
+
+let free b c =
+  lnot (b.row.(cell_row.(c)) lor b.col.(cell_col.(c)) lor b.box.(cell_box.(c))) land 0x3FE
+
+(* Puts digit [bit] in cell [c], or takes it out again. *)
+let toggle b c bit =
+  Bytes.unsafe_set b.filled c (if Bytes.unsafe_get b.filled c = '\000' then '\001' else '\000');
+  b.row.(cell_row.(c)) <- b.row.(cell_row.(c)) lxor bit;
+  b.col.(cell_col.(c)) <- b.col.(cell_col.(c)) lxor bit;
+  b.box.(cell_box.(c)) <- b.box.(cell_box.(c)) lxor bit
+
+(* Solutions of the board, counted up to [limit], always branching on the cell with the fewest
+   candidates (one is as few as matters: a cell with none ends the branch a step later). *)
+let count b limit =
   let found = ref 0 in
   let rec go () =
-    let best = ref 10 and at = ref (-1) and cands = ref 0 in
-    for c = 0 to 80 do
-      let y = c / 9 and x = c mod 9 in
-      if g.(y).(x) = 0 && !best > 0 then
-        let m = lnot (row.(y) lor col.(x) lor box.(bx y x)) land 0x3FE in
-        let n = popcount m in
-        if n < !best then (
-          best := n;
-          at := c;
-          cands := m)
+    let best = ref 10 and at = ref (-1) and cands = ref 0 and c = ref 0 in
+    while !c < 81 && !best > 1 do
+      (if Bytes.unsafe_get b.filled !c = '\000' then
+         let m = free b !c in
+         let n = Array.unsafe_get candidates m in
+         if n < !best then (
+           best := n;
+           at := !c;
+           cands := m));
+      incr c
     done;
     if !at < 0 then incr found
     else
-      let y = !at / 9 and x = !at mod 9 in
-      for v = 1 to 9 do
-        if !found < limit && !cands land (1 lsl v) <> 0 then (
-          g.(y).(x) <- v;
-          set y x v;
-          go ();
-          set y x v;
-          g.(y).(x) <- 0)
+      let m = ref !cands in
+      while !m <> 0 && !found < limit do
+        let bit = !m land - !m in
+        m := !m lxor bit;
+        toggle b !at bit;
+        go ();
+        toggle b !at bit
       done
   in
   go ();
+  !found
+
+(* Whether the grid, of one solution with [keep] at [y], [x] before that cell was emptied, now has
+   another: one with a different digit there (any other would have been a second solution before). *)
+let another g y x keep =
+  let b = board g and c = (y * 9) + x in
+  let m = ref (free b c land lnot (1 lsl keep)) and found = ref false in
+  while !m <> 0 && not !found do
+    let bit = !m land - !m in
+    m := !m lxor bit;
+    toggle b c bit;
+    found := count b 1 > 0;
+    toggle b c bit
+  done;
   !found
 
 let sudoku ~difficulty ~seed =
@@ -415,7 +454,7 @@ let sudoku ~difficulty ~seed =
             let y = c / 9 and x = c mod 9 in
             let keep = g.(y).(x) in
             g.(y).(x) <- 0;
-            if solutions g 2 <> 1 then g.(y).(x) <- keep else decr clues))
+            if another g y x keep then g.(y).(x) <- keep else decr clues))
         (Rng.perm r 81);
       let rows a = V.List (Array.to_list (Array.map (fun row -> ints (Array.to_list row)) a)) in
       Ok (V.Map [ ("puzzle", rows g); ("solution", rows solution); ("clues", V.Int !clues) ])
@@ -629,7 +668,7 @@ let%test "a sudoku has exactly one solution, its clue count, and agrees with its
                   (List.init 9 Fun.id)
               in
               valid
-              && solutions (Array.map Array.copy p) 2 = 1
+              && count (board p) 2 = 1
               && given = int (get "clues" s)
               && given <= target + 3
               && Array.for_all2
