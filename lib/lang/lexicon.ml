@@ -79,15 +79,30 @@ let length t = t.n
 
 (* ── Tests ── *)
 
+(* The [k]th of the 341 words over a to d of up to four letters, shortest first: drawn as numbers,
+   a list of hundreds of words is generated without a generator per letter. *)
+let%fixture word k =
+  let rec go k len =
+    if k < 1 lsl (2 * len) then (k, len) else go (k - (1 lsl (2 * len))) (len + 1)
+  in
+  let k, len = go k 0 in
+  String.init len (fun i -> Char.chr (Char.code 'a' + ((k lsr (2 * i)) land 3)))
+
+let%test "the numbered words are the 341 words of up to four letters over a to d" =
+  let all = List.init 341 word in
+  List.length (List.sort_uniq compare all) = 341
+  && List.for_all
+       (fun w -> String.length w <= 4 && String.for_all (fun c -> c >= 'a' && c <= 'd') w)
+       all
+
 let%prop "a lexicon answers as a hash table of the same words, first or last value kept" =
   Fennec_hunt_prop.forall ~count:300
     QCheck2.Gen.(
-      pair
-        (list_size (int_range 0 400) (string_size ~gen:(char_range 'a' 'd') (int_range 0 4)))
-        bool)
-    (fun (words, last) ->
+      triple (list_size (int_range 0 400) (map word (int_range 0 340))) bool (int_range 1 64))
+    (fun (words, last, room) ->
       let data = String.concat " " words in
-      let t = create data and h = Hashtbl.create 16 in
+      (* Room for few words, so the table grows while it is filled. *)
+      let t = create ~words:room data and h = Hashtbl.create 16 in
       let keep = if last then `Last else `First in
       ignore
         (List.fold_left
