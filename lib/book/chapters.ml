@@ -34,6 +34,23 @@ let grams n ws =
 
 let bleed_n = 6
 
+module Words = Hashtbl.Make (String)
+
+(* The first run of [n] of the words [ws] that [grams] holds, in order. Only a run whose every word
+   is in [vocab] can be one, so no other run is joined into a string. *)
+let first_gram n ~vocab ~grams ws =
+  let a = Array.of_list ws in
+  let rec go j run =
+    if j >= Array.length a then None
+    else
+      let run = if Words.mem vocab a.(j) then run + 1 else 0 in
+      if run < n then go (j + 1) run
+      else
+        let g = String.concat " " (Array.to_list (Array.sub a (j - n + 1) n)) in
+        if Words.mem grams g then Some g else go (j + 1) run
+  in
+  go 0 0
+
 (* A common word of the language in some form: listed itself, listed without an inflection ending
    ("Tellern", "Stuhls"), or a compound ending in a listed word of four letters or more ("Großvater",
    "Glastür" does not: three). German writes most nouns this way; a name rarely ends in one. *)
@@ -130,11 +147,23 @@ let claim_words =
     "statistik";
   ]
 
+(* Whether [text]'s bytes from [a], lowercased as ASCII, spell [w]. *)
+let rec spells text a w i =
+  i = String.length w
+  || Char.lowercase_ascii (String.unsafe_get text (a + i)) = String.unsafe_get w i
+     && spells text a w (i + 1)
+
+let rec claim_word text a len = function
+  | [] -> false
+  | w :: ws -> (String.length w = len && spells text a w 0) || claim_word text a len ws
+
+(* Each word is compared where it stands; the text is lowercased only for the phrases. *)
 let claim text =
-  let low = String.lowercase_ascii text in
   Text.contains text "%" || Text.contains text "\xc2\xa7"
-  || List.exists (fun w -> List.mem w claim_words) (List.map String.lowercase_ascii (S.words text))
-  || List.exists (Text.contains low) [ "according to"; "laut einer" ]
+  || S.fold_words (fun found a b -> found || claim_word text a (b - a) claim_words) false text
+  ||
+  let low = String.lowercase_ascii text in
+  List.exists (Text.contains low) [ "according to"; "laut einer" ]
 
 (* The Markdown paragraph a prose block comes from: its line to the next blank line, links and
    footnote markers still in it. *)
@@ -203,12 +232,12 @@ let check ?(par = Lfm_par.sequential) ~lang ~(plan : Plan.t) ~concept ~known tex
     (fun n -> List.iter (fun w -> Hashtbl.replace known_tbl (lower w) ()) (S.words n))
     (Plan.names plan @ known @ [ plan.title ]);
   (* The concept's word runs, without the rows of names. *)
-  let concept_grams = Hashtbl.create 1024 in
+  let concept_grams = Words.create 1024 and concept_words = Words.create 1024 in
   List.iter
     (fun (b : P.block) ->
-      List.iter
-        (fun g -> Hashtbl.replace concept_grams g ())
-        (grams bleed_n (List.map lower (S.words b.text))))
+      let ws = List.map lower (S.words b.text) in
+      List.iter (fun w -> Words.replace concept_words w ()) ws;
+      List.iter (fun g -> Words.replace concept_grams g ()) (grams bleed_n ws))
     (P.of_markdown concept);
   let ai = Meta.about_ai ~lang plan in
   let one (t : text) =
@@ -265,8 +294,8 @@ let check ?(par = Lfm_par.sequential) ~lang ~(plan : Plan.t) ~concept ~known tex
       (fun (b : P.block) ->
         if !bled < 3 then
           match
-            List.find_opt (Hashtbl.mem concept_grams)
-              (grams bleed_n (List.map lower (S.words b.text)))
+            first_gram bleed_n ~vocab:concept_words ~grams:concept_grams
+              (List.map lower (S.words b.text))
           with
           | Some g ->
               incr bled;
@@ -393,6 +422,61 @@ let%test "a claim: a percentage, a statute, a study as a word, never inside anot
   && claim "A survey found the same."
   && (not (claim "They stand there studying the drawer."))
   && not (claim "The cleaning cost $150.")
+
+(* Text of claim words, look-alikes and phrases in any case, with non-ASCII letters among them. *)
+let%fixture claimish () =
+  QCheck2.Gen.(
+    map (String.concat " ")
+      (list_size (int_range 0 12)
+         (oneof_list
+            [
+              "Study";
+              "STUDIES";
+              "studying";
+              "Prozent";
+              "percent.";
+              "Forscher,";
+              "umfrage";
+              "%";
+              "\xc2\xa7";
+              "According";
+              "to";
+              "laut";
+              "einer";
+              "Straße";
+              "ÜMFRAGE";
+              "surveyß";
+              "the";
+              "researchers'";
+              "statistik";
+              "x";
+            ])))
+
+let%prop "claim answers as it did when every word was split off and lowercased" =
+  Fennec_hunt_prop.forall ~count:500 (claimish ()) (fun text ->
+      let before =
+        let low = String.lowercase_ascii text in
+        Text.contains text "%" || Text.contains text "\xc2\xa7"
+        || List.exists
+             (fun w -> List.mem w claim_words)
+             (List.map String.lowercase_ascii (S.words text))
+        || List.exists (Text.contains low) [ "according to"; "laut einer" ]
+      in
+      claim text = before)
+
+let%prop "the first plan run found is the one every run joined would find" =
+  let gen = QCheck2.Gen.(list_size (int_range 0 30) (oneof_list [ "a"; "b"; "c"; "d"; "e" ])) in
+  Fennec_hunt_prop.forall ~count:500
+    QCheck2.Gen.(pair (list_size (int_range 0 6) gen) gen)
+    (fun (plan, ws) ->
+      let n = 3 in
+      let grams_tbl = Words.create 16 and vocab = Words.create 16 in
+      List.iter
+        (fun p ->
+          List.iter (fun w -> Words.replace vocab w ()) p;
+          List.iter (fun g -> Words.replace grams_tbl g ()) (grams n p))
+        plan;
+      first_gram n ~vocab ~grams:grams_tbl ws = List.find_opt (Words.mem grams_tbl) (grams n ws))
 
 let%test "a paragraph with a link or a footnote reference is sourced" =
   sourced "As [the state guide](https://example.org/x) says, 30 % keep it."
