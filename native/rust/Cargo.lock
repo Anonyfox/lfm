@@ -1166,8 +1166,6 @@ dependencies = [
 [[package]]
 name = "formualizer-workbook"
 version = "0.17.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "dba8c09b2ad1c1974569ec8a6927262713c95321cc6fa1927218a3ab2f26579c"
 dependencies = [
  "atoi_simd",
  "chrono",

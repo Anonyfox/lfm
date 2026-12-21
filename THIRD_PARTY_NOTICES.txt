@@ -2,7 +2,7 @@ Third-party notices for lfm
 
 lfm itself is MIT-licensed (LICENSE). The lfm binary also contains the software and data below, under their own licences. Each text follows the list of what ships it, as its authors ship it. Where a licence is a choice (MIT OR Apache-2.0), lfm takes it under the first; the texts of all the files a project ships are kept. lfm's copies of the MPL-2.0 crates it vendors (Stylo and its parts), with lfm's changes, are in native/rust/vendor/ of https://github.com/Anonyfox/lfm.
 
-inputs df80df2677b9d526eb9971795fdbdc5e0594c4aabe5558e5f695c6a9890d6269 native/rust/Cargo.lock native/go/go.mod native/go/go.sum lfm.opam release/notices/notices.ml release/notices/data.txt release/notices/linux/uring.txt release/notices/linux/liburing.txt
+inputs cec777b9c99e556d1fa7caec1633295ef9037be495c29c6a5053faf190717b5f native/rust/Cargo.lock native/go/go.mod native/go/go.sum lfm.opam release/notices/notices.ml release/notices/data.txt release/notices/linux/uring.txt release/notices/linux/liburing.txt
 
 
 Rust crates (the native engine and the C libraries they bundle)

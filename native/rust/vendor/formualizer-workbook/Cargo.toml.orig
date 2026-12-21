@@ -1,0 +1,123 @@
+[package]
+name = "formualizer-workbook"
+version = "0.17.1"
+edition = "2024"
+description = "Ergonomic workbook API over the Formualizer engine (sheets, loaders, staging, undo/redo)"
+homepage.workspace = true
+license.workspace = true
+repository.workspace = true
+documentation.workspace = true
+readme = "README.md"
+keywords = ["spreadsheet", "excel", "workbook", "xlsx", "undo-redo"]
+categories = ["data-structures", "mathematics"]
+
+[dependencies]
+formualizer-parse = { workspace = true }
+formualizer-common = { workspace = true }
+formualizer-eval = { path = "../formualizer-eval", version = "0.17.1", default-features = false }
+thiserror = { workspace = true }
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true, optional = true }
+csv = { version = "1.3.1", optional = true }
+parking_lot = "0.12"
+chrono = { workspace = true }
+rustc-hash = { workspace = true }
+zip = { version = "9.4", default-features = false, features = ["deflate-flate2-zlib-rs"], optional = true }
+atoi_simd = "0.18"
+fast-float2 = "0.2"
+quick-xml = { version = "0.41", features = ["encoding"], optional = true }
+arrow-array = { version = "60.2.0", optional = true }
+arrow-schema = { version = "60.2.0", optional = true }
+
+[features]
+# system-clock: forwards eval's ambient-time feature (Local::now/Utc::now).
+# Enabled by default for native + wasm-js consumers. Disable for portable wasm guests.
+default = ["json", "csv", "system-clock", "xlsx-recalc"]
+# Opt-in Apache Arrow RecordBatch/Array ingest helpers (`ColumnData::try_from_arrow`,
+# `Workbook::set_record_batches`). Version-coupled to `arrow-array`/`arrow-schema` and
+# intentionally excluded from default features and the semver public-API snapshot.
+arrow = ["dep:arrow-array", "dep:arrow-schema"]
+system-clock = ["formualizer-eval/system-clock", "chrono/clock"]
+# js-runtime: forwards eval's browser/wasm-bindgen runtime feature.
+# Activates web-time + JS getrandom. NOT enabled by default.
+js-runtime = ["formualizer-eval/js-runtime", "getrandom04?/wasm_js"]
+json = ["dep:serde_json", "formualizer-common/serde"]
+csv = ["dep:csv"]
+# Legacy feature alias: XLSX reads use the native Compatible reader.
+calamine = ["xlsx-recalc"]
+# Native Compatible loading and source-preserving XLSX formula-cache recalculation.
+xlsx-recalc = ["dep:zip", "dep:quick-xml", "dep:memmap2"]
+umya = ["dep:umya-spreadsheet", "dep:zip", "dep:quick-xml"]
+umya3 = ["dep:umya-spreadsheet3", "dep:zip", "dep:quick-xml", "dep:getrandom04"]
+# No-op compatibility alias, retained only so existing `features = ["mmap"]`
+# declarations keep compiling. It selects no behaviour: `open_path` uses
+# `XlsxPathSource::SharedFile` with or without it, and mapping is reachable only
+# through the explicit `XlsxPathSource::DirectMmap`. Safe to drop downstream.
+# Pinned by `legacy_mmap_feature_does_not_select_path_behaviour`.
+mmap = ["dep:memmap2"]
+tracing = ["dep:tracing"]
+perf_instrumentation = ["formualizer-eval/perf_instrumentation"]
+benchmark_internal = ["formualizer-eval/benchmark_internal"]
+calamine_integration = ["calamine"]
+umya_integration = ["umya"]
+wasm_plugins = ["dep:wasmparser", "dep:serde_json", "formualizer-common/serde"]
+wasm_runtime_wasmtime = ["wasm_plugins", "dep:wasmtime"]
+
+[dependencies.tracing]
+version = "0.1"
+optional = true
+
+[dependencies.wasmparser]
+version = "0.263"
+optional = true
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+tempfile = { workspace = true }
+wasmtime = { version = "51.0.0", optional = true }
+
+[target.'cfg(any(unix, windows))'.dependencies]
+memmap2 = { version = "0.9", optional = true }
+
+[dev-dependencies]
+formualizer-eval = { path = "../formualizer-eval", version = "0.17.1", default-features = false, features = ["test-support"] }
+wasm-encoder = "0.263"
+formualizer-testkit = { path = "../formualizer-testkit" }
+tempfile = { workspace = true }
+umya-spreadsheet = "=2.3.2"
+
+[[example]]
+name = "cache_recalculate"
+required-features = ["xlsx-recalc"]
+
+[[test]]
+name = "calamine"
+path = "tests/calamine/mod.rs"
+required-features = ["xlsx-recalc"]
+
+[[test]]
+name = "umya3_export"
+path = "tests/umya3_export.rs"
+required-features = ["umya3"]
+
+[[test]]
+name = "umya3_border_import"
+path = "tests/umya3_border_import.rs"
+required-features = ["umya3"]
+
+[[test]]
+name = "umya"
+path = "tests/umya/mod.rs"
+required-features = ["umya"]
+
+[target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
+getrandom04 = { package = "getrandom", version = "0.4", optional = true }
+
+[dependencies.umya-spreadsheet3]
+version = "=3.1.0"
+package = "umya-spreadsheet"
+optional = true
+
+[dependencies.umya-spreadsheet]
+version = "=2.3.2"
+package = "umya-spreadsheet"
+optional = true

@@ -5148,8 +5148,9 @@ These are what make immersive affordable: rich, and still fast, cool and accessi
 
 lfm builds on vendored copies of Blitz (blitz-dom, blitz-html, blitz-paint), Stylo and Taffy in
 `native/rust/vendor/`. Every change is marked `lfm:` where it is made; this is the list to carry
-across an upgrade, and what to offer upstream. stylo_taffy and vello_cpu are vendored too
-(`vendor/stylo_taffy`, `vendor/vello_cpu`). Whole modules of lfm's own: `blitz-dom/src/lfm_fonts.rs`,
+across an upgrade, and what to offer upstream. stylo_taffy, vello_cpu and Formualizer's workbook
+crate are vendored too (`vendor/stylo_taffy`, `vendor/vello_cpu`, `vendor/formualizer-workbook`,
+the last without its tests and examples, whose targets its manifest no longer names). Whole modules of lfm's own: `blitz-dom/src/lfm_fonts.rs`,
 `blitz-dom/src/lfm_inline.rs` and `blitz-dom/src/lfm_spread.rs`.
 
 - **Fonts** (blitz-dom `lfm_fonts`, `document.rs`, `resolve.rs`, `font_metrics.rs`,
@@ -5187,6 +5188,12 @@ across an upgrade, and what to offer upstream. stylo_taffy and vello_cpu are ven
   the lane or the step before, the same bits as computed (a 3000 × 2250 listing image paints in
   about a quarter fewer cycles). `lfm_plain_powers` computes every one, as upstream does, for the
   test that compares the pixels (`frames.rs`).
+- **No pool for a replaced engine** (formualizer-workbook `workbook.rs`, `open_preserving`): the
+  workbook it starts from built an engine with the default configuration, which starts a rayon pool
+  of one thread per core, and the source's own engine replaced it at once. lfm opens four workbooks
+  per spreadsheet compile, so it started 40 threads on a ten-core machine, whatever `LFM_DOMAINS`
+  said, each spinning before it slept; that engine now evaluates on its caller's thread, as
+  `recalc.rs` asks of the one that stays.
 - **Inline layout on helper threads** (blitz-dom `lfm_spread`, `resolve.rs`): while a
   `lfm_spread::spread` guard lives, a resolve on that thread shapes its inline roots with up to
   that many helper threads of its own, taking them from one queue, each with a fresh layout context

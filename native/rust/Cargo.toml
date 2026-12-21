@@ -153,3 +153,6 @@ anyrender_svg = { path = "vendor/anyrender_svg" }
 # vello_cpu with a blurred rounded rectangle (box shadows) that computes each distinct power once
 # per strip instead of three per pixel, to the same bits (lfm's patch, to be offered upstream).
 vello_cpu = { path = "vendor/vello_cpu" }
+# formualizer-workbook whose source-preserving open builds no thread pool for the engine it replaces
+# at once (lfm's patch, to be offered upstream).
+formualizer-workbook = { path = "vendor/formualizer-workbook" }
