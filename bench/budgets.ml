@@ -471,6 +471,30 @@ let measure ?(before = ignore) exe args =
   let runs = if List.mem "compile" args then 21 else 101 in
   median (List.init runs (fun _ -> run ()))
 
+(* The processor's name: CI hands out machines of more than one kind, and the numbers differ by kind. *)
+let cpu_model () =
+  let linux () =
+    In_channel.with_open_text "/proc/cpuinfo" In_channel.input_lines
+    |> List.find_map (fun l ->
+        match String.index_opt l ':' with
+        | Some i when String.starts_with ~prefix:"model name" l ->
+            Some (String.trim (String.sub l (i + 1) (String.length l - i - 1)))
+        | _ -> None)
+  in
+  let macos () =
+    let ic =
+      Unix.open_process_args_in "/usr/sbin/sysctl" [| "sysctl"; "-n"; "machdep.cpu.brand_string" |]
+    in
+    Fun.protect
+      ~finally:(fun () -> ignore (Unix.close_process_in ic))
+      (fun () -> In_channel.input_line ic)
+  in
+  let name =
+    try if Sys.file_exists "/proc/cpuinfo" then linux () else macos ()
+    with Sys_error _ | Unix.Unix_error _ -> None
+  in
+  Option.value name ~default:"unknown processor"
+
 (* A shared CI machine can be slow for seconds at a time, which a median does not hide. A budget over
    its limit is measured again, up to three times in all: noise passes on a later attempt, a real
    regression is over every time. *)
@@ -502,12 +526,18 @@ let () =
             decks;
             paper;
           ]);
-  (* The machine's floor: spawning a process that does nothing. Printed, so a slow runner is visible
-     in the log next to the numbers it inflates. *)
-  Idle.measure exe page1;
+  (* exit, unlike an uncaught exception, runs at_exit: a failed idle check removes the sites too. *)
+  (try Idle.measure exe page1
+   with Failure m ->
+     prerr_endline ("  " ^ m);
+     exit 1);
   if Array.mem "--idle" Sys.argv then exit 0;
+  (* The machine's floor: spawning a process that does nothing, and the processor. Printed, so a slow
+     runner is visible in the log next to the numbers it inflates. *)
   let floor = measure "/usr/bin/true" [] in
-  Printf.printf "  process spawn on this machine: median %.2f ms\n" floor;
+  Printf.printf "  process spawn on this machine: median %.2f ms (%s, %d cores)\n" floor
+    (cpu_model ())
+    (Domain.recommended_domain_count ());
   let failed = ref 0 in
   List.iter
     (fun (name, args, limit, before) ->
