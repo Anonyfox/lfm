@@ -467,29 +467,39 @@ const LOCALES: [(&str, &str); 9] = [
     ("pt-BR", include_str!("../assets/csl/locales/locales-pt-BR.xml")),
 ];
 
-/// The style, read once per process.
+/// The style, read the first time a process asks for it: a paper uses one, and Chicago's alone is
+/// 168 KB of XML.
 fn style(name: &str) -> Result<&'static IndependentStyle, String> {
-    static READ: OnceLock<Vec<Result<IndependentStyle, String>>> = OnceLock::new();
-    let read = READ.get_or_init(|| {
-        STYLES
-            .iter()
-            .map(|(n, xml)| match Style::from_xml(&with_names(xml)) {
-                Ok(Style::Independent(s)) => Ok(s),
-                Ok(Style::Dependent(_)) => Err(format!("the style {n} is a dependent style")),
-                Err(e) => Err(format!("the style {n} cannot be read: {e}")),
-            })
-            .collect()
-    });
+    static READ: [OnceLock<Result<IndependentStyle, String>>; STYLES.len()] = [const { OnceLock::new() }; STYLES.len()];
     let i = STYLES.iter().position(|(n, _)| *n == name).ok_or_else(|| {
         format!("no citation style {name}; lfm ships {}", STYLES.iter().map(|(n, _)| *n).collect::<Vec<_>>().join(", "))
     })?;
-    read[i].as_ref().map_err(Clone::clone)
+    let (n, xml) = STYLES[i];
+    READ[i]
+        .get_or_init(|| match Style::from_xml(&with_names(xml)) {
+            Ok(Style::Independent(s)) => Ok(s),
+            Ok(Style::Dependent(_)) => Err(format!("the style {n} is a dependent style")),
+            Err(e) => Err(format!("the style {n} cannot be read: {e}")),
+        })
+        .as_ref()
+        .map_err(Clone::clone)
 }
 
-/// Every shipped locale, read once per process.
-fn locales() -> &'static [Locale] {
-    static READ: OnceLock<Vec<Locale>> = OnceLock::new();
-    READ.get_or_init(|| LOCALES.iter().filter_map(|(_, xml)| LocaleFile::from_xml(xml).ok().map(Locale::from)).collect())
+fn read_locale(xml: &str) -> Option<Locale> {
+    LocaleFile::from_xml(xml).ok().map(Locale::from)
+}
+
+/// The shipped locales a citation in `code` (one of them, from [`locale_for`]) can read, read the
+/// first time a process asks: hayagriva consults the locale itself, its language's primary dialect
+/// and `en-US`, so its language's locales and `en-US` answer as all of them do.
+fn locales(code: &str) -> &'static [Locale] {
+    static READ: [OnceLock<Vec<Locale>>; LOCALES.len()] = [const { OnceLock::new() }; LOCALES.len()];
+    let lang = |n: &str| n.split('-').next().unwrap_or("").to_string();
+    let i = LOCALES.iter().position(|(n, _)| *n == code).unwrap_or(0);
+    READ[i].get_or_init(|| {
+        let own = lang(LOCALES[i].0);
+        LOCALES.iter().filter(|(n, _)| lang(n) == own || *n == "en-US").filter_map(|(_, xml)| read_locale(xml)).collect()
+    })
 }
 
 /// The shipped locale for a language tag (`de`, `de-AT`, `pt_BR`): the exact one, else the
@@ -620,9 +630,12 @@ fn locator(s: &str) -> (Locator, &str) {
 }
 
 pub fn format_library(lib: &Library, style_name: &str, locale_tag: &str, groups: &[Vec<Cite>]) -> Result<Formatted, String> {
+    format_with(lib, style_name, locale_tag, groups, locales(locale_for(locale_tag)))
+}
+
+fn format_with(lib: &Library, style_name: &str, locale_tag: &str, groups: &[Vec<Cite>], locale_files: &[Locale]) -> Result<Formatted, String> {
     let style = style(style_name)?;
     let code = locale_for(locale_tag);
-    let locale_files = locales();
     let by_key: HashMap<&str, usize> = lib.entries.iter().enumerate().map(|(i, e)| (e.key.as_str(), i)).rev().collect();
     let mut missing: Vec<String> = Vec::new();
     let mut driver = BibliographyDriver::new();
@@ -1146,6 +1159,24 @@ mod tests {
         assert_eq!(x, r#"<names variable="author"><name/><label prefix=", "/><substitute><names variable="editor"/></substitute></names><names variable="x"><name form="short"/></names>"#);
         for (n, _) in STYLES {
             style(n).unwrap();
+        }
+    }
+
+    /// Each style in each language reads only the locales it can consult, and answers as with every
+    /// shipped locale.
+    #[test]
+    fn a_languages_locales_answer_as_all_of_them() {
+        let all: Vec<Locale> = LOCALES.iter().map(|(n, xml)| read_locale(xml).unwrap_or_else(|| panic!("{n} reads"))).collect();
+        let lib = read(Kind::Bibtex, BIB);
+        let keys = ["grady2019", "jackson2019", "vaswani2017", "devlin2018"];
+        let mut groups: Vec<Vec<Cite>> = keys.iter().map(|k| cite(&[k])).collect();
+        groups.push(vec![Cite { key: "vaswani2017".into(), locator: Some("p. 4".into()), mode: Mode::Normal }, Cite { key: "jackson2019".into(), locator: Some("ch. 2".into()), mode: Mode::Normal }]);
+        for (style, _) in STYLES {
+            for (code, _) in LOCALES {
+                let own = locales(code);
+                assert!(own.len() < all.len() && own.iter().any(|l| l.lang.as_ref().is_some_and(|c| c.0 == code)), "{code}");
+                assert_eq!(format_library(&lib, style, code, &groups), format_with(&lib, style, code, &groups, &all), "{style} {code}");
+            }
         }
     }
 
