@@ -817,29 +817,40 @@ fn one(d: &Doc, net: &Arc<MemNet>, req: &Request) -> DocOut {
 }
 
 /// Summed-area table of an RGB(A) image, per channel: any window's sum in constant time.
-struct Integral { w: usize, sums: Vec<[u32; 3]> }
-
-impl Integral {
-    fn new(px: &[u8], w: usize, h: usize, stride: usize) -> Integral {
-        let mut sums = vec![[0u32; 3]; (w + 1) * (h + 1)];
-        for y in 0..h {
-            let mut row = [0u32; 3];
-            for x in 0..w {
-                let i = (y * w + x) * stride;
-                for c in 0..3 { row[c] += px[i + c] as u32; }
-                let above = sums[y * (w + 1) + x + 1];
-                sums[(y + 1) * (w + 1) + x + 1] = [above[0] + row[0], above[1] + row[1], above[2] + row[2]];
-            }
+/// The channel sums of each `B`-pixel square along the row of blocks at `y0`, `out.len()` of them,
+/// of an image `w` pixels wide with `S` bytes a pixel: a block's row of pixels is one slice of
+/// fixed length, so the sums unroll.
+fn block_sums<const B: usize, const S: usize>(px: &[u8], w: usize, y0: usize, out: &mut [[i64; 3]]) {
+    out.fill([0; 3]);
+    for y in y0..y0 + B {
+        let row = &px[y * w * S..];
+        for (k, s) in out.iter_mut().enumerate() {
+            let at = k * B * S;
+            let t = match row.get(at..at + B * S) {
+                Some(run) => {
+                    let mut t = [0u32; 3];
+                    for p in run.chunks_exact(S) {
+                        t = [t[0] + p[0] as u32, t[1] + p[1] as u32, t[2] + p[2] as u32];
+                    }
+                    t
+                }
+                // The image's last pixel without its alpha byte: a pixel at a time.
+                None => row[at..].chunks(S).take(B).fold([0u32; 3], |t, p| [t[0] + p[0] as u32, t[1] + p[1] as u32, t[2] + p[2] as u32]),
+            };
+            *s = [s[0] + t[0] as i64, s[1] + t[1] as i64, s[2] + t[2] as i64];
         }
-        Integral { w, sums }
     }
+}
 
-    /// The sum over x0..x1, y0..y1.
-    fn window(&self, x0: usize, y0: usize, x1: usize, y1: usize) -> [i64; 3] {
-        let at = |x: usize, y: usize| self.sums[y * (self.w + 1) + x];
-        let (a, b, c, d) = (at(x1, y1), at(x0, y1), at(x1, y0), at(x0, y0));
-        [0, 1, 2].map(|k| a[k] as i64 - b[k] as i64 - c[k] as i64 + d[k] as i64)
+/// The channel sums of the `B`-pixel square at `x`, `y`.
+fn square_sum<const B: usize>(px: &[u8], w: usize, stride: usize, x: usize, y: usize) -> [i64; 3] {
+    let mut s = [0i64; 3];
+    for r in y..y + B {
+        for p in px[(r * w + x) * stride..].chunks(stride).take(B) {
+            s = [s[0] + p[0] as i64, s[1] + p[1] as i64, s[2] + p[2] as i64];
+        }
     }
+    s
 }
 
 /// hayro renders the written bytes; each page is compared with Blitz's painting of it in blocks of
@@ -879,19 +890,22 @@ fn prove(pdf: &[u8], reference: &[Vec<u8>], w: u32, h: u32) -> Result<Vec<f32>, 
 fn differing(g: &[u8], gw: usize, gh: usize, want: &[u8], w: usize, h: usize) -> f32 {
     const B: usize = 8;
     let (cw, ch) = (gw.min(w), gh.min(h));
-    let pdf = Integral::new(g, gw, gh, 4);
-    let reference = Integral::new(want, w, h, 3);
     let (bw, bh) = (cw / B, ch / B);
+    let (mut got, mut aligned) = (vec![[0i64; 3]; bw], vec![[0i64; 3]; bw]);
     let mut differ = 0usize;
     for by in 0..bh {
+        let y0 = by * B;
+        block_sums::<B, 4>(g, gw, y0, &mut got);
+        block_sums::<B, 3>(want, w, y0, &mut aligned);
         for bx in 0..bw {
-            let (x0, y0) = (bx * B, by * B);
-            let got = pdf.window(x0, y0, x0 + B, y0 + B);
-            let near = (-1i64..=1).flat_map(|dy| (-1i64..=1).map(move |dx| (dx, dy))).any(|(dx, dy)| {
+            let (x0, got) = (bx * B, got[bx]);
+            let close = |r: [i64; 3]| (0..3).all(|c| ((got[c] - r[c]) / (B * B) as i64).abs() <= 32);
+            // The painting's square at the block's place, else at any place a pixel away (summed
+            // only for a block that does not match where it is).
+            let near = close(aligned[bx]) || (-1i64..=1).flat_map(|dy| (-1i64..=1).map(move |dx| (dx, dy))).any(|(dx, dy)| {
                 let (x, y) = (x0 as i64 + dx, y0 as i64 + dy);
-                if x < 0 || y < 0 || x as usize + B > cw || y as usize + B > ch { return false; }
-                let r = reference.window(x as usize, y as usize, x as usize + B, y as usize + B);
-                (0..3).all(|c| ((got[c] - r[c]) / (B * B) as i64).abs() <= 32)
+                if (dx, dy) == (0, 0) || x < 0 || y < 0 || x as usize + B > cw || y as usize + B > ch { return false; }
+                close(square_sum::<B>(want, w, 3, x as usize, y as usize))
             });
             if !near { differ += 1; }
         }
@@ -1044,6 +1058,93 @@ fn percent_decode(s: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The summed-area table of a whole page, as [`differing`] read its squares before it summed
+    /// them directly.
+    fn integral_by_pixel(px: &[u8], w: usize, h: usize, stride: usize) -> Vec<[u32; 3]> {
+        let mut sums = vec![[0u32; 3]; (w + 1) * (h + 1)];
+        for y in 0..h {
+            let mut row = [0u32; 3];
+            for x in 0..w {
+                let i = (y * w + x) * stride;
+                for c in 0..3 { row[c] += px[i + c] as u32; }
+                let above = sums[y * (w + 1) + x + 1];
+                sums[(y + 1) * (w + 1) + x + 1] = [above[0] + row[0], above[1] + row[1], above[2] + row[2]];
+            }
+        }
+        sums
+    }
+
+    /// [`differing`] as it was computed over whole-page tables.
+    fn differing_by_page(g: &[u8], gw: usize, gh: usize, want: &[u8], w: usize, h: usize) -> f32 {
+        const B: usize = 8;
+        let (cw, ch) = (gw.min(w), gh.min(h));
+        let (pdf, reference) = (integral_by_pixel(g, gw, gh, 4), integral_by_pixel(want, w, h, 3));
+        let window = |t: &[[u32; 3]], tw: usize, x0: usize, y0: usize| {
+            let at = |x: usize, y: usize| t[y * (tw + 1) + x];
+            let (a, b, c, d) = (at(x0 + B, y0 + B), at(x0, y0 + B), at(x0 + B, y0), at(x0, y0));
+            [0, 1, 2].map(|k| a[k] as i64 - b[k] as i64 - c[k] as i64 + d[k] as i64)
+        };
+        let (bw, bh) = (cw / B, ch / B);
+        let mut differ = 0usize;
+        for by in 0..bh {
+            for bx in 0..bw {
+                let (x0, y0) = (bx * B, by * B);
+                let got = window(&pdf, gw, x0, y0);
+                let near = (-1i64..=1).flat_map(|dy| (-1i64..=1).map(move |dx| (dx, dy))).any(|(dx, dy)| {
+                    let (x, y) = (x0 as i64 + dx, y0 as i64 + dy);
+                    if x < 0 || y < 0 || x as usize + B > cw || y as usize + B > ch { return false; }
+                    let r = window(&reference, w, x as usize, y as usize);
+                    (0..3).all(|c| ((got[c] - r[c]) / (B * B) as i64).abs() <= 32)
+                });
+                if !near { differ += 1; }
+            }
+        }
+        if bw * bh == 0 { 1.0 } else { differ as f32 / (bw * bh) as f32 }
+    }
+
+    /// Pages and paintings that agree, differ in places, are shifted a pixel or two, or are of
+    /// other sizes: the share of differing blocks is the one whole-page tables gave.
+    #[test]
+    fn differing_blocks_are_counted_as_over_the_whole_page() {
+        let mut seed = 0x9e3779b97f4a7c15u64;
+        let mut next = move || { seed ^= seed << 13; seed ^= seed >> 7; seed ^= seed << 17; seed };
+        let mut seen = (false, false);
+        for case in 0..60 {
+            let (w, h) = (1 + (next() % 90) as usize, 1 + (next() % 90) as usize);
+            let (gw, gh) = (w + (next() % 3) as usize, (h as i64 + (next() % 5) as i64 - 2).max(1) as usize);
+            // Flat rectangles of colour with noise: blocks that match, and some that do not.
+            let mut want = vec![0u8; w * h * 3];
+            for _ in 0..6 {
+                let (x0, y0, rw, rh) = ((next() % w as u64) as usize, (next() % h as u64) as usize, 1 + (next() % 40) as usize, 1 + (next() % 40) as usize);
+                let c = [next() as u8, next() as u8, next() as u8];
+                for y in y0..(y0 + rh).min(h) { for x in x0..(x0 + rw).min(w) { want[(y * w + x) * 3..][..3].copy_from_slice(&c); } }
+            }
+            let (sx, sy) = ((next() % 3) as usize, (next() % 3) as usize);
+            let mut g = vec![0u8; gw * gh * 4];
+            for y in 0..gh {
+                for x in 0..gw {
+                    let (ox, oy) = ((x + sx).min(w - 1), (y + sy).min(h - 1));
+                    for c in 0..3 { g[(y * gw + x) * 4 + c] = want[(oy * w + ox) * 3 + c].wrapping_add((next() % 24) as u8); }
+                    g[(y * gw + x) * 4 + 3] = 255;
+                }
+            }
+            if case % 4 == 0 { for v in g.iter_mut().step_by(7) { *v = next() as u8; } }
+            let (a, b) = (differing(&g, gw, gh, &want, w, h), differing_by_page(&g, gw, gh, &want, w, h));
+            assert_eq!(a.to_bits(), b.to_bits(), "case {case}: {gw}x{gh} against {w}x{h}");
+            seen = (seen.0 || (a > 0.0 && a < 1.0), seen.1 || a == 0.0);
+        }
+        assert!(seen.0 && seen.1, "the cases include pages that differ in places and pages that agree: {seen:?}");
+        // A painting whose last pixel has no alpha byte, a size a whole number of blocks.
+        let (w, h) = (16, 16);
+        let want: Vec<u8> = (0..w * h * 3).map(|_| next() as u8).collect();
+        let g: Vec<u8> = (0..w * h * 4 - 1).map(|_| next() as u8).collect();
+        assert_eq!(differing(&g, w, h, &want, w, h).to_bits(), differing_by_page(&g, w, h, &want, w, h).to_bits());
+        // A page's size, white against white.
+        let (w, h) = (1200, 1700);
+        let (g, want) = (vec![255u8; w * h * 4], vec![255u8; w * h * 3]);
+        assert_eq!(differing(&g, w, h, &want, w, h).to_bits(), differing_by_page(&g, w, h, &want, w, h).to_bits());
+    }
 
     /// "Stim­me" as Parley clusters it: one glyph per letter, the soft hyphen folded into the "m"
     /// before it or shaped as its own glyph.
