@@ -1780,6 +1780,26 @@ mod tests {
     }
 
     #[test]
+    fn local_time_is_utc_on_every_machine() {
+        // The machine's zone must not reach a page: these hold in Berlin as in CI's UTC.
+        let (doc, r) = page(r#"<!doctype html><body><script>
+            const d = new Date();
+            const local = new Date(2026, 6, 1, 9, 30);
+            const out = [d.getHours(), d.getTimezoneOffset(), String(d), d.toDateString(), d.toTimeString(), d.toLocaleString(),
+              local.getTime() === Date.UTC(2026, 6, 1, 9, 30), Date.parse('2026-07-01T09:30') === local.getTime(),
+              new Date('Jul 1 2026 09:30').getTime() === local.getTime(), Date.parse('2026-07-01T09:30+02:00') === local.getTime() - 7200000,
+              Date.parse('2026-07-01') === Date.UTC(2026, 6, 1), (local.setHours(23), local.getUTCHours()), String(new Date(NaN))];
+            document.body.dataset.r = out.join('|');
+        </script>"#, &[], false);
+        assert_eq!(messages(&r, "error"), Vec::<String>::new());
+        let body = doc.query_selector("body").unwrap().unwrap();
+        assert_eq!(
+            doc.get_node(body).unwrap().attr(LocalName::from("data-r")),
+            Some("10|0|Thu Jan 15 2026 10:00:00 GMT+0000|Thu Jan 15 2026|10:00:00 GMT+0000|01/15/2026, 10:00:00 AM|true|true|true|true|true|23|Invalid Date")
+        );
+    }
+
+    #[test]
     fn reads_are_recorded_and_unknown_files_are_not_missing() {
         let (_, r) = page("<!doctype html><body><script>fetch('/d.json'); fetch('/gone.json?x=1')</script>", &[("https://x.dev/d.json", "{}")], false);
         assert!(r.reads.contains("https://x.dev/d.json") && r.reads.contains("https://x.dev/gone.json"), "{:?}", r.reads);

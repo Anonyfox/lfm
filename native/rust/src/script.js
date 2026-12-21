@@ -275,13 +275,67 @@
   };
   const EPOCH = Date.UTC(2026, 0, 15, 10, 0, 0);
   const RealDate = Date;
+  // The local zone is UTC, as the clock is fixed: QuickJS asks the machine's zone (localtime_r), so
+  // a page would read and lay out otherwise on another machine, and a result kept in .lfm/pages
+  // would differ from one made now. The strings are QuickJS's own in UTC, byte for byte.
+  const utcParse = (() => {
+    const P = RealDate.prototype;
+    const offset = P.getTimezoneOffset;
+    const zoned = /(?:Z|[+-]\d{2}:?\d{2}|\b(?:GMT|UTC|UT|[ECMP][SD]T|WES?T|CES?T|EES?T)\b)/;
+    const dateOnly = /^\s*[+-]?\d{4,6}(?:-\d{2}(?:-\d{2})?)?\s*$/;
+    // A string without a zone is read as local time by QuickJS: the same fields, read as UTC.
+    const parse = (s) => {
+      const t = RealDate.parse(s);
+      if (t !== t || dateOnly.test(s) || zoned.test(s)) return t;
+      const u = t - offset.call(new RealDate(t)) * 60000;
+      return t - offset.call(new RealDate(u)) * 60000;
+    };
+    for (const name of ["FullYear", "Month", "Date", "Day", "Hours", "Minutes", "Seconds", "Milliseconds"]) {
+      P["get" + name] = P["getUTC" + name];
+      if (name !== "Day") P["set" + name] = P["setUTC" + name];
+    }
+    P.getTimezoneOffset = function () {
+      return this.getTime() === this.getTime() ? 0 : NaN;
+    };
+    if (P.getYear) P.getYear = function () {
+      return this.getUTCFullYear() - 1900;
+    };
+    if (P.setYear) P.setYear = function (y) {
+      y = Number(y);
+      if (y !== y) return this.setTime(NaN);
+      const i = Math.trunc(y);
+      return this.setUTCFullYear(i >= 0 && i <= 99 ? 1900 + i : y);
+    };
+    const two = (n) => String(n).padStart(2, "0");
+    const year = (y) => (y < 0 ? "-" + String(-y).padStart(4, "0") : String(y).padStart(4, "0"));
+    const DAYS = "SunMonTueWedThuFriSat", MONTHS = "JanFebMarAprMayJunJulAugSepOctNovDec";
+    const valid = (d) => d.getTime() === d.getTime();
+    const dayPart = (d) => DAYS.substr(d.getUTCDay() * 3, 3) + " " + MONTHS.substr(d.getUTCMonth() * 3, 3) + " " + two(d.getUTCDate()) + " " + year(d.getUTCFullYear());
+    const timePart = (d) => two(d.getUTCHours()) + ":" + two(d.getUTCMinutes()) + ":" + two(d.getUTCSeconds()) + " GMT+0000";
+    const localeDay = (d) => two(d.getUTCMonth() + 1) + "/" + two(d.getUTCDate()) + "/" + year(d.getUTCFullYear());
+    const localeTime = (d) => two(((d.getUTCHours() + 11) % 12) + 1) + ":" + two(d.getUTCMinutes()) + ":" + two(d.getUTCSeconds()) + (d.getUTCHours() < 12 ? " AM" : " PM");
+    const shown = (f) => function () {
+      return valid(this) ? f(this) : "Invalid Date";
+    };
+    P.toString = shown((d) => dayPart(d) + " " + timePart(d));
+    P.toDateString = shown(dayPart);
+    P.toTimeString = shown(timePart);
+    P.toLocaleString = shown((d) => localeDay(d) + ", " + localeTime(d));
+    P.toLocaleDateString = shown(localeDay);
+    P.toLocaleTimeString = shown(localeTime);
+    return parse;
+  })();
   class FakeDate extends RealDate {
     constructor(...a) {
       if (a.length === 0) super(EPOCH + lfm.time);
-      else super(...a);
+      else if (a.length === 1) super(typeof a[0] === "string" ? utcParse(a[0]) : a[0]);
+      else super(RealDate.UTC(...a));
     }
     static now() {
       return EPOCH + Math.floor(lfm.time);
+    }
+    static parse(s) {
+      return utcParse(String(s));
     }
   }
   G.Date = FakeDate;
