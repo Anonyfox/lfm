@@ -1233,6 +1233,81 @@ let%test
   && config.verified = 1
 
 let%test
+    "the kept pages never outlive what they were made from: files changed between processes, a new \
+     day, a forged entry, one page compiled alone, edits in one process [budget 3000ms: fifteen \
+     compiles]" =
+  Lfm_testkit.with_temp_dir "lfm-kept" @@ fun root ->
+  let write rel s = Fs.write_atomic (Filename.concat root rel) s in
+  write "lfm-root.json" {|{"url":"https://kept.test","language":"en","description":"A test page."}|};
+  write "_public/data.json" {|{"n":1}|};
+  let page body =
+    {|<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{{ page.title }}</title><meta name="description" content="{{ page.description }}"><link rel="canonical" href="{{ page.url }}"></head><body><main><h1>{{ page.title }}</h1>|}
+    ^ body ^ "</main></body></html>"
+  in
+  List.iter
+    (fun d ->
+      write (d ^ "/lfm.json") (Printf.sprintf {|{"title":"Page %s"}|} d);
+      write (d ^ "/page.html")
+        (page
+           (if d = "a" then
+              {|<p id=n>-</p><script type="module">fetch('/data.json').then(r => r.json()).then(j => { document.getElementById('n').textContent = 'Read ' + j.n + ' times, carefully.' })</script>|}
+            else "<p>Text.</p>")))
+    [ "a"; "b"; "c" ];
+  let day = Lfm_base.Day.carry 2026 12 21 in
+  let compile ?(today = day) ?(scope = []) () =
+    match Discover.discover Project.fs root with
+    | Ok (Site s) when scope <> [] -> compile ~today (Site { s with scope })
+    | Ok p -> compile ~today p
+    | Error _ -> failwith "no site"
+  in
+  (* A new process: nothing in memory. A cold compile: nothing in the folder either. *)
+  let fresh ?today () =
+    Stage.forget root;
+    compile ?today ()
+  in
+  let cold ?today () =
+    forget root;
+    compile ?today ()
+  in
+  let same (x : result) (y : result) = x.findings = y.findings && x.outputs = y.outputs in
+  let kept = Filename.concat root ".lfm/pages" in
+  let entries () = List.length (Fs.entries kept) in
+  let first = cold () in
+  (* A file a page's script read changes while no lfm runs: that page again, as cold. *)
+  write "_public/data.json" {|{"n":2}|};
+  let read = fresh () in
+  let read_cold = cold () in
+  (* Another day: every page again, the old entries swept. *)
+  let tomorrow = Lfm_base.Day.carry 2026 12 22 in
+  let next_day = fresh ~today:tomorrow () in
+  let swept = entries () = 3 in
+  (* A forged entry whose digest holds but whose payload is not lfm's: a miss, not a crash. *)
+  let forged =
+    let name = List.hd (Fs.entries kept) in
+    let payload = "not a marshalled value" in
+    Fs.write_atomic (Filename.concat kept name) (Digest.BLAKE128.string payload ^ payload);
+    fresh ~today:tomorrow ()
+  in
+  (* One page compiled alone answers from the folder and sweeps nothing. *)
+  Stage.forget root;
+  let alone = compile ~today:tomorrow ~scope:[ "b" ] () in
+  let kept_all = entries () = 3 in
+  (* Edits in one process (lfm dev): unchanged pages answer from memory, still named, so each
+     compile keeps one entry per page. *)
+  List.iter
+    (fun n ->
+      write "b/page.html" (page (Printf.sprintf "<p>Edit %d.</p>" n));
+      ignore (compile ~today:tomorrow ()))
+    [ 1; 2; 3 ];
+  let dev_bounded = entries () = 3 in
+  let after_edits = fresh ~today:tomorrow () in
+  let after_edits_cold = cold ~today:tomorrow () in
+  first.verified = 3 && read.verified = 1 && same read read_cold
+  && (not (same first read))
+  && next_day.verified = 3 && swept && forged.verified = 1 && alone.verified = 0 && kept_all
+  && dev_bounded && after_edits.verified = 0 && same after_edits after_edits_cold
+
+let%test
     "images get loading hints from where they render, and the report counts them [budget 400ms: \
      one compile]" =
   let svg =

@@ -1453,9 +1453,14 @@ get a cache designed for it.
   matches and every recorded read still holds, exactly as the memory memo decides, so a page answered
   from disk is the page verified now. The executable's identity is in every name, so a file another
   build or machine wrote (a committed `.lfm/`, say) is never read. The payload carries its digest: a
-  damaged file is a miss. A
+  damaged file, or one that cannot be read or decoded, is a miss, never an error. A
   profile's build keeps `.lfm/pages-<profile>`. After every compile of the whole site, errors or not,
-  entries it did not use are deleted: one per page, about 20 KB each.
+  entries it did not use are deleted: one per page, about 20 KB each. A page answered from memory
+  (`lfm dev`) still names its file, so a long dev session keeps the folder at one entry per page too;
+  a compile of some pages only never sweeps. Everything a result depends on is either in its name or
+  recorded as a read, so an edit from elsewhere between two processes (an editor, `git checkout`, a
+  sync) is seen as the memory memo sees it in `lfm dev`; a new day or another lfm build misses every
+  entry.
 - **Key**: a hash of the source bytes, the operation and its parameters, and the encoder versions. Each
   entry is one file named by its hash. The public filename hashes the encoded bytes instead, so an encoder upgrade only renames images whose bytes change.
 - **The index** (`.lfm/index`, decided while building, 2026-12-06): each source's digest and probe
@@ -1575,7 +1580,9 @@ Everything that needs scripts runs inside lfm. No browser is involved and no fla
   Blitz DOM through Boa) shows the pattern.
 - **A virtual clock.** Timers, `requestAnimationFrame`, transitions and animations advance in fixed
   steps of simulated time, never in real time. Checks are deterministic and take milliseconds, where
-  Chrome's probe waited out real 200 ms windows.
+  Chrome's probe waited out real 200 ms windows. Nothing of the machine reaches a page: the date is
+  fixed, `Math.random` is seeded, and local time is UTC (QuickJS would ask the machine's zone, so the
+  same page read and laid out otherwise in Berlin than on CI, decided 2026-12-21).
 - **What it checks**:
   - exceptions, `console.error` and failing local requests on first load;
   - JS-on versus JS-off (lost heading, lost content);

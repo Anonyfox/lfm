@@ -376,13 +376,18 @@ let import ?(valid_value = fun _ -> true) memo page input bytes =
         let payload = String.sub bytes n (String.length bytes - n) in
         if not (String.equal (String.sub bytes 0 n) (Digest.BLAKE128.string payload)) then None
         else
-          let (reads : read list), value = Marshal.from_string payload 0 in
+          (* Whatever goes wrong reading it, the result is made again. *)
           match
-            Fs.observing_with None (fun () ->
-                valid_value value && List.for_all (valid run.snapshot) reads)
+            let (reads : read list), value = Marshal.from_string payload 0 in
+            if
+              Fs.observing_with None (fun () ->
+                  valid_value value && List.for_all (valid run.snapshot) reads)
+            then Some (reads, value)
+            else None
           with
-          | false -> None
-          | true ->
+          | None | (exception (Failure _ | Invalid_argument _ | Sys_error _ | Unix.Unix_error _)) ->
+              None
+          | Some (reads, value) ->
               Option.iter
                 (fun record -> List.iter (fun (f, event, _, _) -> record f event) reads)
                 (Fs.observing ());

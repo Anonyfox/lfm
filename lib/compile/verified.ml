@@ -36,6 +36,21 @@ type page = {
 }
 
 let memo = Stage.create ()
+
+(* The file in each cache folder that holds the page's entry in [memo], kept as the entry is: a page
+   answered from memory still names its file, so a sweep keeps it. *)
+let names : (string * string, string) Hashtbl.t = Hashtbl.create 64
+let names_guard = Mutex.create ()
+
+let on_disk c file name =
+  Mutex.protect names_guard (fun () ->
+      match name with
+      | Some n -> Hashtbl.replace names (Cache_dir.dir c, file) n
+      | None -> Hashtbl.remove names (Cache_dir.dir c, file))
+
+let named c file =
+  Mutex.protect names_guard (fun () -> Hashtbl.find_opt names (Cache_dir.dir c, file))
+
 let digest v = Digest.string (Marshal.to_string v [])
 
 (* Keep small answers as values. Only an unbounded body needs a digest. *)
@@ -419,15 +434,20 @@ let pages ?(prior = []) ?schedule ?cache ?(par = Lfm_par.sequential) ?(interact 
   in
   (* A page this process has not verified is looked up on disk, where a compile before it left its
      result with every read it made ({!Stage.export}): a new process verifies only what changed. A
-     memory hit is not named, so that compile sweeps nothing. *)
+     memory hit names the file its entry came from or went to ({!on_disk}), so lfm dev keeps the
+     folder to the site's pages too. *)
   let disk p k =
     Option.bind cache (fun c ->
         Option.bind (Stage.disk_key p.file k) (fun key ->
             let name = Cache_dir.name c key in
             Cache_dir.use c name;
-            Option.bind
-              (Fs.observing_with None (fun () -> Cache_dir.load c name))
-              (Stage.import ~valid_value memo p.file k)))
+            let v =
+              Option.bind
+                (Fs.observing_with None (fun () -> Cache_dir.load c name))
+                (Stage.import ~valid_value memo p.file k)
+            in
+            if v <> None then on_disk c p.file (Some name);
+            v))
   in
   let known =
     Prof.stage "keys" (fun () ->
@@ -437,7 +457,12 @@ let pages ?(prior = []) ?schedule ?cache ?(par = Lfm_par.sequential) ?(interact 
             let v =
               match Stage.find ~valid_value memo p.file k with
               | Some v ->
-                  Option.iter Cache_dir.unnamed cache;
+                  Option.iter
+                    (fun c ->
+                      match named c p.file with
+                      | Some name -> Cache_dir.use c name
+                      | None -> Cache_dir.unnamed c)
+                    cache;
                   Some v
               | None -> disk p k
             in
@@ -495,8 +520,9 @@ let pages ?(prior = []) ?schedule ?cache ?(par = Lfm_par.sequential) ?(interact 
           | Some bytes, Some key ->
               let name = Cache_dir.name c key in
               Cache_dir.use c name;
-              Fs.observing_with None (fun () -> Cache_dir.store c name bytes)
-          | _ -> ())
+              Fs.observing_with None (fun () -> Cache_dir.store c name bytes);
+              on_disk c p.file (Some name)
+          | _ -> on_disk c p.file None)
         misses
       |> ignore)
     cache;

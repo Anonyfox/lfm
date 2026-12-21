@@ -40,12 +40,14 @@ let scan ~suffix dir =
   in
   { dir; suffix; before; files; used = Hashtbl.create 64; guard = Mutex.create (); unnamed = false }
 
+let dir t = t.dir
 let name t key = key ^ t.suffix
 let use t name = Mutex.protect t.guard (fun () -> Hashtbl.replace t.used name ())
 let unnamed t = Mutex.protect t.guard (fun () -> t.unnamed <- true)
 
-(* A file that cannot be written is made again next time. *)
-let load t name = Fs.read (Filename.concat t.dir name)
+(* A file that cannot be read is a miss, one that cannot be written is made again next time. *)
+let load t name =
+  try Fs.read (Filename.concat t.dir name) with Sys_error _ | Unix.Unix_error _ -> None
 
 let store t name bytes =
   try Fs.write_atomic (Filename.concat t.dir name) bytes
