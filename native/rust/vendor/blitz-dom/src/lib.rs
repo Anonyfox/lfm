@@ -81,6 +81,7 @@ pub mod net;
 pub mod lfm_fonts;
 pub mod lfm_inline;
 pub mod lfm_space;
+pub mod lfm_spread;
 pub mod util;
 
 #[cfg(feature = "accessibility")]

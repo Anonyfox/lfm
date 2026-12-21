@@ -5148,8 +5148,8 @@ These are what make immersive affordable: rich, and still fast, cool and accessi
 
 lfm builds on vendored copies of Blitz (blitz-dom, blitz-html, blitz-paint), Stylo and Taffy in
 `native/rust/vendor/`. Every change is marked `lfm:` where it is made; this is the list to carry
-across an upgrade, and what to offer upstream. stylo_taffy is vendored too (`vendor/stylo_taffy`). Whole modules of lfm's own: `blitz-dom/src/lfm_fonts.rs`
-and `blitz-dom/src/lfm_inline.rs`.
+across an upgrade, and what to offer upstream. stylo_taffy is vendored too (`vendor/stylo_taffy`). Whole modules of lfm's own: `blitz-dom/src/lfm_fonts.rs`,
+`blitz-dom/src/lfm_inline.rs` and `blitz-dom/src/lfm_spread.rs`.
 
 - **Fonts** (blitz-dom `lfm_fonts`, `document.rs`, `resolve.rs`, `font_metrics.rs`,
   `stylo_to_parley.rs`, `net.rs`): `@font-face` `unicode-range`, and face sets matched by weight and
@@ -5179,6 +5179,15 @@ and `blitz-dom/src/lfm_inline.rs`.
   PDF's ToUnicode map and tags).
 - **Ink** (blitz-dom `lfm_fonts::ink`): the union of glyph outlines' bounds, what a printed page
   shows of text.
+- **Inline layout on helper threads** (blitz-dom `lfm_spread`, `resolve.rs`): while a
+  `lfm_spread::spread` guard lives, a resolve on that thread shapes its inline roots with up to
+  that many helper threads of its own, taking them from one queue, each with a fresh layout context
+  and a copy of the document's font context (a shared collection, so the same fonts), in the
+  document's `@font-face` scope; the results are applied in order, the same as one thread lays
+  them out (`book.rs` tests compare every box and glyph). The book printer asks for one per core
+  beyond its own. Upstream's `parallel-construct` stays off: it runs on rayon's pool, where a
+  thread waiting for its share runs any other job meanwhile under its own per-thread painter
+  switches, and its font broadcast would register every face again into a shared collection.
 - **Tables** (blitz-dom `layout/table.rs`, `layout/construct.rs`, `node/element.rs`, `node/node.rs`;
   stylo_taffy `wrapper.rs`; blitz-paint `render/border.rs`, `render/background.rs`, `render.rs`): the
   collapsing border model of CSS 2.2 §17.6.2 — every edge resolved (hidden, width, style, first),

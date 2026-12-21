@@ -422,6 +422,17 @@ impl BaseDocument {
         deferred_construction_nodes.sort_unstable_by_key(|task| task.node_id);
         deferred_construction_nodes.dedup_by_key(|task| task.node_id);
 
+        // lfm: spread over helper threads when the embedder asked for them (see lfm_spread).
+        #[cfg(not(feature = "parallel-construct"))]
+        let helpers = crate::lfm_spread::helpers(deferred_construction_nodes.len());
+        #[cfg(feature = "parallel-construct")]
+        let helpers = 0;
+        if helpers > 0 {
+            let results = self.construct_spread(deferred_construction_nodes, helpers);
+            self.apply_construction(results);
+            return;
+        }
+
         #[cfg(feature = "parallel-construct")]
         let iter = deferred_construction_nodes.into_par_iter();
         #[cfg(not(feature = "parallel-construct"))]
@@ -479,6 +490,11 @@ impl BaseDocument {
             })
             .collect();
 
+        self.apply_construction(results);
+    }
+
+    /// The results of construction tasks, stored on their nodes.
+    fn apply_construction(&mut self, results: Vec<ConstructionTaskResult>) {
         for result in results {
             match result.data {
                 ConstructionTaskResultData::InlineLayout(layout) => {
@@ -493,6 +509,59 @@ impl BaseDocument {
         }
 
         self.deferred_construction_nodes.clear();
+    }
+
+    /// lfm: the tasks done by this thread and `helpers` more, taking them from one queue; the
+    /// results in the tasks' order. A helper that cannot be started leaves its share to the rest;
+    /// a panic in one reaches the caller, as it would laid out here.
+    #[cfg(not(feature = "parallel-construct"))]
+    fn construct_spread(&mut self, tasks: Vec<ConstructionTask>, helpers: usize) -> Vec<ConstructionTaskResult> {
+        let doc = self.id();
+        let scale = self.viewport.scale();
+        let copies: Vec<parley::FontContext> = (0..helpers).map(|_| self.font_ctx.lock().unwrap().clone()).collect();
+        let queue = std::sync::Mutex::new(tasks.into_iter().enumerate());
+        let nodes = &self.nodes;
+        let layout_ctx = &mut self.layout_ctx;
+        let font_ctx = &mut *self.font_ctx.lock().unwrap();
+        let work = |layout_ctx: &mut LayoutContext<TextBrush>, font_ctx: &mut parley::FontContext| {
+            let mut done = Vec::new();
+            loop {
+                let next = queue.lock().unwrap_or_else(|e| e.into_inner()).next();
+                let Some((k, task)) = next else { break };
+                let task_data = match task.data {
+                    ConstructionTaskData::InlineLayout(mut layout) => {
+                        layout.content_widths = None;
+                        build_inline_layout_into(nodes, layout_ctx, font_ctx, &mut layout, scale, task.node_id);
+                        ConstructionTaskResultData::InlineLayout(layout)
+                    }
+                };
+                done.push((k, ConstructionTaskResult { node_id: task.node_id, data: task_data }));
+            }
+            done
+        };
+        let work = &work;
+        let mut all = std::thread::scope(|s| {
+            let started: Vec<_> = copies
+                .into_iter()
+                .filter_map(|mut font_ctx| {
+                    std::thread::Builder::new()
+                        .stack_size(16 << 20)
+                        .spawn_scoped(s, move || {
+                            // Font stacks match this document's own @font-face rules here too.
+                            let _fonts = crate::lfm_fonts::enter(doc);
+                            work(&mut LayoutContext::new(), &mut font_ctx)
+                        })
+                        .ok()
+                })
+                .collect();
+            let mut all = work(layout_ctx, font_ctx);
+            for helper in started {
+                all.extend(helper.join().unwrap_or_else(|e| std::panic::resume_unwind(e)));
+            }
+            all
+        });
+        all.sort_unstable_by_key(|(k, _)| *k);
+        all.into_iter().map(|(_, r)| r).collect()
     }
 
     /// Walk the nodes now that they're properly styled and transfer their styles to the taffy style system

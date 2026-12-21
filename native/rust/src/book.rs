@@ -556,8 +556,12 @@ fn paginate_with(book: &Book, files: Arc<crate::resource::Resources>) -> BookOut
         doc.resolve(0.0);
         doc
     };
+    // A book's paragraphs are shaped on every core the engines may use: they are most of its
+    // layout, and nothing else runs on this thread meanwhile.
+    let spread = blitz_dom::lfm_spread::spread(crate::util::cores().saturating_sub(1));
     let mut docs: Vec<HtmlDocument> = vec![open(colw)];
     if two { docs.push(open(cw)); }
+    drop(spread);
     if net.files.pending().is_some() { return BookOut::default(); }
     let widths: Vec<u32> = [colw, cw].iter().take(docs.len()).map(|w| w.round() as u32).collect();
     let sections: Vec<NodeId> = docs[0].query_selector_all("body > section").unwrap_or_default().into_iter().collect();
@@ -1332,6 +1336,65 @@ mod tests {
 
     fn line(top: f64, para: u64) -> Band { Band { top, bottom: top + 10.0, para: Some(NodeId::from_u64(para)), heading: false } }
     fn heading(top: f64) -> Band { Band { top, bottom: top + 10.0, para: Some(NodeId::from_u64(999)), heading: true } }
+
+    /// Every box of a laid-out document, and every glyph of every line with its font: what a
+    /// layout spread over helper threads must give exactly as one thread does.
+    fn laid_out(html: &str, helpers: usize) -> Vec<String> {
+        prefs();
+        let _spread = blitz_dom::lfm_spread::spread(helpers);
+        let net = Arc::new(FolderNet { root: std::env::temp_dir(), files: Arc::default() });
+        let mut doc = HtmlDocument::from_html(html, DocumentConfig {
+            net_provider: Some(net as Arc<dyn NetProvider>),
+            font_ctx: Some(font_context()),
+            viewport: Some(Viewport::new(500, 700, 1.0, ColorScheme::Light)),
+            ..Default::default()
+        });
+        doc.handle_messages();
+        doc.resolve(0.0);
+        let mut out = Vec::new();
+        for (id, node) in doc.tree().iter() {
+            // Only elements, anonymous blocks and the document have boxes.
+            if !matches!(node.data, blitz_dom::NodeData::Element(_) | blitz_dom::NodeData::AnonymousBlock(_) | blitz_dom::NodeData::Document(_)) { continue; }
+            let l = node.final_layout();
+            out.push(format!("{id} {:?} {:?}", l.location, l.size));
+            let Some(text) = node.element_data().and_then(|e| e.inline_layout_data.as_ref()) else { continue };
+            for line in text.layout.lines() {
+                for item in line.items() {
+                    let parley::PositionedLayoutItem::GlyphRun(run) = item else { continue };
+                    let font = run.run().font().data.id();
+                    let glyphs: Vec<(u32, f32, f32)> = run.positioned_glyphs().map(|g| (g.id, g.x, g.y)).collect();
+                    out.push(format!("  {font} {glyphs:?}"));
+                }
+            }
+        }
+        out
+    }
+
+    /// Paragraphs in two @font-face families (one ranged to digits) and the fallback, many more
+    /// than one thread is started for: shaped on helper threads, every glyph lands where one
+    /// thread puts it, in the font one thread picks.
+    #[test]
+    fn helper_threads_lay_text_out_exactly_as_one_thread() {
+        let url = |bytes: &[u8]| format!("data:font/ttf,{}", bytes.iter().map(|b| format!("%{b:02X}")).collect::<String>());
+        let (serif, sans) = (crate::style::OWN[0][0], crate::style::OWN[1][0]);
+        let paras: String = (0..240)
+            .map(|k| {
+                let words: String = (0..(20 + k % 37)).map(|w| ["quiet ", "river ", "Ünïcödé ", "1987 ", "→ ", "carried "][(k + w) % 6]).collect();
+                let family = ["Body", "Digits", "nowhere"][k % 3];
+                format!("<p style=\"font-family: {family}\">{words}</p>")
+            })
+            .collect();
+        let html = format!(
+            "<!doctype html><style>@font-face {{ font-family: Body; src: url({}) }} @font-face {{ font-family: Digits; src: url({}); unicode-range: U+30-39 }} @font-face {{ font-family: Digits; src: url({}) }} p {{ margin: 0 0 4px; text-align: justify }}</style><body>{paras}</body>",
+            url(serif), url(sans), url(serif)
+        );
+        let one = laid_out(&html, 0);
+        assert!(one.iter().filter(|l| l.starts_with("  ")).count() > 240, "every paragraph has its runs");
+        let fonts: HashSet<&str> = one.iter().filter_map(|l| l.strip_prefix("  ")?.split(' ').next()).collect();
+        assert!(fonts.len() >= 3, "both families' files and the fallback draw: {fonts:?}");
+        assert!(one == laid_out(&html, 3), "three helpers lay the text out as one thread does");
+        assert!(one == laid_out(&html, 1), "and so does one");
+    }
 
     /// A page holds ten lines of 10 px; the eleventh does not fit.
     #[test]
