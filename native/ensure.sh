@@ -45,6 +45,9 @@ key="$( (cd "$here" && find ensure.sh ../lib/base/lfm_fs_platform.c rust/clippy.
         # against its libc or SDK: an archive from another distribution may need symbols this one
         # lacks. (No quote characters in these comments: bash 3.2 misreads them in a substitution.)
         cc --version 2>/dev/null | head -n 1 || true
+        # On x86 the SIMD code of mozjpeg is assembled by NASM, and left out without it (rust/build.rs
+        # then stops the build): the assembler decides the bytes as the compilers do.
+        if [ "$arch" = amd64 ]; then nasm -v 2>/dev/null || echo no-nasm; fi
         if [ "$os" = darwin ]; then xcrun --show-sdk-version 2>/dev/null || true
         else ldd --version 2>&1 | head -n 1 || true; fi) | "${sha[@]}" | cut -c1-16)"
 if [ "${1:-}" = --key ]; then echo "$key"; exit 0; fi

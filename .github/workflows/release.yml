@@ -156,6 +156,10 @@ jobs:
             ~/.opam
             _opam
           key: opam-macos13-${{ runner.arch }}-5.4.1-${{ hashFiles('lfm.opam') }}
+      # mozjpeg's x86 SIMD code is assembled by NASM (native/rust/build.rs requires it on x64);
+      # before the key, which names it.
+      - if: runner.arch == 'X64'
+        run: brew install nasm
       # The release archives' exact key (sources, toolchains, SDK, profile), as ensure.sh computes it.
       - id: native
         run: echo "key=$(bash native/ensure.sh --key)" >> "$GITHUB_OUTPUT"

@@ -43,6 +43,12 @@ jobs:
         with:
           go-version-file: native/go/go.mod
           cache: false
+      # NASM assembles mozjpeg's x86 SIMD code (native/rust/build.rs requires it), and the test tools:
+      # xmllint, as the EPUB tests read every chapter with libxml2's own parser, as an outside reader
+      # would (macOS ships it; Ubuntu's runner image ships neither). Before the key, which names
+      # NASM's version.
+      - name: Build and test tools
+        run: sudo apt-get install -y --no-install-recommends nasm libxml2-utils
       # The cache is keyed exactly as the archives are: sources, lock files and toolchain versions.
       - id: key
         run: echo "key=$(bash native/ensure.sh --key)" >> "$GITHUB_OUTPUT"
@@ -131,10 +137,6 @@ jobs:
             ~/.opam
             _opam
           key: opam-${{ runner.os }}-${{ runner.arch }}-5.4.1-${{ hashFiles('lfm.opam') }}-test-ocamlformat0.29.0
-      # xmllint: the EPUB tests read every chapter with libxml2's own parser, as an outside reader
-      # would (macOS ships it; Ubuntu's runner image does not).
-      - name: Test tools
-        run: sudo apt-get install -y --no-install-recommends libxml2-utils
       # The test oracles (MiniJinja, rdocx) build offline from their own lock files, apart from the
       # engine's: their crates are fetched here, whatever the caches above restored.
       - name: Fetch the test oracles' crates
@@ -186,6 +188,9 @@ jobs:
         with:
           go-version-file: native/go/go.mod
           cache-dependency-path: native/go/go.sum
+      # mozjpeg's x86 SIMD code (native/rust/build.rs requires it).
+      - name: NASM
+        run: sudo apt-get install -y --no-install-recommends nasm
       - name: Rust
         working-directory: native/rust
         run: cargo test --locked
@@ -243,6 +248,9 @@ jobs:
         with:
           go-version-file: native/go/go.mod
           cache: false
+      # mozjpeg's x86 SIMD code (native/rust/build.rs requires it); before the key, which names it.
+      - name: NASM
+        run: sudo apt-get install -y --no-install-recommends nasm
       # A key already published is done: nothing is rebuilt, packed or attested again. The asset's
       # name comes from ensure.sh, as native-pack's does.
       - id: key

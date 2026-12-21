@@ -9,6 +9,9 @@
 #
 # python3: Stylo's build script generates its property code with it (vendor/stylo/build.rs).
 #
+# nasm: mozjpeg's x86 SIMD code is assembled by it, and left out without it (native/rust/build.rs
+# stops an x86 build that has none).
+#
 # Built by release/build.sh from lfm.opam, the two toolchain pins and this file only; the sources come
 # in at run time, so a code change never rebuilds this image.
 # Pinned by digest: the same base gives the same toolchain on every build.
@@ -16,7 +19,7 @@ FROM ocaml/opam:debian-13-ocaml-5.4@sha256:4564ad6a2a5faf1f4d5778e6af1386d901d1c
 
 USER root
 RUN apt-get update \
- && apt-get install -y --no-install-recommends binutils ca-certificates golang-go python3 rustup \
+ && apt-get install -y --no-install-recommends binutils ca-certificates golang-go nasm python3 rustup \
  && rm -rf /var/lib/apt/lists/* \
  && mkdir -p /work/native/_prebuilt && chown -R opam:opam /work
 USER opam

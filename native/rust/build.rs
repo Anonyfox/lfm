@@ -24,6 +24,7 @@ use std::path::Path;
 const KINDS: [&str; 3] = ["generic", "current", "human"];
 
 fn main() {
+    require_nasm();
     let platform = "../../lib/base/lfm_fs_platform.c";
     println!("cargo:rerun-if-changed={platform}");
     cc::Build::new().file(platform).compile("lfm_fs_platform");
@@ -249,4 +250,28 @@ fn references() {
     }
     index.push_str("];\n");
     std::fs::write(out.join("references.rs"), index).expect("OUT_DIR is writable");
+}
+
+/// mozjpeg encodes with libjpeg-turbo's SIMD code on x86 only when NASM assembles it: without NASM
+/// its build leaves the SIMD out, with a warning cargo hides, and every JPEG lfm writes encodes
+/// several times slower. An x86 build without NASM stops here and says what to install
+/// (native/ensure.sh keys the archives by NASM's version).
+fn require_nasm() {
+    let arch = std::env::var("CARGO_CFG_TARGET_ARCH").unwrap_or_default();
+    if arch != "x86_64" && arch != "x86" {
+        return;
+    }
+    let version = std::process::Command::new("nasm")
+        .arg("-v")
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .map(|o| String::from_utf8_lossy(&o.stdout).into_owned());
+    match version {
+        // mozjpeg-sys's own test: a version 0 NASM cannot assemble its SIMD.
+        Some(v) if v.contains("NASM version") && !v.contains("NASM version 0.") => {}
+        _ => panic!(
+            "lfm's JPEG encoder (mozjpeg) needs NASM 2 or later on x86 for its SIMD code, or every JPEG encodes several times slower: install nasm (apt-get install nasm, brew install nasm) and build again"
+        ),
+    }
 }
