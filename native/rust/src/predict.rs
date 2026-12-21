@@ -7,45 +7,109 @@
 //! window is read, so the window predicts itself. The references' counts are made when lfm is built
 //! (`build.rs`) and added to the window's: the window is read once, and every byte is scored alone and
 //! after each reference in the same pass.
-use crate::predict_counts::{self, context, symbol, Each, Seen, ORDER, REFS};
+use crate::predict_counts::{self, ORDER, REFS};
 use crate::util::{par_map, Frame};
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
-use std::hash::{BuildHasherDefault, Hasher};
 use std::sync::OnceLock;
 
 include!(concat!(env!("OUT_DIR"), "/references.rs"));
 
-/// Keys are exact packings, so one multiplication spreads them over the table.
-#[derive(Default)]
-struct Mix(u64);
+/// Per reference text: bytes read after a context and distinct bytes among them. A reference text is
+/// shorter than 64 KiB (`predict_counts::count`), so every count fits 16 bits.
+type RefSeen = [(u16, u16); REFS];
+/// Per reference text: how often a byte followed its context.
+type RefEach = [u16; REFS];
 
-impl Hasher for Mix {
-    fn finish(&self) -> u64 { self.0 }
-    fn write(&mut self, _: &[u8]) { unreachable!("keys are u64") }
-    fn write_u64(&mut self, k: u64) { self.0 = (k ^ (k >> 29)).wrapping_mul(0x9E37_79B9_7F4A_7C15) }
-}
+/// No reference node: the references never read this string.
+const NONE: u32 = u32::MAX;
 
-type Map<V> = HashMap<u64, V, BuildHasherDefault<Mix>>;
-
-/// The frozen counts of a language's reference texts, side by side, so one lookup serves them all.
+/// The frozen counts of a language's reference texts, side by side, as a tree of the strings they
+/// count: the root is the empty string, a node's children are its strings one byte longer, in byte
+/// order, and nodes are stored level by level. The window's tree walks it as it grows: a node of the
+/// window holds the reference node of the same string, so what the references know of a context, or
+/// of a byte after it, takes no lookup, and a new node of the window finds its own in its parent's
+/// few children.
 #[derive(Default)]
 struct Set {
-    seen: Map<Seen>,
-    each: Map<Each>,
+    /// Per node: its newest byte.
+    byte: Vec<u8>,
+    /// Per node, and one past the last: where its children start (a node's end where the next's start).
+    first: Vec<u32>,
+    /// Per node: how often each text read this string's newest byte after the rest of it.
+    each: Vec<RefEach>,
+    /// Per node: what each text read after this string, when it read anything after it.
+    seen: Vec<Option<RefSeen>>,
     /// How many reference texts it holds.
     refs: usize,
 }
 
 impl Set {
-    /// Counts encoded by `predict_counts::encode`, in tables sized exactly.
+    /// Counts encoded by `predict_counts::encode`. Every context the texts read a byte after is a
+    /// string of a pair (or the empty string), and pairs come in ascending key order: by length, then
+    /// byte by byte, oldest first. So the pairs are the tree's nodes in level order, every node's
+    /// children are consecutive, and contexts meet their nodes in one pass per level.
     fn decode(data: &[u8]) -> Set {
-        let (contexts, pairs) = predict_counts::sizes(data);
-        let mut seen = Map::with_capacity_and_hasher(contexts, Default::default());
-        let mut each = Map::with_capacity_and_hasher(pairs, Default::default());
-        let refs = predict_counts::decode(data, |k, v| { seen.insert(k, v); }, |k, v| { each.insert(k, v); });
-        Set { seen, each, refs }
+        let (_, pairs) = predict_counts::sizes(data);
+        let short = |v: u32| u16::try_from(v).expect("reference counts fit 16 bits");
+        let mut contexts: Vec<(u64, RefSeen)> = Vec::new();
+        // The root, then every pair's string as (length, bytes).
+        let mut strings: Vec<(usize, u64)> = Vec::with_capacity(pairs + 1);
+        let mut each: Vec<RefEach> = Vec::with_capacity(pairs + 1);
+        strings.push((0, 0));
+        each.push([0; REFS]);
+        let refs = predict_counts::decode(
+            data,
+            |k, v| contexts.push((k, v.map(|(t, u)| (short(t), short(u))))),
+            |k, v| {
+                // symbol(context(_, order), b): the order above 48 bits, the order's bytes and b below.
+                strings.push(((k >> 48) as usize + 1, k & ((1 << 48) - 1)));
+                each.push(v.map(short));
+            },
+        );
+        let n = strings.len();
+        let byte: Vec<u8> = strings.iter().map(|&(_, s)| s as u8).collect();
+        // Children: the strings one longer whose older bytes are the node's, consecutive, in order.
+        let mut first = vec![0u32; n + 1];
+        let mut child = 1;
+        for (i, &(len, s)) in strings.iter().enumerate() {
+            while child < n && strings[child].0 == len + 1 && i > 0 && strings[child].1 >> 8 < s {
+                child += 1;
+            }
+            first[i] = child as u32;
+            while child < n && strings[child].0 == len + 1 && (len == 0 || strings[child].1 >> 8 == s) {
+                child += 1;
+            }
+        }
+        first[n] = n as u32;
+        // Contexts, also by length then bytes, each on the node of its string.
+        let mut seen = vec![None; n];
+        let mut at = 0;
+        for (k, v) in contexts {
+            // context(_, order): the order above 40 bits, its bytes below.
+            let key = ((k >> 40) as usize, k & ((1 << 40) - 1));
+            while strings[at] < key {
+                at += 1;
+            }
+            assert!(strings[at] == key, "every context of the references is a node");
+            seen[at] = Some(v);
+        }
+        Set { byte, first, each, seen, refs }
     }
+
+    /// The child of `node` whose newest byte is `b`, if the references read that string.
+    fn child(&self, node: u32, b: u8) -> u32 {
+        if node == NONE {
+            return NONE;
+        }
+        let (from, to) = (self.first[node as usize] as usize, self.first[node as usize + 1] as usize);
+        match self.byte[from..to].binary_search(&b) {
+            Ok(k) => (from + k) as u32,
+            Err(_) => NONE,
+        }
+    }
+
+    /// The root, unless the set holds nothing.
+    fn root(&self) -> u32 { if self.byte.is_empty() { NONE } else { 0 } }
 }
 
 /// A language's reference counts, decoded on its first use in a process.
@@ -56,9 +120,9 @@ fn references(lang: &str) -> Option<&'static Set> {
     Some(sets[i].get_or_init(|| Set::decode(REFERENCES[i].1)))
 }
 
-/// A context of the window, or a byte after one: what the window has counted there, and what the
-/// references know of it, looked up the first time reading asks.
-#[derive(Clone, Copy, Default)]
+/// A context of the window, or a byte after one: what the window has counted there, and the
+/// references' node of the same string.
+#[derive(Clone, Copy)]
 struct Node {
     /// Bytes read after this context.
     seen: u32,
@@ -66,13 +130,48 @@ struct Node {
     distinct: [u32; REFS + 1],
     /// How often this node's newest byte followed its parent context.
     count: u32,
-    /// Whether the references were asked about this context, and about this byte after its parent.
-    asked_context: bool,
-    asked_pair: bool,
-    /// The references' counts of this context, when they have seen it.
-    refs_seen: Option<Seen>,
-    /// The references' counts of this byte after its parent context.
-    refs_count: Each,
+    /// The references' node of this string, or NONE.
+    refs: u32,
+}
+
+impl Node {
+    fn new(refs: u32) -> Node { Node { seen: 0, distinct: [0; REFS + 1], count: 0, refs } }
+}
+
+/// The window tree's edges: a node and a byte, packed as `(node << 8) | byte`, to the child they
+/// reach. Sized once for every node a text can make, so it never grows, and probed linearly from
+/// where the key's hash lands: one multiplication and, at most half full, mostly one comparison.
+struct Children {
+    keys: Vec<u64>,
+    nodes: Vec<u32>,
+    shift: u32,
+}
+
+impl Children {
+    /// No key is this: a node index below 2^32, shifted by a byte, stays below 2^40.
+    const EMPTY: u64 = u64::MAX;
+
+    fn new(room: usize) -> Children {
+        let slots = (room + room / 2 + 1).next_power_of_two().max(16);
+        Children { keys: vec![Self::EMPTY; slots], nodes: vec![0; slots], shift: 64 - slots.trailing_zeros() }
+    }
+
+    /// The child `key` reaches, or `fresh`, stored as that child, when there was none.
+    fn find_or_insert(&mut self, key: u64, fresh: u32) -> u32 {
+        let mask = self.keys.len() - 1;
+        let mut i = ((key ^ (key >> 29)).wrapping_mul(0x9E37_79B9_7F4A_7C15) >> self.shift) as usize;
+        loop {
+            match self.keys[i] {
+                k if k == key => return self.nodes[i],
+                Self::EMPTY => {
+                    self.keys[i] = key;
+                    self.nodes[i] = fresh;
+                    return fresh;
+                }
+                _ => i = (i + 1) & mask,
+            }
+        }
+    }
 }
 
 /// Reads `text` once and hands `estimate` each byte's probability, as the model gave it before the
@@ -81,15 +180,14 @@ fn read(text: &[u8], set: &Set, refs: usize, mut estimate: impl FnMut(&[f64; REF
     let models = refs + 1;
     // The window's contexts as a tree: a context of order k + 1 is reached from the context of its
     // k older bytes by its newest byte, so one lookup per order finds the byte's count in the
-    // current context and the next byte's context at once. A context recurs often in a window, and
-    // what the references know of it is asked once per node, not at every byte.
+    // current context and the next byte's context at once. A new node finds the references' node of
+    // its string among its parent's children.
     let room = text.len() * (ORDER + 1);
     let mut nodes: Vec<Node> = Vec::with_capacity(room + 1);
-    nodes.push(Node::default());
-    let mut next: Map<u32> = Map::with_capacity_and_hasher(room, Default::default());
+    nodes.push(Node::new(set.root()));
+    let mut next = Children::new(room);
     // The current contexts, by order: the root, then each longer one as far as the text goes.
     let mut at = [0u32; ORDER + 2];
-    let mut last = 0u64;
     for (i, &b) in text.iter().enumerate() {
         let mut p = [1.0 / 256.0; REFS + 1];
         // From order 0 up, each order refines the shorter one's estimate while any model has seen the
@@ -100,43 +198,30 @@ fn read(text: &[u8], set: &Set, refs: usize, mut estimate: impl FnMut(&[f64; REF
         for order in 0..=ORDER.min(i) {
             let node = at[order] as usize;
             let fresh = nodes.len() as u32;
-            let child = *next.entry(((node as u64) << 8) | b as u64).or_insert(fresh);
+            let child = next.find_or_insert(((node as u64) << 8) | b as u64, fresh);
             if child == fresh {
-                nodes.push(Node::default());
+                nodes.push(Node::new(set.child(nodes[node].refs, b)));
             }
             let child = child as usize;
             after[order + 1] = child as u32;
-            let r = if estimating {
-                let here = &mut nodes[node];
-                if !here.asked_context {
-                    here.asked_context = true;
-                    here.refs_seen = set.seen.get(&context(last, order)).copied();
-                }
-                here.refs_seen
-            } else {
-                None
-            };
-            let Node { seen, distinct, .. } = nodes[node];
+            let Node { seen, distinct, refs: here, .. } = nodes[node];
+            let r = if estimating && here != NONE { set.seen[here as usize] } else { None };
             let n = nodes[child].count;
             if estimating && seen == 0 && r.is_none() {
                 estimating = false;
             }
             // What the references know of this byte here; a pair is only where its context is.
             let known = match r {
-                Some(_) if estimating => {
-                    let pair = &mut nodes[child];
-                    if !pair.asked_pair {
-                        pair.asked_pair = true;
-                        pair.refs_count = set.each.get(&symbol(context(last, order), b)).copied().unwrap_or_default();
-                    }
-                    pair.refs_count
-                }
+                Some(_) if estimating => match nodes[child].refs {
+                    NONE => [0; REFS],
+                    k => set.each[k as usize],
+                },
                 _ => [0; REFS],
             };
             if estimating {
                 let rs = r.unwrap_or_default();
                 for m in 0..models {
-                    let (rt, ru, rn) = if m == 0 { (0, 0, 0) } else { (rs[m - 1].0, rs[m - 1].1, known[m - 1]) };
+                    let (rt, ru, rn) = if m == 0 { (0, 0, 0) } else { (rs[m - 1].0 as u32, rs[m - 1].1 as u32, known[m - 1] as u32) };
                     let t = (seen + rt) as f64;
                     if t > 0.0 {
                         let u = (ru + distinct[m]) as f64;
@@ -158,7 +243,6 @@ fn read(text: &[u8], set: &Set, refs: usize, mut estimate: impl FnMut(&[f64; REF
         }
         estimate(&p);
         at = after;
-        last = (last << 8) | b as u64;
     }
 }
 
@@ -220,13 +304,70 @@ pub fn measure(frame: &Frame) -> Result<Vec<u8>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::predict_counts::{context, symbol, Each, Seen};
+    use std::collections::HashMap;
+    use std::hash::{BuildHasherDefault, Hasher};
+
+    /// Keys are exact packings, so one multiplication spreads them over the table.
+    #[derive(Default)]
+    struct Mix(u64);
+
+    impl Hasher for Mix {
+        fn finish(&self) -> u64 { self.0 }
+        fn write(&mut self, _: &[u8]) { unreachable!("keys are u64") }
+        fn write_u64(&mut self, k: u64) { self.0 = (k ^ (k >> 29)).wrapping_mul(0x9E37_79B9_7F4A_7C15) }
+    }
+
+    type Map<V> = HashMap<u64, V, BuildHasherDefault<Mix>>;
+
+    /// The counts as two hash maps keyed by context and by pair, as the engine read them before the
+    /// tree.
+    #[derive(Default)]
+    pub(super) struct Maps {
+        seen: Map<Seen>,
+        each: Map<Each>,
+    }
+
+    pub(super) fn maps(data: &[u8]) -> Maps {
+        let (mut seen, mut each) = (Map::default(), Map::default());
+        predict_counts::decode(data, |k, v| { seen.insert(k, v); }, |k, v| { each.insert(k, v); });
+        Maps { seen, each }
+    }
+
+    pub(super) fn encoded(lang: &str) -> &'static [u8] { REFERENCES.iter().find(|(l, _)| *l == lang).expect("a language with references").1 }
+
+    /// The node of `string` (oldest byte first), walked from the root.
+    fn walk(set: &Set, string: &[u8]) -> u32 { string.iter().fold(set.root(), |node, &b| set.child(node, b)) }
+
+    /// The bytes of a packed string of `len` bytes, oldest first.
+    fn unpack(len: usize, bytes: u64) -> Vec<u8> { (0..len).rev().map(|k| (bytes >> (8 * k)) as u8).collect() }
+
+    #[test]
+    fn the_tree_holds_every_context_and_pair_of_the_counts() {
+        for (lang, _) in REFERENCES {
+            let (set, m) = (references(lang).unwrap(), maps(encoded(lang)));
+            assert_eq!(set.byte.len(), m.each.len() + 1, "{lang}");
+            assert_eq!(set.seen.iter().filter(|s| s.is_some()).count(), m.seen.len(), "{lang}");
+            for (&k, v) in &m.each {
+                let node = walk(set, &unpack((k >> 48) as usize + 1, k & ((1 << 48) - 1)));
+                assert!(node != NONE && set.each[node as usize].map(u32::from)[..set.refs] == v[..set.refs], "{lang} pair {k:x}");
+            }
+            for (&k, v) in &m.seen {
+                let node = walk(set, &unpack((k >> 40) as usize, k & ((1 << 40) - 1)));
+                let got = set.seen[node as usize].expect("a context has its counts");
+                assert!(got.map(|(t, u)| (t as u32, u as u32))[..set.refs] == v[..set.refs], "{lang} context {k:x}");
+            }
+            // A string the references never read has no node, nor any longer one.
+            assert_eq!(walk(set, b"\x00\x01\x02"), NONE);
+        }
+    }
 
     /// The reading as it was with two hash maps and the references asked at every byte: every
     /// probability of the tree's reading must equal its, bit for bit.
     #[allow(clippy::type_complexity)]
-/// Reads `text` (`len` bytes) once and hands `estimate` each byte's probability, as the model gave it
+    /// Reads `text` (`len` bytes) once and hands `estimate` each byte's probability, as the model gave it
     /// before the byte was read: `[model]`, model 0 alone, then each of the `refs` texts of the set.
-    pub(super) fn oracle_read(text: impl Iterator<Item = u8>, len: usize, set: &Set, refs: usize, mut estimate: impl FnMut(&[f64; REFS + 1])) {
+    pub(super) fn oracle_read(text: impl Iterator<Item = u8>, len: usize, set: &Maps, refs: usize, mut estimate: impl FnMut(&[f64; REFS + 1])) {
         let models = refs + 1;
         // The window's own counts: per context, bytes seen and, per model, the distinct bytes it adds to
         // what that model already knows.
@@ -283,16 +424,19 @@ mod tests {
 
     #[test]
     fn the_context_tree_changes_no_probability() {
-        let set = references("en").unwrap();
-        let none = Set::default();
-        let text = std::fs::read("assets/references/human-de.txt").unwrap();
-        for (set, refs) in [(set, set.refs), (set, 1), (&none, 0)] {
-            for (from, len) in [(0, 0), (0, 1), (5, 63), (7, 64), (11, 65), (100, 3200), (0, text.len())] {
-                let t = &text[from..(from + len).min(text.len())];
-                let (mut a, mut b) = (Vec::new(), Vec::new());
-                read(t, set, refs, |p| a.push(p.map(f64::to_bits)));
-                oracle_read(t.iter().copied(), t.len(), set, refs, |p| b.push(p.map(f64::to_bits)));
-                assert!(a == b, "{from} {len} {refs}");
+        let (set, m) = (references("en").unwrap(), maps(encoded("en")));
+        let (none, no_maps) = (Set::default(), Maps::default());
+        let english = std::fs::read("assets/references/human-en.txt").unwrap();
+        let german = std::fs::read("assets/references/human-de.txt").unwrap();
+        for text in [&english, &german] {
+            for (set, m, refs) in [(set, &m, set.refs), (set, &m, 1), (&none, &no_maps, 0)] {
+                for (from, len) in [(0, 0), (0, 1), (5, 63), (7, 64), (11, 65), (100, 3200), (0, text.len())] {
+                    let t = &text[from..(from + len).min(text.len())];
+                    let (mut a, mut b) = (Vec::new(), Vec::new());
+                    read(t, set, refs, |p| a.push(p.map(f64::to_bits)));
+                    oracle_read(t.iter().copied(), t.len(), m, refs, |p| b.push(p.map(f64::to_bits)));
+                    assert!(a == b, "{from} {len} {refs}");
+                }
             }
         }
     }
@@ -351,8 +495,8 @@ mod tests {
         let texts: Vec<Vec<u8>> = kinds.iter().map(|k| std::fs::read(format!("assets/references/{k}-en.txt")).unwrap()).collect();
         let fresh = set_of(&texts.iter().map(|t| t.as_slice()).collect::<Vec<_>>());
         let built = references("en").expect("English has references");
-        assert_eq!((built.refs, built.seen.len(), built.each.len()), (3, fresh.seen.len(), fresh.each.len()));
-        assert!(fresh.each.iter().all(|(k, v)| built.each.get(k) == Some(v)));
+        assert_eq!(built.refs, 3);
+        assert!(built.byte == fresh.byte && built.first == fresh.first && built.each == fresh.each && built.seen == fresh.seen);
         assert!(references("xx").is_none());
     }
 }
@@ -368,7 +512,7 @@ mod speed {
         for lang in ["en", "de", "fr", "es", "it", "pt", "nl", "pl"] {
             let t = std::time::Instant::now();
             let s = references(lang).unwrap();
-            eprintln!("{lang}: decoded in {:.2} ms ({} contexts, {} pairs)", t.elapsed().as_secs_f64() * 1e3, s.seen.len(), s.each.len());
+            eprintln!("{lang}: decoded in {:.2} ms ({} contexts, {} pairs)", t.elapsed().as_secs_f64() * 1e3, s.seen.iter().filter(|c| c.is_some()).count(), s.byte.len() - 1);
         }
         // Many windows, each read once, as a book's chapters are.
         let mut texts = Vec::new();
@@ -382,6 +526,7 @@ mod speed {
         let windows: Vec<&[u8]> = texts.iter().flat_map(|t| t.chunks(3200)).collect();
         let bytes: usize = windows.iter().map(|w| w.len()).sum();
         let set = references("en").unwrap();
+        let m = super::tests::maps(super::tests::encoded("en"));
         let (mut tree, mut maps) = (f64::MAX, f64::MAX);
         for _ in 0..9 {
             let t = std::time::Instant::now();
@@ -391,10 +536,10 @@ mod speed {
             tree = tree.min(t.elapsed().as_secs_f64());
             let t = std::time::Instant::now();
             for w in &windows {
-                super::tests::oracle_read(w.iter().copied(), w.len(), set, set.refs, |p| { std::hint::black_box(p); });
+                super::tests::oracle_read(w.iter().copied(), w.len(), &m, set.refs, |p| { std::hint::black_box(p); });
             }
             maps = maps.min(t.elapsed().as_secs_f64());
         }
-        eprintln!("{} windows, {} KB, fastest of 9: {:.1} ms with the tree, {:.1} ms with two maps", windows.len(), bytes / 1024, tree * 1e3, maps * 1e3);
+        eprintln!("{} windows, {} KB, fastest of 9: {:.1} ms with the trees, {:.1} ms with two maps", windows.len(), bytes / 1024, tree * 1e3, maps * 1e3);
     }
 }

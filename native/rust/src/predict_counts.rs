@@ -33,6 +33,8 @@ pub type Each = [u32; REFS];
 #[allow(dead_code)]
 pub fn count(texts: &[&[u8]]) -> (BTreeMap<u64, Seen>, BTreeMap<u64, Each>) {
     assert!(texts.len() <= REFS, "at most {REFS} reference texts");
+    // The engine keeps a reference's counts in 16 bits, and no count exceeds its text's length.
+    assert!(texts.iter().all(|t| t.len() <= u16::MAX as usize), "a reference text is shorter than 64 KiB");
     let (mut seen, mut each) = (BTreeMap::<u64, Seen>::new(), BTreeMap::<u64, Each>::new());
     for (r, text) in texts.iter().enumerate() {
         let mut last = 0u64;
