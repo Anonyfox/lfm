@@ -43,6 +43,45 @@ jobs:
         with:
           go-version-file: native/go/go.mod
           cache: false
+      # Every step that installs system packages runs before the native key, which names the C
+      # compiler's version: setup-ocaml installs gcc-multilib, which can upgrade gcc when the runner's
+      # package index is refreshed, and a key read before that would go stale within the job (the
+      # build step would then build the archives a second time).
+      # The switch with lfm's dependencies and ocamlformat: setup-ocaml's own cache is saved before
+      # any package is installed, so it would compile them on every run. A change to lfm.opam
+      # restores the newest older switch and installs the difference.
+      - id: opam
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.opam
+            _opam
+          key: opam-${{ runner.os }}-${{ runner.arch }}-5.4.1-${{ hashFiles('lfm.opam') }}-test-ocamlformat0.29.0
+          restore-keys: opam-${{ runner.os }}-${{ runner.arch }}-5.4.1-
+      - uses: ocaml/setup-ocaml@ff66428f72b64472e749b22e0ad4dded4b2ddca6 # v3.9.1
+        with:
+          ocaml-compiler: 5.4.1
+          cache: false
+          opam-pin: false
+      # Dune's cache, kept here rather than by setup-ocaml, which saves it only when the whole job
+      # passed: a red test would otherwise cost the next run the full build. Saved at the end of
+      # every run (trimmed), restored from the newest.
+      - uses: actions/cache/restore@v4
+        with:
+          path: ~/.cache/dune
+          key: dune-${{ runner.os }}-${{ runner.arch }}-5.4.1-${{ github.run_id }}
+          restore-keys: dune-${{ runner.os }}-${{ runner.arch }}-5.4.1-
+      - if: steps.opam.outputs.cache-hit != 'true'
+        run: |
+          opam install . --deps-only --with-test --yes
+          opam install ocamlformat.0.29.0 --yes
+      - if: steps.opam.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.opam
+            _opam
+          key: opam-${{ runner.os }}-${{ runner.arch }}-5.4.1-${{ hashFiles('lfm.opam') }}-test-ocamlformat0.29.0
       # NASM assembles mozjpeg's x86 SIMD code (native/rust/build.rs requires it), and the test tools:
       # xmllint, as the EPUB tests read every chapter with libxml2's own parser, as an outside reader
       # would (macOS ships it; Ubuntu's runner image ships neither). Before the key, which names
@@ -104,41 +143,6 @@ jobs:
             ~/.cargo/registry
             native/_prebuilt/cargo-target-*
           key: cargo-${{ runner.os }}-${{ hashFiles('native/rust/Cargo.lock', 'native/rust/rust-toolchain.toml') }}
-      # The switch with lfm's dependencies and ocamlformat: setup-ocaml's own cache is saved before
-      # any package is installed, so it would compile them on every run. A change to lfm.opam
-      # restores the newest older switch and installs the difference.
-      - id: opam
-        uses: actions/cache/restore@v4
-        with:
-          path: |
-            ~/.opam
-            _opam
-          key: opam-${{ runner.os }}-${{ runner.arch }}-5.4.1-${{ hashFiles('lfm.opam') }}-test-ocamlformat0.29.0
-          restore-keys: opam-${{ runner.os }}-${{ runner.arch }}-5.4.1-
-      - uses: ocaml/setup-ocaml@ff66428f72b64472e749b22e0ad4dded4b2ddca6 # v3.9.1
-        with:
-          ocaml-compiler: 5.4.1
-          cache: false
-          opam-pin: false
-      # Dune's cache, kept here rather than by setup-ocaml, which saves it only when the whole job
-      # passed: a red test would otherwise cost the next run the full build. Saved at the end of
-      # every run (trimmed), restored from the newest.
-      - uses: actions/cache/restore@v4
-        with:
-          path: ~/.cache/dune
-          key: dune-${{ runner.os }}-${{ runner.arch }}-5.4.1-${{ github.run_id }}
-          restore-keys: dune-${{ runner.os }}-${{ runner.arch }}-5.4.1-
-      - if: steps.opam.outputs.cache-hit != 'true'
-        run: |
-          opam install . --deps-only --with-test --yes
-          opam install ocamlformat.0.29.0 --yes
-      - if: steps.opam.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
-        with:
-          path: |
-            ~/.opam
-            _opam
-          key: opam-${{ runner.os }}-${{ runner.arch }}-5.4.1-${{ hashFiles('lfm.opam') }}-test-ocamlformat0.29.0
       # The test oracles (MiniJinja, rdocx) build offline from their own lock files, apart from the
       # engine's: their crates are fetched here, whatever the caches above restored.
       - name: Fetch the test oracles' crates
