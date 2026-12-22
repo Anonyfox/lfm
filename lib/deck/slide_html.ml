@@ -7,6 +7,7 @@ type ctx = {
   design : D.t;
   fonts : Lfm_office.Fonts.t;
   pictures : (string, Lfm_office.Images.picture) Hashtbl.t;
+  inline : bool;
 }
 
 type part = Title | Sub | Body | Left | Right | Statement | Notes of Lfm_office.Paper.t
@@ -35,7 +36,15 @@ let esc s =
 
 (* ── Faces ── *)
 
-let faces c = Lfm_office.Css.faces c.fonts (T.families c.design.theme)
+let faces c = Lfm_office.Css.faces ~inline:c.inline c.fonts (T.families c.design.theme)
+
+let files c =
+  Lfm_office.Fonts.linked c.fonts (T.families c.design.theme) @ Lfm_office.Images.linked c.pictures
+
+let served c ~base =
+  List.map (fun (path, data) -> { Lfm_native.Style.url = base ^ path; data }) (files c)
+
+let source c = Lfm_office.Images.(if c.inline then data_url else link)
 
 (* ── Style ── *)
 
@@ -210,7 +219,7 @@ let rec text ?quiz c b ~size (bs : M.block list) =
               (* As wide as the box's text, at its aspect: what does not fit shows running off. *)
               Printf.bprintf b
                 {|<img src="%s" alt="%s" style="margin-top:%s;width:100%%;aspect-ratio:%d/%d">|}
-                (data_url p) (esc fig.alt)
+                (source c p) (esc fig.alt)
                 (gap (size *. 0.5))
                 p.px p.py
           | _ -> ())
@@ -218,11 +227,6 @@ let rec text ?quiz c b ~size (bs : M.block list) =
           (* No place on a slide: the checks name them. *)
           ())
     bs
-
-and data_url (p : Lfm_office.Images.picture) =
-  Printf.sprintf "data:image/%s;base64,%s"
-    (if p.ext = "jpg" then "jpeg" else p.ext)
-    (Lfm_base.Base64.encode p.bytes)
 
 (* A table as the .pptx's cells and rules: the head in the heading face, bold; a first cell in bold
    starts a total row. *)
@@ -354,7 +358,7 @@ let slide ?(mark = ignore) c b (s : Slide.t) =
           | Some fig -> (
               match Hashtbl.find_opt c.pictures fig.src with
               | Some p when p.px > 0 && p.py > 0 ->
-                  Printf.bprintf b {|<img class="pic" src="%s" alt="%s" style="%s">|} (data_url p)
+                  Printf.bprintf b {|<img class="pic" src="%s" alt="%s" style="%s">|} (source c p)
                     (esc fig.alt)
                     (at (D.picture d ~px:p.px ~py:p.py))
               | _ -> ())

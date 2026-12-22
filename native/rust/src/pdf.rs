@@ -30,7 +30,7 @@ use krilla::Document;
 use kurbo::{Affine, BezPath, PathEl, Shape};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, OnceLock};
 
 #[derive(Deserialize)]
 struct FileIn { url: String, data_blob: Blob }
@@ -217,6 +217,36 @@ fn straight_rgba(img: &peniko::ImageData) -> Vec<u8> {
     px
 }
 
+type Written = Vec<(peniko::ImageData, Arc<OnceLock<krilla::image::Image>>)>;
+static WRITTEN: Mutex<Written> = Mutex::new(Vec::new());
+
+pub(crate) fn forget_images() {
+    crate::util::lock(&WRITTEN).clear();
+}
+
+/// A picture as PDFs hold it, split and deflated once per process: a deck shows the same ones on its
+/// slides and in its notes on every paper, each a document. The same picture is the one with the
+/// same pixels. Kept up to 128 MB of pixels, then started over.
+fn written(img: &peniko::ImageData) -> krilla::image::Image {
+    let same = |o: &peniko::ImageData| {
+        (o.width, o.height, o.format, o.alpha_type) == (img.width, img.height, img.format, img.alpha_type)
+            && o.data.data() == img.data.data()
+    };
+    let slot = {
+        let mut memo = crate::util::lock(&WRITTEN);
+        match memo.iter().find(|(o, _)| same(o)) {
+            Some((_, slot)) => slot.clone(),
+            None => {
+                if memo.iter().map(|(o, _)| o.data.data().len()).sum::<usize>() > 128 << 20 { memo.clear(); }
+                let slot = Arc::default();
+                memo.push((img.clone(), Arc::clone(&slot)));
+                slot
+            }
+        }
+    };
+    slot.get_or_init(|| krilla::image::Image::from_rgba8(straight_rgba(img), img.width, img.height)).clone()
+}
+
 struct BlobData(peniko::Blob<u8>);
 impl AsRef<[u8]> for BlobData { fn as_ref(&self) -> &[u8] { self.0.data() } }
 
@@ -224,7 +254,7 @@ impl AsRef<[u8]> for BlobData { fn as_ref(&self) -> &[u8] { self.0.data() } }
 #[derive(Default)]
 pub(crate) struct Shared {
     fonts: HashMap<(u64, u32, Vec<i16>), Option<Font>>,
-    images: HashMap<(u64, u32, u32), Option<krilla::image::Image>>,
+    images: HashMap<(u64, u32, u32), krilla::image::Image>,
 }
 
 impl Shared {
@@ -241,10 +271,9 @@ impl Shared {
         }).clone()
     }
 
-    fn image(&mut self, img: &peniko::ImageData) -> Option<krilla::image::Image> {
+    fn image(&mut self, img: &peniko::ImageData) -> krilla::image::Image {
         self.images.entry((img.data.id(), img.width, img.height))
-            .or_insert_with(|| Some(krilla::image::Image::from_rgba8(straight_rgba(img), img.width, img.height)))
-            .clone()
+            .or_insert_with(|| written(img)).clone()
     }
 }
 
@@ -361,16 +390,15 @@ pub(crate) fn replay(s: &mut Surface, rec: Recorder, shared: &mut Shared, alt: &
                 clip(s);
                 s.push_transform(&ktransform(f.transform));
                 if let anyrender::Paint::Image(img) = &f.brush {
-                    if let Some(image) = shared.image(&img.image) {
-                        s.push_clip_path(&path, &rule(f.fill));
-                        s.push_transform(&ktransform(f.brush_transform.unwrap_or(Affine::IDENTITY)));
-                        let alpha = img.sampler.alpha;
-                        if alpha < 1.0 { s.push_opacity(norm(alpha)); }
-                        if let Some(size) = KSize::from_wh(img.image.width as f32, img.image.height as f32) { s.draw_image(image, size); }
-                        if alpha < 1.0 { s.pop(); }
-                        s.pop();
-                        s.pop();
-                    }
+                    let image = shared.image(&img.image);
+                    s.push_clip_path(&path, &rule(f.fill));
+                    s.push_transform(&ktransform(f.brush_transform.unwrap_or(Affine::IDENTITY)));
+                    let alpha = img.sampler.alpha;
+                    if alpha < 1.0 { s.push_opacity(norm(alpha)); }
+                    if let Some(size) = KSize::from_wh(img.image.width as f32, img.image.height as f32) { s.draw_image(image, size); }
+                    if alpha < 1.0 { s.pop(); }
+                    s.pop();
+                    s.pop();
                 } else if let Some((p, a)) = paint(&f.brush, f.brush_transform, 1.0) {
                     s.set_fill(Some(KFill { paint: p, opacity: norm(a), rule: rule(f.fill) }));
                     s.set_stroke(None);
@@ -1015,7 +1043,7 @@ pub fn print(frame: &Frame) -> Result<Vec<u8>, String> {
     prefs();
     let files = req.files.iter().map(|f| Ok((f.url.clone(), bytes::Bytes::copy_from_slice(frame.blob(f.data_blob)?))))
         .collect::<Result<crate::util::FastMap<_, _>, String>>()?;
-    let net = Arc::new(MemNet { files, paths: Default::default(), sizes: Default::default(), scheme: false, reduce: false, gzipped: Default::default() });
+    let net = Arc::new(MemNet { whole: true, files, ..Default::default() });
     let docs = req.docs.iter().map(|d| Ok(Doc {
         html: frame.text(d.html_blob)?.to_string(), base: d.base.clone(), title: d.title.clone(), lang: d.lang.clone(),
         author: d.author.clone(), subject: d.subject.clone(), outline: d.outline.clone(), previews: d.preview_pages.clone(),
@@ -1165,7 +1193,7 @@ mod tests {
 
     fn print_one(html: &str) -> DocOut {
         prefs();
-        let net = Arc::new(MemNet { files: Default::default(), paths: Default::default(), sizes: Default::default(), scheme: false, reduce: false, gzipped: Default::default() });
+        let net = Arc::new(MemNet::default());
         let req = Request { files: Vec::new(), paper_px: [794, 1123], paper_pt: [595.28, 841.89], preview_scale: 0.0, docs: Vec::new() };
         let doc = Doc { html: html.into(), base: "https://x.dev/".into(), title: "Binder".into(), lang: "en".into(), author: "Fox".into(), subject: "Version 2".into(), outline: vec![("Start".into(), 0), ("Temps".into(), 1)], previews: Vec::new() };
         one(&doc, &net, &req)

@@ -100,6 +100,17 @@ let load ~(rules : rules) ~dir ~shown =
 
 let of_family t family = List.filter (fun (f : face) -> f.face.family = family) t.faces
 
+(* By a digest of the file's name: no character in it can break the link. *)
+let link f =
+  Printf.sprintf "%s/%s%s" folder
+    (Digest.to_hex (Digest.string f.file))
+    (String.lowercase_ascii (Filename.extension f.file))
+
+let linked t families =
+  List.concat_map
+    (fun fam -> List.map (fun f -> (link f, f.bytes)) (of_family t fam))
+    (List.sort_uniq String.compare families)
+
 let regular t family =
   List.find_map
     (fun (f : face) -> if f.face.slot = S.Regular then Some f.face else None)

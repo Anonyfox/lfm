@@ -14,7 +14,7 @@ let string s =
 
 let family name generic = if name = "" then generic else string name ^ "," ^ generic
 
-let faces ?(inline = true) fonts families =
+let faces ~inline fonts families =
   let b = Buffer.create 4096 in
   List.iter
     (fun fam ->
@@ -27,7 +27,7 @@ let faces ?(inline = true) fonts families =
                 else "font/ttf"
               in
               "data:" ^ mime ^ ";base64," ^ Lfm_base.Base64.encode f.bytes
-            else string (Fonts.folder ^ "/" ^ f.file)
+            else string (Fonts.link f)
           in
           Printf.bprintf b "@font-face{font-family:%s;src:url(%s);font-weight:%d;font-style:%s}\n"
             (string fam) src f.face.weight

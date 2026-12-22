@@ -294,7 +294,7 @@ pub fn render(frame: &Frame) -> Result<Vec<u8>, String> {
     let sheets = || files.iter().filter(|(u, _)| u.split(['?', '#']).next().is_some_and(|p| p.ends_with(".css"))).map(|(_, f)| f);
     let scheme = sheets().any(|f| crate::style::names_scheme(f));
     let reduce = sheets().any(|f| crate::style::names_motion(f));
-    let net = Arc::new(MemNet { files, paths: req.paths.iter().cloned().collect(), sizes: Default::default(), scheme, reduce, gzipped: Default::default() });
+    let net = Arc::new(MemNet { whole: true, files, paths: req.paths.iter().cloned().collect(), scheme, reduce, ..Default::default() });
     let docs = req.docs.iter().map(|d| Ok((frame.text(d.html_blob)?.to_string(), d.base.clone(), d.width, d.height)))
         .collect::<Result<Vec<_>, String>>()?;
     use crate::style::{Faces, face_names, font_context};
@@ -352,7 +352,7 @@ pub(crate) fn shot<T>(html: &str, w: u32, h: u32, probe: impl FnOnce(&blitz_dom:
     use blitz_traits::shell::{ColorScheme, Viewport};
     crate::style::prefs();
     crate::planes::install();
-    let net = std::sync::Arc::new(crate::style::MemNet { files: Default::default(), paths: Default::default(), sizes: Default::default(), scheme: false, reduce: false, gzipped: Default::default() });
+    let net = std::sync::Arc::new(crate::style::MemNet::default());
     let mut doc = blitz_html::HtmlDocument::from_html(html, blitz_dom::DocumentConfig {
         base_url: Some("https://x.dev/".into()), net_provider: Some(net as std::sync::Arc<dyn NetProvider>),
         font_ctx: Some(crate::style::font_context()), viewport: Some(Viewport::new(w, h, 1.0, ColorScheme::Light)), ..Default::default()
@@ -372,7 +372,7 @@ mod tests {
     fn sticky_headers_paint_where_they_stick() {
         prefs();
         let html = r#"<!doctype html><html><body style="margin:0"><header style="position:sticky;top:0;height:60px;background:#c00"></header><div style="height:1600px;background:#eee"></div><section style="height:200px"><div style="position:sticky;top:0;height:40px;background:#00c"></div></section><div style="height:2000px"></div>"#;
-        let net = Arc::new(MemNet { files: Default::default(), paths: Default::default(), sizes: Default::default(), scheme: false, reduce: false, gzipped: Default::default() });
+        let net = Arc::new(MemNet::default());
         let mut doc = HtmlDocument::from_html(html, DocumentConfig {
             base_url: Some("https://x.dev/".into()), net_provider: Some(net as Arc<dyn NetProvider>),
             font_ctx: Some(crate::style::font_context()), viewport: Some(Viewport::new(100, 400, 1.0, ColorScheme::Light)), ..Default::default()
@@ -434,7 +434,7 @@ mod tests {
         prefs();
         // A link 40 px from the left: a 2 px border, 10 px of padding, a red-to-blue gradient.
         let html = r#"<!doctype html><html><body style="margin:0;background:#fff;font:16px sans-serif"><p style="margin:20px 0 0 40px"><a style="padding:6px 10px;border:2px solid #0c0;background:linear-gradient(90deg,#f00,#00f) padding-box;color:transparent">ab</a>"#;
-        let net = Arc::new(MemNet { files: Default::default(), paths: Default::default(), sizes: Default::default(), scheme: false, reduce: false, gzipped: Default::default() });
+        let net = Arc::new(MemNet::default());
         let mut doc = HtmlDocument::from_html(html, DocumentConfig {
             base_url: Some("https://x.dev/".into()), net_provider: Some(net as Arc<dyn NetProvider>),
             font_ctx: Some(crate::style::font_context()), viewport: Some(Viewport::new(200, 100, 1.0, ColorScheme::Light)), ..Default::default()
@@ -457,7 +457,7 @@ mod tests {
     #[test]
     fn scripted_pages_paint_as_their_scripts_leave_them() {
         prefs();
-        let net = Arc::new(MemNet { files: Default::default(), paths: ["https://x.dev/index.html".to_string()].into_iter().collect(), sizes: Default::default(), scheme: false, reduce: false, gzipped: Default::default() });
+        let net = Arc::new(MemNet { paths: ["https://x.dev/index.html".to_string()].into_iter().collect(), ..Default::default() });
         let page = r#"<!doctype html><body style="margin:0"><div id=b style="height:300px"></div><div style="height:2000px"></div><script>
             document.getElementById('b').style.background = '#c00';
             addEventListener('scroll', () => { document.getElementById('b').style.background = scrollY > 0 ? '#00c' : '#c00' });
@@ -570,7 +570,7 @@ mod tests {
     #[test]
     fn remembered_shadow_powers_change_no_pixel() {
         prefs();
-        let net = Arc::new(MemNet { files: Default::default(), paths: Default::default(), sizes: Default::default(), scheme: false, reduce: false, gzipped: Default::default() });
+        let net = Arc::new(MemNet::default());
         let card = |style: &str| format!(r#"<div style="width:220px;height:140px;margin:40px;display:inline-block;background:#fff;{style}"></div>"#);
         let page = [
             "box-shadow:0 30px 80px rgba(20,30,60,.35);border-radius:18px",
@@ -601,7 +601,7 @@ mod tests {
     #[test]
     fn a_full_page_jpeg_steps_its_quality_down_to_fit_its_limit() {
         prefs();
-        let net = Arc::new(MemNet { files: Default::default(), paths: Default::default(), sizes: Default::default(), scheme: false, reduce: false, gzipped: Default::default() });
+        let net = Arc::new(MemNet::default());
         let page = r#"<!doctype html><body style="margin:0;font:14px sans-serif;background:repeating-linear-gradient(45deg,#c00 0 3px,#0c0 3px 7px,#00c 7px 11px)">Detail costs bytes. Detail costs bytes. Detail costs bytes."#;
         let size = |limit: usize| {
             let o = Options { frames: false, full: true, scale: 1.0, format: "jpeg".into(), limit, ..options() };
@@ -617,7 +617,7 @@ mod tests {
     #[test]
     fn at_twice_the_size_text_and_its_inline_box_are_twice_as_large_where_the_boxes_are() {
         prefs();
-        let net = Arc::new(MemNet { files: Default::default(), paths: Default::default(), sizes: Default::default(), scheme: false, reduce: false, gzipped: Default::default() });
+        let net = Arc::new(MemNet::default());
         // A 100 px block, then a link with a green background 40 px from the left.
         let page = r#"<!doctype html><body style="margin:0;font:20px sans-serif"><div style="height:100px;background:#00c"></div><p style="margin:0 0 0 40px"><a style="background:#0c0;color:#0c0;padding:0 10px">MMMMMMMM</a>"#;
         let width_at = |scale: f64| {
@@ -639,7 +639,7 @@ mod tests {
     #[test]
     fn the_full_page_in_one_image_fixed_once_sticky_in_place_vh_kept() {
         prefs();
-        let net = Arc::new(MemNet { files: Default::default(), paths: Default::default(), sizes: Default::default(), scheme: false, reduce: false, gzipped: Default::default() });
+        let net = Arc::new(MemNet::default());
         let page = r#"<!doctype html><body style="margin:0"><header style="position:sticky;top:0;height:40px;background:#c00"></header><div style="height:100vh;background:#0c0"></div><div style="height:1000px;background:#00c"></div><div style="position:fixed;bottom:0;left:0;width:100px;height:20px;background:#ff0"></div>"#;
         let o = Options { frames: false, full: true, scale: 2.0, format: "png".into(), ..options() };
         let out = one(&(page.to_string(), "https://x.dev/".to_string(), 100, 400), &net, &o);

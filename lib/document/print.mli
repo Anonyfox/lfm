@@ -7,14 +7,15 @@ val html :
   metrics:Lfm_office.Theme.metrics ->
   fonts:Lfm_office.Fonts.t ->
   pictures:(string, Lfm_office.Images.picture) Hashtbl.t ->
-  ?highlight:bool ->
+  ?preview:bool ->
   Source.t ->
   string
-(** The document as print HTML: every face of the text and heading families as an [@font-face] data
-    URL, pictures inline, the body one top-level [<section>] per page break (each starts a page). A
-    heading inside a box prints as a quote paragraph, as the [.docx] sets it; pictures are sized to
-    their container. [highlight] (default false) marks fields yellow as Word shows them; shipped
-    PDFs show the finished look. The same arguments give the same string. *)
+(** The document as print HTML: every face of the text and heading families as an [@font-face],
+    faces and pictures linked as {!print} serves them, the body one top-level [<section>] per page
+    break (each starts a page). A heading inside a box prints as a quote paragraph, as the [.docx]
+    sets it; pictures are sized to their container. [preview] (default false): the page [lfm dev]
+    shows, which stands alone, with faces and pictures inline and fields marked yellow as Word shows
+    them; shipped PDFs show the finished look. The same arguments give the same string. *)
 
 val print :
   metrics:Lfm_office.Theme.metrics ->

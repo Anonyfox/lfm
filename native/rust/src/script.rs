@@ -1631,7 +1631,7 @@ pub fn settle(frame: &crate::util::Frame) -> Result<Vec<u8>, String> {
     let sheets = || files.iter().filter(|(u, _)| u.split(['?', '#']).next().is_some_and(|p| p.ends_with(".css"))).map(|(_, f)| f);
     let scheme = sheets().any(|f| crate::style::names_scheme(f));
     let reduce = sheets().any(|f| crate::style::names_motion(f));
-    let net = Arc::new(MemNet { files, paths: req.paths.iter().cloned().collect(), sizes: Default::default(), scheme, reduce, gzipped: Default::default() });
+    let net = Arc::new(MemNet { files, paths: req.paths.iter().cloned().collect(), scheme, reduce, ..Default::default() });
     let docs = req.docs.iter().map(|d| Ok((frame.text(d.html_blob)?.to_string(), d.base.clone(), d.width, d.height)))
         .collect::<Result<Vec<_>, String>>()?;
     let mut out = par_map(&docs, |(html, base, w, h)| {
@@ -1673,15 +1673,10 @@ mod tests {
     use blitz_dom::DocumentConfig;
     use blitz_traits::net::NetProvider;
     use blitz_traits::shell::{ColorScheme, Viewport};
-    use std::collections::HashMap;
 
     fn page(html: &str, files: &[(&str, &str)], reduce: bool) -> (HtmlDocument, Run) {
         prefs();
-        let net = Arc::new(MemNet {
-            files: files.iter().map(|(u, b)| (u.to_string(), bytes::Bytes::from(b.to_string()))).collect(),
-            paths: files.iter().map(|(u, _)| u.to_string()).chain(["https://x.dev/p/index.html".to_string()]).collect(),
-            sizes: Default::default(), scheme: false, reduce: false, gzipped: Default::default(),
-        });
+        let net = Arc::new(MemNet { files: files.iter().map(|(u, b)| (u.to_string(), bytes::Bytes::from(b.to_string()))).collect(), paths: files.iter().map(|(u, _)| u.to_string()).chain(["https://x.dev/p/index.html".to_string()]).collect(), ..Default::default() });
         let mut doc = HtmlDocument::from_html(html, DocumentConfig {
             base_url: Some("https://x.dev/p/".into()), net_provider: Some(net.clone() as Arc<dyn NetProvider>),
             font_ctx: Some(font_context()), viewport: Some(Viewport::new(390, 844, 1.0, ColorScheme::Light)),
@@ -1805,7 +1800,7 @@ mod tests {
         assert!(r.reads.contains("https://x.dev/d.json") && r.reads.contains("https://x.dev/gone.json"), "{:?}", r.reads);
         // Where the site's files are unknown (a page fetched by URL), a request is not a 404.
         prefs();
-        let net = Arc::new(MemNet { files: HashMap::default(), paths: Default::default(), sizes: Default::default(), scheme: false, reduce: false, gzipped: Default::default() });
+        let net = Arc::new(MemNet::default());
         let mut doc = HtmlDocument::from_html("<!doctype html><body><script>fetch('/gone.json')</script>", DocumentConfig {
             base_url: Some("https://x.dev/p/".into()), font_ctx: Some(font_context()), ..Default::default()
         });
@@ -1881,7 +1876,7 @@ mod tests {
     #[test]
     fn a_screen_shows_what_browsers_show_pinned_scenes_included() {
         prefs();
-        let net = Arc::new(MemNet { files: HashMap::default(), paths: Default::default(), sizes: Default::default(), scheme: false, reduce: false, gzipped: Default::default() });
+        let net = Arc::new(MemNet::default());
         let html = r#"<!doctype html><body style="margin:0"><header style="position:fixed;top:0;height:40px">Menu</header><p>Start</p><div style="height:1500px"></div><section style="height:3000px"><div style="position:sticky;top:100px;height:300px"><p>Pinned words</p></div></section><div style="height:1500px"></div><p style="opacity:.3">faded</p><div style="height:1500px"></div>"#;
         let (mut doc, _) = fresh_document(html, "https://x.dev/", &net, [390, 844], false);
         let at = |doc: &mut HtmlDocument, y: f64| { doc.set_viewport_scroll(blitz_dom::Point { x: 0.0, y }); screen_shows(doc, 390.0, 844.0) };

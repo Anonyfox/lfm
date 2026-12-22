@@ -155,7 +155,7 @@ let html ~lang ~title ~author ~back ~trim ~spine ~spine_text ~cover ~css:extra =
      <div class=\"spine\">%s</div>\n\
      <div class=\"front\"><img src=\"images/%s\" alt=\"\"/></div>\n\
      </section></body></html>"
-    lang (Pages.font_face ()) width height (tw +. bleed) height (bleed +. 0.55) (bleed +. 0.55)
+    lang Pages.font_face width height (tw +. bleed) height (bleed +. 0.55) (bleed +. 0.55)
     (bleed +. tw) spine height
     (Float.min 14. (spine *. 72. *. 0.45))
     (bleed +. tw +. spine)
@@ -170,7 +170,7 @@ let wrap ~lang ~title ~author ~back ~trim ~pages ~formula ~cover ~base ~css =
   let tw, th = trim in
   let size = (Float.fma s 72. (Float.fma 2. tw (2. *. bleed *. 72.)), th +. (2. *. bleed *. 72.)) in
   match
-    Lfm_native.Print.book
+    Lfm_native.Print.book ~files:(Pages.font_files ())
       ~html:
         (html ~lang ~title ~author ~back ~trim ~spine:s ~spine_text:(spine_text pages) ~cover ~css)
       ~base ~lang ~title ~author ~size

@@ -132,7 +132,8 @@ let layout (c : H.ctx) ~papers ~lang slides =
   let doc, marks = html c ~papers ~lang slides in
   let input = { St.html = doc; base; sheets = [] } in
   match
-    St.compute ~print:viewport ~select:"[data-fit],[data-fit]>*,[data-fit]>table tr" ~props:[]
+    St.compute ~files:(H.served c ~base) ~print:viewport
+      ~select:"[data-fit],[data-fit]>*,[data-fit]>table tr" ~props:[]
       [ ((), input) ]
   with
   | Error e -> Error e
@@ -220,7 +221,12 @@ let%fixture ctx () =
       { Lfm_office.Theme.empty_look with text_font = "Lora"; head_font = "Lora" }
   in
   let face = Lfm_office.Fonts.regular fonts "Lora" in
-  { H.design = Design.make theme ~text:face ~heading:face; fonts; pictures = Hashtbl.create 1 }
+  {
+    H.design = Design.make theme ~text:face ~heading:face;
+    fonts;
+    pictures = Hashtbl.create 1;
+    inline = false;
+  }
 
 let%fixture para ?(line = 1) s = { M.kind = Para [ M.run s ]; line; center = false }
 

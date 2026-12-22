@@ -238,6 +238,7 @@ table.sign{width:100%%;border-collapse:collapse;table-layout:fixed;margin:0}
   H.document ~lang ~title ~css c (Buffer.contents b)
 
 let preview (c : H.ctx) ~lang ~title slides =
+  let c = { c with inline = true } in
   let answer = (H.words lang).answer in
   let b = Buffer.create 65536 in
   Printf.bprintf b {|<h1>%s</h1>|} (esc title);
@@ -278,10 +279,10 @@ let paper_of (w, h) =
 
 let ( let* ) = Result.bind
 
-let fixed ?preview_scale ~lang ~title ~author ~size ~previews html =
+let fixed ?preview_scale c ~lang ~title ~author ~size ~previews html =
   let paper = paper_of size in
   let* out =
-    P.pdf ?preview_scale ~files:[] ~paper
+    P.pdf ?preview_scale ~files:(H.served c ~base) ~paper
       [ ((), { P.html; base; title; lang; author; subject = ""; outline = []; previews }) ]
   in
   match out with
@@ -328,10 +329,10 @@ let jobs c (d : deck) =
   @ if d.attendance then List.map (fun p -> Attendance p) d.papers else []
 
 (* A flowing sheet on the paper: the quiz sheet, the attendance sheet. *)
-let sheet (d : deck) ~what (paper : Paper.t) html =
+let sheet c (d : deck) ~what (paper : Paper.t) html =
   let w = pt_of_mm paper.width_mm and h = pt_of_mm paper.height_mm in
   let* (book : P.book) =
-    P.book ~html ~base:d.dir ~lang:d.lang
+    P.book ~files:(H.files c) ~html ~base:d.dir ~lang:d.lang
       ~title:(d.title ^ " - " ^ what ^ " (" ^ paper.label ^ ")")
       ~author:d.author ~size:(w, h)
       ~margins:{ top = sheet_top; bottom = sheet_bottom; inner = sheet_side; outer = sheet_side }
@@ -343,7 +344,7 @@ let run c (d : deck) ~first job =
   match job with
   | Slides ->
       let* pdf, sp =
-        fixed ~preview_scale:1.5 ~lang:d.lang ~title:d.title ~author:d.author
+        fixed ~preview_scale:1.5 c ~lang:d.lang ~title:d.title ~author:d.author
           ~size:(Design.width, Design.height) ~previews:[ 0 ]
           (slides_html c ~lang:d.lang ~title:d.title d.shown)
       in
@@ -351,7 +352,7 @@ let run c (d : deck) ~first job =
   | Notes paper ->
       let page = Design.notes_page paper in
       let* pdf, previews =
-        fixed ~lang:d.lang
+        fixed c ~lang:d.lang
           ~title:(d.title ^ " - Notes (" ^ paper.label ^ ")")
           ~author:d.author ~size:(page.page_w, page.page_h)
           ~previews:(if first then [ 0 ] else [])
@@ -359,11 +360,11 @@ let run c (d : deck) ~first job =
       in
       Ok (Notes_pdf (paper, pdf, previews))
   | Quiz (paper, html) ->
-      let* pdf = sheet d ~what:"Quiz" paper html in
+      let* pdf = sheet c d ~what:"Quiz" paper html in
       Ok (Quiz_pdf (paper, pdf))
   | Attendance paper ->
       let* pdf =
-        sheet d ~what:"Attendance" paper
+        sheet c d ~what:"Attendance" paper
           (attendance_html c paper ~lang:d.lang ~title:d.title d.shown)
       in
       Ok (Attendance_pdf (paper, pdf))
@@ -479,7 +480,12 @@ let%fixture ctx () =
       { Lfm_office.Theme.empty_look with text_font = "Lora"; head_font = "Lora" }
   in
   let face = Lfm_office.Fonts.regular fonts "Lora" in
-  { H.design = Design.make theme ~text:face ~heading:face; fonts; pictures = Hashtbl.create 1 }
+  {
+    H.design = Design.make theme ~text:face ~heading:face;
+    fonts;
+    pictures = Hashtbl.create 1;
+    inline = false;
+  }
 
 let%fixture block ?(line = 2) kind = { M.kind; line; center = false }
 let%fixture para s = block (Para [ M.run s ])
@@ -658,7 +664,7 @@ let%test
     let h = attendance_html c paper ~lang:"de" ~title:"Fritteuse" d.shown in
     let extra = String.concat "" (List.init 2 (fun _ -> "<tr><td></td><td></td></tr>")) in
     let h = Lfm_base.Text.replace_all h ~sub:"</tbody>" ~by:(extra ^ "</tbody>") in
-    match sheet d ~what:"x" paper h with Ok p -> p.pages | Error _ -> 0
+    match sheet c d ~what:"x" paper h with Ok p -> p.pages | Error _ -> 0
   in
   match printed with
   | [ Some (a4, pa); Some (letter, pl) ] ->
@@ -680,7 +686,7 @@ let%test
       && over Paper.a4 = 2
       && over Paper.letter = 2
       && (match
-            sheet d ~what:"x" Paper.a4
+            sheet c d ~what:"x" Paper.a4
               (attendance_html c Paper.a4 ~lang:"en" ~title:"Long" (long ()))
           with
         | Ok p -> p.pages = 2

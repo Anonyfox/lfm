@@ -91,7 +91,9 @@ Notable changes per release. Older releases: https://github.com/Anonyfox/lfm/rel
 
 - Templates now handle Unicode case, whitespace, float display, typed JSON and numeric equality consistently. Ambiguous signed remainders, case-insensitive sort orders, non-text substring tests and `\U` escapes get a positioned fix.
 
-- Compiles take less work everywhere. A stylesheet many pages import is parsed once, not once per page. Spreadsheets, documents and decks are checked against the Office schemas while they are read, without building each file in memory first: a spreadsheet compiles with about a tenth less work. Findings and output are unchanged.
+- Pictures print and paint at their full size. A photo in a printable was stored in its PDF at most 480 px wide, and the pages shown in listing images were enlarged from that width: the reduced copies lfm's checks read had also reached what buyers see. Compile once more to refresh PDFs and listing images.
+
+- Compiles take less work everywhere. A stylesheet many pages import is parsed once, not once per page. Spreadsheets, documents and decks are checked against the Office schemas while they are read, without building each file in memory first: a spreadsheet compiles with about a tenth less work. Fonts and pictures reach the print engine as files, not as text inside each page, and a picture several PDFs show is compressed once.
 
 - `lfm dev` synchronises unnamed checks with the watcher and rescans when events are unreliable. Its banner and `lfm agent status` show the site's watch mode.
 

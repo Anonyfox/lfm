@@ -19,7 +19,7 @@ ul{margin:0;padding-left:5mm}li{margin:1.2mm 0}
 .url{font-size:8pt;color:%s;word-break:break-all;margin:0 0 3mm}
 footer{margin-top:10mm;font-size:8.5pt;color:%s}
 |}
-    (Css.faces fonts (Theme.families t))
+    (Css.faces ~inline:false fonts (Theme.families t))
     t.base (Css.family t.text "serif") t.ink
     (Css.family t.heading "sans-serif")
     t.muted (m.h1 *. 1.3) (Css.family t.heading "serif") t.accent m.h3
@@ -62,13 +62,14 @@ let margins =
   let m = Css.pt 18. in
   { Lfm_native.Print.top = m; bottom = m; inner = m; outer = m }
 
-let print ?(par = Lfm_par.sequential) ~dir ~title ~author pages =
+let print ?(par = Lfm_par.sequential) ~(theme : Theme.t) ~fonts ~dir ~title ~author pages =
+  let files = Fonts.linked fonts (Theme.families theme) in
   let results =
     Lfm_par.map ~heavy:true par
       (fun (lang, (paper : Paper.t), html) ->
         Result.map
           (fun (b : Lfm_native.Print.book) -> (b.pdf, b.pages))
-          (Lfm_native.Print.book ~html ~base:dir ~lang ~title ~author
+          (Lfm_native.Print.book ~files ~html ~base:dir ~lang ~title ~author
              ~size:(Css.pt paper.width_mm, Css.pt paper.height_mm)
              ~margins ~profile:`Screen ~numbers:false ()))
       pages

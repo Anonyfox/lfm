@@ -1091,7 +1091,12 @@ let%fixture ctx () =
   let pictures = Hashtbl.create 1 in
   Hashtbl.replace pictures "images/plan.png"
     { Lfm_office.Images.src = "images/plan.png"; bytes = png; ext = "png"; px = 1800; py = 1000 };
-  { Slide_html.design = D.make theme ~text:regular ~heading:regular; fonts; pictures }
+  {
+    Slide_html.design = D.make theme ~text:regular ~heading:regular;
+    fonts;
+    pictures;
+    inline = false;
+  }
 
 (* The deck written twice, once per process: the tests read it, none changes it. Two domains that
    ask at once may both write it, the same bytes. *)

@@ -759,7 +759,7 @@ let document c ~body =
     | Web -> {|<meta name="viewport" content="width=device-width, initial-scale=1">|}
     | Print _ -> "")
     (esc c.i.front.title)
-    (Lfm_office.Css.faces c.i.fonts (T.families theme))
+    (Lfm_office.Css.faces ~inline:(c.mode = Web) c.i.fonts (T.families theme))
     (style ~theme c.mode) body
 
 let body c =
@@ -854,8 +854,9 @@ let running (i : input) =
 let pdf i l ~review ~dir =
   let r, even = running i in
   let author = String.concat ", " (List.map (fun (a : Front.author) -> a.name) i.front.authors) in
-  Lfm_native.Print.book ~running:r ~even ~mirror:true ~columns:l.columns ~column_gap:l.gap
-    ~footnotes:true ~floats:true
+  Lfm_native.Print.book
+    ~files:(Lfm_office.Fonts.linked i.fonts (T.families i.theme))
+    ~running:r ~even ~mirror:true ~columns:l.columns ~column_gap:l.gap ~footnotes:true ~floats:true
     ~line_numbers:(if review then 5 else 0)
     ~html:(print i l) ~base:dir ~lang:i.lang ~title:i.front.title ~author ~size:l.page
     ~margins:l.margins ~profile:`Screen ~numbers:false ()

@@ -531,7 +531,7 @@ pub(crate) fn plan(served: &Served, doc: &BaseDocument, ids: &[NodeId], shown_by
     for sheet in sheets {
         files.insert(sheet.clone(), bytes::Bytes::new());
     }
-    let split = Arc::new(MemNet { files, paths: net.paths.clone(), sizes: net.sizes.clone(), scheme: net.scheme, reduce: net.reduce, gzipped: Default::default() });
+    let split = Arc::new(MemNet { files, paths: net.paths.clone(), sizes: net.sizes.clone(), scheme: net.scheme, reduce: net.reduce, ..Default::default() });
     let names = ids.iter().map(|&id| doc.get_node(id).and_then(|n| n.element_data()).map(|e| e.name.local.to_string()).unwrap_or_default()).collect();
     Ok(Plan { css, shipped, split, names })
 }

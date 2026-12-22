@@ -69,6 +69,18 @@ let load ~dir ~shown wanted =
     inside_ok;
   (table, List.rev !problems)
 
+(* As {!Fonts.link}. *)
+let link p = Printf.sprintf "images/%s.%s" (Digest.to_hex (Digest.string p.src)) p.ext
+
+let linked pictures =
+  Hashtbl.fold (fun _ p acc -> (link p, p.bytes) :: acc) pictures []
+  |> List.sort (fun (a, _) (b, _) -> String.compare a b)
+
+let data_url p =
+  Printf.sprintf "data:image/%s;base64,%s"
+    (if p.ext = "jpg" then "jpeg" else p.ext)
+    (Lfm_base.Base64.encode p.bytes)
+
 let size_mm size p ~width =
   let w =
     match size with

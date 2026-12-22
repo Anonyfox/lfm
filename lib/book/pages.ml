@@ -15,24 +15,27 @@ type printed = { screen : string; paperback : string; pages : int }
 
 let esc = Lfm_lang.Markdown.Book.escape
 
+(* lfm's own faces, linked from a folder no book has, so [book.css] can name its own as it likes. *)
+let faces =
+  [
+    ("Lora-Regular", "400", "normal");
+    ("Lora-Italic", "400", "italic");
+    ("Lora-Bold", "700", "normal");
+    ("Lora-BoldItalic", "700", "italic");
+  ]
+
+let link key = ".lfm-fonts/" ^ key ^ ".ttf"
+
 let font_face =
-  let face (key, weight, style) =
-    match List.assoc_opt key Fonts_data.files with
-    | Some ttf ->
-        Printf.sprintf
-          "@font-face{font-family:\"Lora\";font-weight:%s;font-style:%s;src:url(data:font/ttf;base64,%s)}\n"
-          weight style (Lfm_base.Base64.encode ttf)
-    | None -> ""
-  in
-  Lfm_base.Shared.once (fun () ->
-      String.concat ""
-        (List.map face
-           [
-             ("Lora-Regular", "400", "normal");
-             ("Lora-Italic", "400", "italic");
-             ("Lora-Bold", "700", "normal");
-             ("Lora-BoldItalic", "700", "italic");
-           ]))
+  String.concat ""
+    (List.map
+       (fun (key, weight, style) ->
+         Printf.sprintf
+           "@font-face{font-family:\"Lora\";font-weight:%s;font-style:%s;src:url(%s)}\n" weight
+           style (link key))
+       faces)
+
+let font_files () = List.map (fun (key, _, _) -> (link key, List.assoc key Fonts_data.files)) faces
 
 let css =
   "html{font-family:\"Lora\",serif;font-size:10.5pt;line-height:1.42;hyphens:auto}\n\
@@ -70,7 +73,7 @@ let document ~lang ~title ~subtitle ~author ~imprint ~front ~back ~extra ~number
      %s\n\
      %s\n\
      <section class=\"imprint nonumber\">%s</section></body></html>"
-    lang (font_face ()) css extra (esc title)
+    lang font_face css extra (esc title)
     (if subtitle = "" then "" else Printf.sprintf "<p>%s</p>" (esc subtitle))
     (esc author)
     (String.concat ""
@@ -121,7 +124,7 @@ let print ~lang ~title ~subtitle ~author ?(imprint = []) ?(front = []) ?(back = 
     ~css:extra parts =
   let size = Option.value (List.assoc_opt trim trims) ~default:(List.assoc default_trim trims) in
   let run ~profile ~margins numbers =
-    Lfm_native.Print.book
+    Lfm_native.Print.book ~files:(font_files ())
       ~html:
         (document ~lang ~title ~subtitle ~author ~imprint ~front ~back
            ~extra:(if profile = `Paperback then paper_css ^ extra else extra)

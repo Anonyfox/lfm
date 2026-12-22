@@ -221,7 +221,11 @@ struct DocRef { doc_blob: Blob }
 struct Response { docs: Vec<DocRef>, variants: usize, props: Vec<String> }
 
 /// The compiler's files for one page, served to Blitz from memory: nothing is fetched.
+#[derive(Default)]
 pub(crate) struct MemNet {
+    /// Pictures as they are, for what people see: a print, a screenshot. Otherwise as [`preview`]s,
+    /// for checks.
+    pub(crate) whole: bool,
     pub(crate) files: HashMap<String, bytes::Bytes>,
     /// Every URL the site serves, its pages included: what exists for a script's request whose
     /// body is not among the files. Empty when that is unknown (a page fetched by URL).
@@ -273,8 +277,8 @@ pub(crate) fn data_url(url: &str) -> Option<Vec<u8>> {
 /// then the pixels'), so pages lay it out at its own size without decoding it again. The compiler
 /// hands over "LFMIMAGE", the natural width and height, then a smaller rendition's bytes; a raster
 /// as it ships (`lfm check` of a built folder) is its own rendition. `None` for what is not a
-/// raster, or does not decode: Blitz then reads the bytes itself.
-fn preview(url: &str, data: &bytes::Bytes) -> Option<bytes::Bytes> {
+/// raster, does not decode, or is wanted `whole`: Blitz then reads the bytes itself.
+fn preview(url: &str, data: &bytes::Bytes, whole: bool) -> Option<bytes::Bytes> {
     use std::hash::{Hash, Hasher};
     static DECODED: std::sync::LazyLock<std::sync::Mutex<HashMap<u64, bytes::Bytes>>> =
         std::sync::LazyLock::new(Default::default);
@@ -285,7 +289,7 @@ fn preview(url: &str, data: &bytes::Bytes) -> Option<bytes::Bytes> {
     let (natural, encoded) = if data.len() >= 16 && &data[..8] == b"LFMIMAGE" {
         let u = |k: usize| u32::from_le_bytes(data[k..k + 4].try_into().unwrap());
         (Some((u(8), u(12))), &data[16..])
-    } else if raster() {
+    } else if !whole && raster() {
         (None, &data[..])
     } else {
         return None;
@@ -336,7 +340,7 @@ impl NetProvider for MemNet {
             return h.bytes(url, bytes);
         }
         match self.files.get(&url) {
-            Some(b) => match preview(&url, b) {
+            Some(b) => match preview(&url, b, self.whole) {
                 Some(p) => h.bytes(url, p),
                 None if b.starts_with(b"LFMIMAGE") => h.error(url, "the image's rendition does not decode".into()),
                 None => h.bytes(url, b.clone()),
@@ -1925,7 +1929,7 @@ pub fn compute(frame: &Frame) -> Result<Vec<u8>, String> {
     let sheets = || files.iter().filter(|(u, _)| u.split(['?', '#']).next().is_some_and(|p| p.ends_with(".css"))).map(|(_, f)| f);
     let scheme = sheets().any(|f| names_scheme(f));
     let reduce = sheets().any(|f| names_motion(f));
-    let net = Arc::new(MemNet { files, paths: req.paths.iter().cloned().collect(), sizes: req.sizes.iter().cloned().collect(), scheme, reduce, gzipped: Default::default() });
+    let net = Arc::new(MemNet { files, paths: req.paths.iter().cloned().collect(), sizes: req.sizes.iter().cloned().collect(), scheme, reduce, ..Default::default() });
     let docs = req.docs.iter().map(|d| Ok((frame.text(d.html_blob)?.to_string(), d.base.clone(), d.sheets.clone(), d.interact)))
         .collect::<Result<Vec<_>, String>>()?;
     let painted = crate::critical::painted();
@@ -2003,7 +2007,7 @@ mod tests {
 @font-face{font-family:Gone;src:local(Nope)}
 body{margin:0;font:20px sans-serif} span{display:inline-block}
 </style></head><body><span id=a>Hamburgefonstiv</span><br><span id=b style="font-family:Big">Hamburgefonstiv</span><br><span id=c style="font-family:Tall">Hamburgefonstiv</span><br><span id=d style="font-family:Heavy">Hamburgefonstiv</span><br><span id=e style="font-family:Gone,serif">Hamburgefonstiv</span><br><span id=f style="font-family:Helvetica">Hamburgefonstiv</span><br><span id=g style="font-family:'Times New Roman'">Hamburgefonstiv</span>"#;
-        let net = Arc::new(MemNet { files: HashMap::default(), paths: Default::default(), sizes: Default::default(), scheme: false, reduce: false, gzipped: Default::default() });
+        let net = Arc::new(MemNet::default());
         let mut doc = HtmlDocument::from_html(html, DocumentConfig {
             base_url: Some("https://x.dev/".into()), net_provider: Some(net as Arc<dyn NetProvider>),
             font_ctx: Some(font_context()), viewport: Some(Viewport::new(800, 600, 1.0, ColorScheme::Light)), ..Default::default()
@@ -2054,7 +2058,7 @@ mod speed {
         eprintln!("font context: {:.2} ms", t.elapsed().as_secs_f64() * 1e3);
         let props: Vec<LonghandId> = ["color", "display", "font-family", "background-image", "box-shadow"]
             .iter().filter_map(|p| PropertyId::parse_enabled_for_all_content(p).ok().and_then(|id| id.longhand_id())).collect();
-        let net = Arc::new(MemNet { files: HashMap::default(), paths: Default::default(), sizes: Default::default(), scheme: false, reduce: false, gzipped: Default::default() });
+        let net = Arc::new(MemNet::default());
         // An inline SVG: its first one in a process once cost tens of milliseconds (system fonts).
         let page = (r#"<!doctype html><html lang="en"><head><style>.card{padding:1rem;border:1px solid #ddd;display:grid}</style></head><body><main><h1>T</h1><div class="card"><svg viewBox="0 0 1 1"><text>A</text></svg><p>One</p></div><div class="card"><p>Two</p></div><div class="card"><p>Three</p></div></main></body></html>"#.to_string(), "https://x.dev/".to_string(), Vec::new(), false);
         let viewports = [[390u32, 844u32], [768, 1024], [1440, 900]];

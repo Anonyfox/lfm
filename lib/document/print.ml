@@ -108,7 +108,7 @@ let fill_tokens tokens style =
   go 0;
   Buffer.contents b
 
-let style (m : T.metrics) ~highlight =
+let style (m : T.metrics) ~preview =
   let t = m.theme in
   let pt v = Printf.sprintf "%.2fpt" v and mm v = Printf.sprintf "%.2fmm" v in
   let u k = pt (k *. m.unit) in
@@ -148,7 +148,7 @@ let style (m : T.metrics) ~highlight =
       ("u5", u 5.);
       ("u6", u 6.);
       ("u10", u 10.);
-      ("fill", if highlight then ".fill{background:#FFFF00}" else "");
+      ("fill", if preview then ".fill{background:#FFFF00}" else "");
     ]
     doc_style
 
@@ -166,12 +166,8 @@ type ctx = {
   m : T.metrics;
   text_face : S.face option;
   pictures : (string, Lfm_office.Images.picture) Hashtbl.t;
+  source : Lfm_office.Images.picture -> string;
 }
-
-let data_url (p : Lfm_office.Images.picture) =
-  Printf.sprintf "data:image/%s;base64,%s"
-    (if p.ext = "jpg" then "jpeg" else p.ext)
-    (Lfm_base.Base64.encode p.bytes)
 
 let rec blocks c b ~width (bs : M.block list) =
   let add fmt = Printf.bprintf b fmt in
@@ -271,7 +267,7 @@ let rec blocks c b ~width (bs : M.block list) =
              match Hashtbl.find_opt c.pictures fig.src with
              | Some p when p.px > 0 && p.py > 0 ->
                  let w, _ = Lfm_office.Images.size_mm fig.size p ~width in
-                 add {|<img src="%s" alt="%s" style="width:%.1fmm%s">|} (data_url p) (esc fig.alt) w
+                 add {|<img src="%s" alt="%s" style="width:%.1fmm%s">|} (c.source p) (esc fig.alt) w
                    (if bl.center then ";margin-left:auto;margin-right:auto" else "")
              | _ -> ())
          | Page_break ->
@@ -368,15 +364,20 @@ let pages (bs : M.block list) =
   in
   go [] [] bs
 
-let html ~(metrics : T.metrics) ~fonts ~pictures ?(highlight = false) (d : Source.t) =
+let html ~(metrics : T.metrics) ~fonts ~pictures ?(preview = false) (d : Source.t) =
   let b = Buffer.create 65536 in
   Printf.bprintf b
     {|<!doctype html><html lang="%s"><head><meta charset="utf-8"><title>%s</title><style>%s%s</style></head><body>|}
     (esc d.lang) (esc d.title)
-    (Lfm_office.Css.faces fonts (T.families metrics.theme))
-    (style metrics ~highlight);
+    (Lfm_office.Css.faces ~inline:preview fonts (T.families metrics.theme))
+    (style metrics ~preview);
   let c =
-    { m = metrics; text_face = Lfm_office.Fonts.regular fonts metrics.theme.text; pictures }
+    {
+      m = metrics;
+      text_face = Lfm_office.Fonts.regular fonts metrics.theme.text;
+      pictures;
+      source = Lfm_office.Images.(if preview then data_url else link);
+    }
   in
   List.iter
     (fun page ->
@@ -415,6 +416,7 @@ let running (m : T.metrics) (d : Source.t) =
 let print ~(metrics : T.metrics) ~fonts ~pictures ~dir ~product ~seller (d : Source.t) =
   let m = metrics in
   Lfm_native.Print.book ?running:(running m d)
+    ~files:(Lfm_office.Fonts.linked fonts (T.families m.theme) @ Lfm_office.Images.linked pictures)
     ~html:(html ~metrics ~fonts ~pictures d)
     ~base:dir ~lang:d.lang
     ~title:(if d.title = "" then product else d.title)
@@ -487,7 +489,7 @@ let%test "fields are highlighted only when asked" =
   let fonts = { Lfm_office.Fonts.faces = []; licences = [] } in
   let m = metrics ~fonts () in
   let plain = html ~metrics:m ~fonts ~pictures:(no_pictures ()) d
-  and marked = html ~metrics:m ~fonts ~pictures:(no_pictures ()) ~highlight:true d in
+  and marked = html ~metrics:m ~fonts ~pictures:(no_pictures ()) ~preview:true d in
   count plain "#FFFF00" = 0 && count marked "#FFFF00" = 1 && count plain {|class="fill"|} = 1
 
 let%test "a heading inside a box prints as a quote paragraph" =

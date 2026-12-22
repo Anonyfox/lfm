@@ -8,8 +8,11 @@ val trims : (string * (float * float)) list
 
 val default_trim : string
 
-val font_face : unit -> string
-(** The bundled Lora faces as CSS [@font-face] rules, with the fonts inline. *)
+val font_face : string
+(** The bundled Lora faces as CSS [@font-face] rules, linking {!font_files}. *)
+
+val font_files : unit -> (string * string) list
+(** The faces' files, for {!Lfm_native.Print.book}. *)
 
 type part = {
   n : int;

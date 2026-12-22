@@ -51,7 +51,7 @@ let print ?par ~dir ~slug i editions =
        (fun ((e : Edition.t), html) (pdf, pages) ->
          { file = print_name ~slug e; edition = e; html; pdf; pages })
        pages)
-    (Lfm_office.Guide.print ?par ~dir ~title:i.name ~author:i.seller
+    (Lfm_office.Guide.print ?par ~theme:i.theme ~fonts:i.fonts ~dir ~title:i.name ~author:i.seller
        (List.map (fun ((e : Edition.t), html) -> (e.lang, e.paper, html)) pages))
 
 (* ── Tests ── *)
@@ -114,7 +114,7 @@ let%test
   && (not (has h "Make my Google Docs copy: Invoice"))
   && has h "on US Letter paper"
   && has h "<footer>Fox &amp; Co \xc2\xb7 Version 2027.1</footer>"
-  && has h {|@font-face{font-family:"Lora";src:url(data:font/ttf;base64,|}
+  && has h {|@font-face{font-family:"Lora";src:url("fonts/|}
   && has h "color:#7A2E2E"
   && (not (has plain {|class="button"|}))
   && has plain "upload the .docx to Google Drive"

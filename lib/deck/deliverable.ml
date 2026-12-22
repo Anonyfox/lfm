@@ -274,7 +274,7 @@ let make_fresh ?(par = Lfm_par.sequential) (i : input) =
         (* ── the files: every deck laid out once, written, checked and printed ── *)
         let families = T.families theme in
         let embedded = Pptx.embed fonts ~families in
-        let ctx = { Slide_html.design; fonts; pictures } in
+        let ctx = { Slide_html.design; fonts; pictures; inline = false } in
         let seller = Option.value i.seller ~default:"" in
         (* Each deck laid out, written and checked on its own domain; then every print of every
            deck as one list of jobs, so a deck's slides, notes and quiz sheets print side by side. *)

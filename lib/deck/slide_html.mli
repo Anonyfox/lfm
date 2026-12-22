@@ -9,6 +9,9 @@ type ctx = {
   design : Design.t;
   fonts : Lfm_office.Fonts.t;
   pictures : (string, Lfm_office.Images.picture) Hashtbl.t;  (** By source. *)
+  inline : bool;
+      (** Faces and pictures inside the HTML, for a page that stands alone; otherwise linked, as
+          {!files}. *)
 }
 
 type part =
@@ -34,8 +37,14 @@ val part_name : part -> string
     [the right column], [the statement], [the speaker notes]. *)
 
 val faces : ctx -> string
-(** Every face of the theme's families as [@font-face] rules with data URLs, each family once, in a
-    stable order. *)
+(** Every face of the theme's families as [@font-face] rules, each family once, in a stable order.
+*)
+
+val files : ctx -> (string * string) list
+(** What the HTML links, each by its path from the page's base. *)
+
+val served : ctx -> base:string -> Lfm_native.Style.file list
+(** {!files} at their URLs under [base]. *)
 
 val style : Design.t -> string
 (** The CSS of slides and notes pages. *)

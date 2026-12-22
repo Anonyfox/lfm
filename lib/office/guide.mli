@@ -1,6 +1,6 @@
 (** The start guide a download ships ([Start here.pdf]): one page or two in the Look, its sizes from
-    the Look's metrics on the guide's paper, every face inline, printed by lfm's paginator. Each
-    kind writes its sections; the page around them, its style and its print are this module's. *)
+    the Look's metrics on the guide's paper, printed by lfm's paginator. Each kind writes its
+    sections; the page around them, its style and its print are this module's. *)
 
 type section =
   | Items of string * string list  (** A heading and its list. *)
@@ -27,6 +27,8 @@ val footer : seller:string -> version:string -> string -> string
 
 val print :
   ?par:Lfm_par.t ->
+  theme:Theme.t ->
+  fonts:Fonts.t ->
   dir:string ->
   title:string ->
   author:string ->

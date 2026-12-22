@@ -88,7 +88,8 @@ let print ?par ~dir ~slug i langs =
        (fun (lang, _, html) (pdf, pages) ->
          { file = print_name ~slug lang; lang; html; pdf; pages })
        pages)
-    (Lfm_office.Guide.print ?par ~dir ~title:i.name ~author:i.seller pages)
+    (Lfm_office.Guide.print ?par ~theme:i.theme ~fonts:i.fonts ~dir ~title:i.name ~author:i.seller
+       pages)
 
 (* ── Tests ── *)
 

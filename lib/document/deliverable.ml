@@ -261,7 +261,7 @@ let make_fresh ?(par = Lfm_par.sequential) (i : input) =
               ( f.edition.key ^ "/" ^ f.doc.key ^ ".html",
                 Print.html
                   ~metrics:(List.assoc f.edition.paper.key metrics)
-                  ~fonts ~pictures ~highlight:true f.doc ))
+                  ~fonts ~pictures ~preview:true f.doc ))
             files
         in
         let version = Option.value (str "version") ~default:"" in

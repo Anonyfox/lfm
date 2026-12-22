@@ -19,6 +19,13 @@ val load : rules:rules -> dir:string -> shown:string -> t * Lfm_base.Diagnostic.
     findings name it. *)
 
 val of_family : t -> string -> face list
+
+val link : face -> string
+(** Where a page lfm lays out loads the face from, relative to its base. *)
+
+val linked : t -> string list -> (string * string) list
+(** The families' faces as such a page's files: each {!link} and its bytes. *)
+
 val regular : t -> string -> Sfnt.face option
 
 val set_in : t -> Theme.t -> Sfnt.face option * Sfnt.face option

@@ -177,3 +177,45 @@ let%test "frames: every half screen to the bottom, JPEGs, a sticky header where 
       && List.map fst f.shots = [ 0.; 422.; 816. ]
       && List.for_all (fun (_, j) -> String.length j > 100 && String.sub j 0 2 = "\xff\xd8") f.shots
   | _ -> false
+
+let%test
+    "a picture linked by name paints and prints as the same one inline, at its full size [budget \
+     500ms: three screenshots and two prints]" =
+  let open Print in
+  let base = "https://x.dev/" and width = 1200 and height = 200 in
+  let shot ?(files = []) html =
+    match frames ~files [ ((), { html; base; width; height }) ] with
+    | Ok [ ((), Ok { shots = (_, jpeg) :: _; _ }) ] -> jpeg
+    | _ -> failwith "no shot"
+  in
+  let print ?(files = []) html =
+    let doc =
+      {
+        html;
+        base;
+        title = "T";
+        lang = "en";
+        author = "";
+        subject = "";
+        outline = [];
+        previews = [];
+      }
+    in
+    match pdf ~files ~paper:{ px = (1200, 200); pt = (900., 150.) } [ ((), doc) ] with
+    | Ok [ ((), Ok p) ] -> p.pdf
+    | _ -> failwith "no print"
+  in
+  (* Stripes finer than a picture shrunk for the checks (480 px wide) can hold. *)
+  let picture =
+    shot
+      {|<!doctype html><html lang=en><body style="margin:0;height:200px;background:repeating-linear-gradient(90deg,#000 0 2px,#fff 2px 4px)">|}
+  in
+  let page src =
+    Printf.sprintf
+      {|<!doctype html><html lang=en><body style="margin:0"><section style="height:200px"><img src="%s" alt="" style="display:block;width:1200px;height:200px"></section>|}
+      src
+  in
+  let inline = page ("data:image/jpeg;base64," ^ Lfm_base.Base64.encode picture)
+  and linked = page "images/stripes.jpg"
+  and files = [ { Style.url = base ^ "images/stripes.jpg"; data = picture } ] in
+  shot ~files linked = shot inline && print ~files linked = print inline

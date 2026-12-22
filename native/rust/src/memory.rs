@@ -124,6 +124,7 @@ pub extern "C" fn lfm_rs_collect(pressure: bool) -> usize {
     if pressure {
         *SVG.lock().unwrap_or_else(|e| e.into_inner()) = Memo::default();
         crate::style::forget_urls();
+        crate::pdf::forget_images();
     }
     let collect = || unsafe { mi_collect(true) };
     crate::util::pool().broadcast(|_| collect());

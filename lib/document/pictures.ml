@@ -49,10 +49,7 @@ let plan ~lang ~name ~theme:(t : T.t) ~fonts ~editions shots =
              shots)
         @ List.map
             (fun (f : Lfm_office.Fonts.face) ->
-              {
-                Lfm_native.Style.url = base ^ Lfm_office.Fonts.folder ^ "/" ^ f.file;
-                data = f.bytes;
-              })
+              { Lfm_native.Style.url = base ^ Lfm_office.Fonts.link f; data = f.bytes })
             heading
       in
       let slug title = Lfm_base.Slug.make ~max:40 ~fallback:"document" title in
