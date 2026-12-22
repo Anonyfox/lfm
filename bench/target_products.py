@@ -62,8 +62,8 @@ def products(form, book, sheet, docs, decks, *, row, compile_product):
 
         row(ext, target, lambda: compile_product(d, kind), check=check, guard=guard, cold=d)
 
-    measure(form, "printable", "~1", "1000*", "printable")
-    measure(book, "book", "~200", "2000*", "book")
-    measure(sheet, "spreadsheet", "20", "180*", ".xlsx")
-    measure(docs, "document", "20", "250*", ".docx")
-    measure(decks, "deck", "20", "1000*", ".pptx")
+    measure(form, "printable", "~1", "1500*", "printable")
+    measure(book, "book", "~200", "3000*", "book")
+    measure(sheet, "spreadsheet", "20", "270*", ".xlsx")
+    measure(docs, "document", "20", "375*", ".docx")
+    measure(decks, "deck", "20", "1500*", ".pptx")

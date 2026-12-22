@@ -407,56 +407,57 @@ let cold dir out () =
   rm_rf (Filename.concat dir out)
 
 let budgets =
-  (* name, arguments, limit in ms, what to do before each run *)
+  (* name, arguments, limit in ms, what to do before each run. The targets to work to
+     are the specs' (design C1); these limits sit half above the ones first set from them, because
+     GitHub's machines differ by about that much on the same code. *)
   [
-    ("process start (lfm --help)", [ "--help" ], 10., ignore);
-    ("lfm version", [ "version" ], 10., ignore);
-    ("compile one page, cold", [ "compile"; page1 ], 50., cold page1 "output");
-    ("compile a 150-page site, cold", [ "compile"; site150 ], 1000., cold site150 "_output");
+    ("process start (lfm --help)", [ "--help" ], 15., ignore);
+    ("lfm version", [ "version" ], 15., ignore);
+    ("compile one page, cold", [ "compile"; page1 ], 75., cold page1 "output");
+    ("compile a 150-page site, cold", [ "compile"; site150 ], 1500., cold site150 "_output");
     (* Warm: a new process on an unchanged site answers every page from .lfm/pages and every
        image from .lfm/img (design 6.3); its budget, half the cold one, catches a warm path that
        does cold work (pages verified, images probed or encoded again). *)
-    ("compile a 150-page site, warm", [ "compile"; site150 ], 500., ignore);
-    ("compile a 73-page binder, 2 editions", [ "compile"; binder ], 1000., cold binder "output");
+    ("compile a 150-page site, warm", [ "compile"; site150 ], 750., ignore);
+    ("compile a 73-page binder, 2 editions", [ "compile"; binder ], 1500., cold binder "output");
     (* An agent compiles after every chapter: the checks, the ledger and a preview EPUB. *)
     ( "compile a 60,000-word book while writing (18 of 20 chapters)",
       [ "compile"; book_writing ],
-      150.,
+      225.,
       cold book_writing "output" );
     ( "compile a 61,000-word nonfiction book while writing, with copy.machine",
       [ "compile"; guide_writing ],
-      150.,
+      225.,
       cold guide_writing "output" );
     (* The whole book: the EPUB, and the PDF and paperback, each laid out twice or three times. *)
     ( "compile a whole 60,000-word book: EPUB, PDF, paperback",
       [ "compile"; book_whole ],
-      2000.,
+      3000.,
       cold book_whole "output" );
     (* spreadsheet.md 9: 3,000 formulas evaluated, written and checked within 30 ms, 60 ms with
        Formualizer and libxml2 (in process, warm: 23 and 49 ms for these two editions). A fresh
        process also compiles the xlsx schema set once (14 ms on one core, beside the writing,
-       spreadsheet.md 6.5) and compiles the page (50 ms budget). *)
+       spreadsheet.md 6.5) and compiles the page. *)
     ( "compile a spreadsheet: 3,000 formulas, two editions",
       [ "compile"; sheet ],
-      180.,
+      270.,
       cold sheet "output" );
     (* spec/document.md 10: the whole set, prints included, under 150 ms on one core's share; a
        fresh process also compiles the docx schema set once (about 9 ms, beside the writing) and the
        page (50 ms). *)
     ( "compile three documents in two editions, printed",
       [ "compile"; docs ],
-      250.,
+      375.,
       cold docs "output" );
     (* spec/deck.md 11: printing and proving a page costs what the binder's do (about 6 ms on one
        core); 61 pages on every core, two .pptx files and two layouts. *)
     ( "compile two decks of 11 slides, printed and proven",
       [ "compile"; decks ],
-      1000.,
+      1500.,
       cold decks "output" );
     (* spec/paper.md 10: measured at 150 ms cold on an M5 under a load of 10 (2026-12-13): the
-       paper's checks, copy.machine, math, charts and six printed pages, and the page (50 ms
-       budget). Twice that, as the other print budgets leave room for a shared runner. *)
-    ("compile a paper: 6 pages, charts, math", [ "compile"; paper ], 300., cold paper "output");
+       paper's checks, copy.machine, math, charts and six printed pages, and the page. *)
+    ("compile a paper: 6 pages, charts, math", [ "compile"; paper ], 450., cold paper "output");
   ]
 
 (* One measurement: warm-up runs, then the median of many, each after [before] (outside the time). *)
@@ -494,20 +495,6 @@ let cpu_model () =
     with Sys_error _ | Unix.Unix_error _ -> None
   in
   Option.value name ~default:"unknown processor"
-
-(* GitHub's slower machines, by a part of the processor's name. On the same code they take 1.3 to 1.5
-   times as long as its others, so there a time over its limit says which machine CI drew, not what a
-   change did: it is printed and fails nothing. Every other processor is held to the limits, one never
-   seen before included. *)
-let slower = [ "EPYC 7763"; "PLATINUM 8573C" ]
-
-let enforced cpu =
-  let names part =
-    let n = String.length part in
-    let rec at i = i + n <= String.length cpu && (String.sub cpu i n = part || at (i + 1)) in
-    at 0
-  in
-  not (List.exists names slower)
 
 (* A shared CI machine can be slow for seconds at a time, which a median does not hide. A budget over
    its limit is measured again, up to three times in all: noise passes on a later attempt, a real
@@ -573,8 +560,9 @@ let () =
   if Array.mem "--idle" Sys.argv then exit 0;
   (* The machine's floor: spawning a process that does nothing, and the processor. Printed, so a slow
      runner is visible in the log next to the numbers it inflates. *)
-  let floor = measure "/usr/bin/true" [] and cpu = cpu_model () in
-  Printf.printf "  process spawn on this machine: median %.2f ms (%s, %d cores)\n" floor cpu
+  let floor = measure "/usr/bin/true" [] in
+  Printf.printf "  process spawn on this machine: median %.2f ms (%s, %d cores)\n" floor
+    (cpu_model ())
     (Domain.recommended_domain_count ());
   let failed = ref 0 in
   List.iter
@@ -592,8 +580,4 @@ let () =
         (if k > 1 then Printf.sprintf "  (attempt %d of %d)" k attempts else "");
       if not ok then profile ~before exe args)
     budgets;
-  if !failed > 0 then
-    if enforced cpu then exit 1
-    else
-      Printf.printf "  %d over the limit, not enforced: %s is one of CI's slower machines\n" !failed
-        cpu
+  exit (if !failed > 0 then 1 else 0)

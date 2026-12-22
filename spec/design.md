@@ -83,8 +83,9 @@ demand or nightly, never on every push.
 Wall milliseconds, median of five. Each sample starts after at least 80% CPU idle over
 350 ms. Min idle is the lowest such reading for the row. Load is the range of one-minute
 averages at sample start. Other jobs can start during a measurement.
-The guard column is the separate per-push regression threshold in `bench/budgets.ml`. It is enforced
-on every processor except the slower ones GitHub hands out, which that file names: there it reports.
+The guard column is the separate per-push regression threshold in `bench/budgets.ml`, as it was then:
+every guard went up by half on 2026-12-22, because GitHub's machines differ by about that much on the
+same code. The targets did not move.
 A star marks a different workload. See [the runner](../bench/targets.md) for the fixtures.
 
 | Work | Target ms | Actual ms | Guard ms | Load | Min idle |

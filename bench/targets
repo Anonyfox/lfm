@@ -87,13 +87,13 @@ def reset(d):
 
 
 def command_rows(page, site):
-    row("--help", "10", lambda: command(EXE, "--help"), guard="10")
+    row("--help", "10", lambda: command(EXE, "--help"), guard="15")
     row("standalone cold", "50", lambda: command(EXE, "compile", ".", cwd=page),
-        lambda: reset(page), guard="50")
+        lambda: reset(page), guard="75")
     row("check file", "50", lambda: command(EXE, "check", "output/index.html", cwd=page))
     row("150 cold", "1000", lambda: command(EXE, "compile", ".", cwd=site),
-        lambda: reset(site), guard="1000")
-    row("150 unchanged", "500", lambda: command(EXE, "compile", ".", cwd=site), guard="500")
+        lambda: reset(site), guard="1500")
+    row("150 unchanged", "500", lambda: command(EXE, "compile", ".", cwd=site), guard="750")
 
 
 def private_site(tmp, source):
@@ -110,15 +110,15 @@ def private_site(tmp, source):
     def compile_site():
         return command(EXE, "compile", ".", "--json", cwd=d, codes=(1,))
 
-    row("135 cold", "1000", compile_site, lambda: reset(d), verify, "1000*")
-    row("135 unchanged", "500", compile_site, check=verify, guard="500*")
+    row("135 cold", "1000", compile_site, lambda: reset(d), verify, "1500*")
+    row("135 unchanged", "500", compile_site, check=verify, guard="750*")
     def scoped(report):
         result = json.loads(report)
         if not result["errors"] or len(result["lighthouse"]) != 1:
             raise ValueError(result["headline"])
 
     row("135 index cold", "50", lambda: command(EXE, "compile", "index", "--json", cwd=d,
-        codes=(1,)), lambda: reset(d), scoped, "50*")
+        codes=(1,)), lambda: reset(d), scoped, "75*")
 
 
 @contextmanager

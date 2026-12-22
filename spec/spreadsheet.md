@@ -424,7 +424,7 @@ editions" generates a market stall's sales log (1,000 prepared rows with three c
 settings form, a summary; en USD and de EUR; 3,004 formulas an edition) sold on its page, and
 compiles it cold in a fresh process: the page, every formula blank and with the example, four
 .xlsx files written and re-read, Formualizer and libxml2 over all four, both start guides. Budget
-180 ms: the spec's 60 ms, the xlsx schema set libxml2 compiles once per process (about 70 ms then,
+180 ms (270 since 2026-12-22, with every guard, for GitHub's slower machines): the spec's 60 ms, the xlsx schema set libxml2 compiles once per process (about 70 ms then,
 6.5) and one page's 50 ms. Measured on an M-series Mac: **median 125 ms** (the spreadsheets stage
 110 ms of it). 2026-12-18: **103–109 ms**, as libxml2 no longer queues every built-in type lookup on
 one lock (vendor/libxml2/SOURCES.md) and the schema compile (44 ms) runs beside the writing. 2026-12-21:
