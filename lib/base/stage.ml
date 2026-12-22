@@ -213,7 +213,7 @@ let run_with_clock clock ?trace ~scope ~ambient f =
       advance scope;
       result
 
-let run ?trace ~scope ~ambient f = run_with_clock Unix.gettimeofday ?trace ~scope ~ambient f
+let run ?trace ~scope ~ambient f = run_with_clock Fs.clock ?trace ~scope ~ambient f
 
 (* A content-addressed file we just installed atomically is complete before its
    first read. Only that exact stamp qualifies. Replacements remain racy. *)

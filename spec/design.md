@@ -2998,6 +2998,10 @@ How the engines are fed, since 2026-12-22:
   stand alone (the previews of `lfm dev`, a paper's HTML edition) carries them inline.
 - **Reduced pictures are for checks alone.** `MemNet` shrinks a picture for a check's paint; a print or a
   screenshot, which people see, asks for them `whole`.
+- **A run starts by the clock files are stamped by** (`Fs.clock`): Linux stamps with its last tick, up to
+  10 ms behind `gettimeofday`, so by the wall clock a file saved just after a run began looked older
+  than the run, and what was made from it could be kept. Every other comparison of a stamp with the
+  time leaves two seconds.
 - **An idle dev has one domain.** A collection stops every domain several times, and on a busy machine
   each stop waits for the slowest to be scheduled: with ten domains, two majors of a small heap took
   80 ms and 280 ms of CPU; with the workers ended first (`Lfm_par.rest`), 2 ms. Larger minor heaps, which

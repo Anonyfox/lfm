@@ -132,16 +132,25 @@ let%test "every engine answers a malformed request with an error frame, never a 
 let%fixture edit scope file before after render =
   let open Lfm_base in
   let stage = Stage.create () and calls = ref 0 in
+  (* A file saved in the tick a run starts in may still change during it: nothing made from it is
+     kept. So each run here starts a tick after the write. *)
+  let write text =
+    Fs.write_atomic file text;
+    let s = Option.get (Fs.stamp file) in
+    while Fs.clock () <= Float.max s.mtime s.ctime do
+      Unix.sleepf 0.001
+    done
+  in
   let run () =
     Stage.run ~scope ~ambient:(Digest.string "same") @@ fun () ->
     Stage.get stage "doc" () (fun () ->
         incr calls;
         render ())
   in
-  Fs.write_atomic file before;
+  write before;
   let original = run () in
   assert (run () = original && !calls = 1);
-  Fs.write_atomic file after;
+  write after;
   let warm = run () in
   Stage.forget scope;
   let cold = run () in

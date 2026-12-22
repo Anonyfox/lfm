@@ -15,6 +15,7 @@
 #include <fcntl.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <unistd.h>
 #include "lfm_stamp.h"
 
@@ -132,4 +133,17 @@ value lfm_fs_read(value path) {
   Store_field(out, 0, bytes);
   Store_field(out, 1, stamp);
   CAMLreturn(out);
+}
+
+/* Now, on the clock files are stamped by. Linux stamps them with the time of its last tick, up to
+   10 ms behind clock_gettime(CLOCK_REALTIME): by that clock, a file written now is older than now. */
+value lfm_fs_clock(value unit) {
+  struct timespec t;
+  (void)unit;
+#ifdef CLOCK_REALTIME_COARSE
+  clock_gettime(CLOCK_REALTIME_COARSE, &t);
+#else
+  clock_gettime(CLOCK_REALTIME, &t);
+#endif
+  return caml_copy_double(timestamp(t.tv_sec, t.tv_nsec));
 }

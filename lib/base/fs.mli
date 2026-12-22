@@ -25,9 +25,13 @@ val settled : now:float -> stamp -> bool
     within its timestamps' granularity without its stamp showing it (git's "racily clean" files): a
     result computed from it is used, never kept. *)
 
+val clock : unit -> float
+(** Now, as files are stamped: a file written after it is never stamped earlier. Not so with
+    [Unix.gettimeofday], which on Linux runs a few milliseconds ahead of the stamps. *)
+
 val read_age : now:float -> stamp -> [ `Settled | `Recent | `Racy ]
-(** [let age = read_age ~now] captures the run's start on this filesystem. A recent read needs a
-    digest. A racy read may have changed during the run. *)
+(** [let age = read_age ~now] captures the run's start, by {!clock}, on this filesystem. A recent
+    read needs a digest. A racy read may have changed during the run. *)
 
 val write_atomic : ?readonly:bool -> ?through_link:bool -> ?durable:bool -> string -> string -> unit
 (** Write beside the target and rename over it: readers see the old file or the new, never half.

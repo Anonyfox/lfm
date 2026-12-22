@@ -134,6 +134,8 @@ let read_exn f =
           observe f (Lookup None);
           raise exn)
 
+external clock : unit -> float = "lfm_fs_clock"
+
 let settled ~now s = s.mtime < now -. 2. && s.ctime < now -. 2.
 
 (* A settled file's stamp names its content, so its digest is taken once per process however many
@@ -184,7 +186,7 @@ let stamp_of_text t =
   | _ -> None
 
 let read_age ~now =
-  (* The wall clock can give the last write and the start of the run the
+  (* The clock can give the last write and the start of the run the
      same tick. Only the memory backend has a precise replacement order. *)
   match Thread_local.get backend with
   | None ->
@@ -195,6 +197,18 @@ let read_age ~now =
   | Some tree ->
       let first = Memory_fs.next_inode tree in
       fun s -> if s.ino >= first then `Racy else if settled ~now s then `Settled else `Recent
+
+let%test "a file written after the clock is read is never older than it" =
+  Lfm_testkit.with_temp_dir "lfm-clock" @@ fun d ->
+  let f = Filename.concat d "f" in
+  let write () = Out_channel.with_open_bin f (fun oc -> output_string oc "x") in
+  let after () =
+    let now = clock () in
+    write ();
+    let s = Option.get (stamp f) in
+    s.mtime >= now && s.ctime >= now && read_age ~now s = `Racy
+  in
+  List.for_all (fun _ -> after ()) (List.init 100 Fun.id)
 
 let%test "a stamp round-trips as text; a file changed just now is not settled" =
   let s = { size = 3; mtime = 1.5; ctime = 1.75; ino = 7; dev = 1 } in

@@ -93,6 +93,7 @@ Notable changes per release. Older releases: https://github.com/Anonyfox/lfm/rel
 
 - Pictures print and paint at their full size. A photo in a printable was stored in its PDF at most 480 px wide, and the pages shown in listing images were enlarged from that width: the reduced copies lfm's checks read had also reached what buyers see. Compile once more to refresh PDFs and listing images.
 
+- On Linux, a file saved in the first milliseconds of a compile always counts as changed during it. The system stamps files a few milliseconds behind the clock lfm compared them with, so such a save could go unnoticed.
 - An idle `lfm dev` ends its worker threads and starts them again with the next edit. Its cleanup after a change took up to 0.3 s of CPU on a machine with many cores; it now takes about 0.01 s.
 - Compiles take less work everywhere. A stylesheet many pages import is parsed once, not once per page. Spreadsheets, documents and decks are checked against the Office schemas while they are read, without building each file in memory first: a spreadsheet compiles with about a tenth less work. Fonts and pictures reach the print engine as files, not as text inside each page, and a picture several PDFs show is compressed once.
 
