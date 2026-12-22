@@ -143,10 +143,6 @@ val numeric : table -> int -> bool
 val aligns : table -> align list
 (** The columns' alignment: as written, else figures right and text left. *)
 
-val widths : table -> float list
-(** Shares of the table's width by the columns' longest lines (6 to 36 characters, plus 3), summing
-    to 1. *)
-
 (** {1 The book profile} *)
 
 (** A chapter's Markdown as XHTML (spec/book.md §7), read by the same block and inline parser: [#]

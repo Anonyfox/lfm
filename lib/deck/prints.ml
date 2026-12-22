@@ -247,7 +247,7 @@ let preview (c : H.ctx) ~lang ~title slides =
       Buffer.add_string b {|<div class="deck"><div class="frame">|};
       H.slide c b s;
       Buffer.add_string b {|</div><div class="pnotes">|};
-      H.text c b ~size:11. s.notes;
+      H.text c b ~size:11. ~width:396. s.notes;
       (match s.quiz with
       | Some q ->
           Printf.bprintf b {|<p style="margin-top:6pt"><strong>%s: %s</strong></p>|} (esc answer)

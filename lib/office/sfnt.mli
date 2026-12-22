@@ -33,6 +33,9 @@ type face = {
   cmap : cmap;
   num_glyphs : int;
   advances : int array;  (** hmtx advance widths in font units, by glyph. *)
+  tabular : (int * int) list;
+      (** The ASCII characters the font's [tnum] feature draws with another glyph, and that glyph.
+      *)
 }
 
 val read : string -> (face, string) result
@@ -51,8 +54,9 @@ val glyph : face -> Uchar.t -> int
 
 val covers : face -> Uchar.t -> bool
 
-val advance : face -> Uchar.t -> float
-(** The character's advance in em, an "M"'s where the face lacks it (as Go's width). *)
+val advance : ?tabular:bool -> face -> Uchar.t -> float
+(** The character's advance in em, an "M"'s where the face lacks it (as Go's width). [tabular]
+    (default false): as set with tabular figures. *)
 
 val font_key : string -> string
 (** The embedding key of a family: the first 16 bytes of SHA-256 of ["lfm-font:" ^ name] as an

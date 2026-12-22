@@ -63,7 +63,7 @@ table{border-collapse:collapse;width:100%;table-layout:fixed;margin-bottom:$spac
 tr{break-inside:avoid}
 thead{display:table-header-group}
 h1,h2,h3,.title,.subtitle{break-after:avoid}
-td,th{padding:$u1 1.5mm;vertical-align:top;text-align:left;font-weight:400}td.fig{font-variant-numeric:tabular-nums}
+td,th{padding:$u1 1.5mm;vertical-align:top;text-align:left;font-weight:400;overflow-wrap:break-word}td.fig{font-variant-numeric:tabular-nums}
 th{font-family:$heading;font-weight:700;font-size:$label}
 .t-booktabs{border-top:1pt solid $ink;border-bottom:1pt solid $ink}
 .t-booktabs th,.t-hairline th{border-bottom:.75pt solid $ink}
@@ -165,6 +165,7 @@ let ordinal n level =
 type ctx = {
   m : T.metrics;
   text_face : S.face option;
+  columns : Lfm_office.Columns.faces;
   pictures : (string, Lfm_office.Images.picture) Hashtbl.t;
   source : Lfm_office.Images.picture -> string;
 }
@@ -237,7 +238,9 @@ let rec blocks c b ~width (bs : M.block list) =
                if Array.length al = 0 then "left" else al.(min i (Array.length al - 1))
              in
              add {|<table class="t-%s"><colgroup>|} c.m.theme.table;
-             List.iter (fun w -> add {|<col style="width:%.1f%%">|} (w *. 100.)) (M.widths t);
+             List.iter
+               (fun w -> add {|<col style="width:%.1f%%">|} (w *. 100.))
+               (Lfm_office.Columns.on_paper c.columns c.m ~width t);
              add "</colgroup><thead><tr>";
              List.iteri
                (fun i cell ->
@@ -375,6 +378,7 @@ let html ~(metrics : T.metrics) ~fonts ~pictures ?(preview = false) (d : Source.
     {
       m = metrics;
       text_face = Lfm_office.Fonts.regular fonts metrics.theme.text;
+      columns = Lfm_office.Columns.faces fonts metrics.theme;
       pictures;
       source = Lfm_office.Images.(if preview then data_url else link);
     }

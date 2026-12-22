@@ -54,11 +54,16 @@ val slide : ?mark:(mark -> unit) -> ctx -> Buffer.t -> Slide.t -> unit
     design's boxes. A content slide stacks its blocks in the body box (text, tables, boxes as tinted
     quotes); quiz answers carry letters, check boxes are drawn, not glyphs. *)
 
+val shares : ctx -> width:float -> Lfm_lang.Markdown.table -> float list
+(** {!Lfm_office.Columns.shares} of a slide's table [width] pt wide, as the print and the [.pptx]
+    both set it. *)
+
 val text :
   ?quiz:Lfm_lang.Markdown.block ->
   ctx ->
   Buffer.t ->
   size:float ->
+  width:float ->
   Lfm_lang.Markdown.block list ->
   unit
 (** Blocks as the slide's paragraphs: the first flush, the next half a line below; list items a

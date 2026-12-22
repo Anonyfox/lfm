@@ -37,6 +37,7 @@ type face = {
   cmap : cmap;
   num_glyphs : int;
   advances : int array;
+  tabular : (int * int) list;
 }
 
 exception Bad of string
@@ -293,6 +294,99 @@ let lookup c (m : cmap) =
   in
   go 0 (Array.length m.starts)
 
+(* ── tabular figures ── *)
+
+(* Where a coverage table lists a glyph. Its entries are sorted, so a search bounds the work. *)
+let coverage b (t : table) at g =
+  need t at 4 "GSUB";
+  let format = u16 b (t.off + at) and count = u16 b (t.off + at + 2) in
+  let size = if format = 1 then 2 else 6 in
+  need t (at + 4) (size * count) "GSUB";
+  let entry i k = u16 b (t.off + at + 4 + (size * i) + k) in
+  let rec go lo hi =
+    if lo >= hi then None
+    else
+      let mid = (lo + hi) / 2 in
+      let first = entry mid 0 in
+      let last = if format = 1 then first else entry mid 2 in
+      if g < first then go lo mid
+      else if g > last then go (mid + 1) hi
+      else Some (if format = 1 then mid else entry mid 4 + (g - first))
+  in
+  if format = 1 || format = 2 then go 0 count else None
+
+(* What one single-substitution subtable makes of a glyph. *)
+let substitute b (t : table) at g =
+  need t at 6 "GSUB";
+  let u k = u16 b (t.off + at + k) in
+  match coverage b t (at + u 2) g with
+  | None -> None
+  | Some i -> (
+      match u 0 with
+      | 1 -> Some ((g + u 4) land 0xFFFF)
+      | 2 when i < u 4 ->
+          need t (at + 6 + (2 * i)) 2 "GSUB";
+          Some (u (6 + (2 * i)))
+      | _ -> None)
+
+(* The single substitutions of the font's first [tnum] feature, extension lookups followed: the
+   subtables of each of its lookups. No more of either than a real font has. *)
+let tnum b (t : table) =
+  let u k =
+    need t k 2 "GSUB";
+    u16 b (t.off + k)
+  in
+  let upto n = List.init (min n 32) Fun.id in
+  let features = u 6 and lookups = u 8 in
+  let rec feature i =
+    if i >= u features then []
+    else
+      let r = features + 2 + (6 * i) in
+      need t r 6 "GSUB";
+      if String.sub b (t.off + r) 4 = "tnum" then
+        let f = features + u (r + 4) in
+        List.map (fun k -> u (f + 4 + (2 * k))) (upto (u (f + 2)))
+      else feature (i + 1)
+  in
+  List.filter_map
+    (fun l ->
+      if l >= u lookups then None
+      else
+        let at = lookups + u (lookups + 2 + (2 * l)) in
+        let sub k = at + u (at + 6 + (2 * k)) in
+        match u at with
+        | 1 -> Some (List.map sub (upto (u (at + 4))))
+        | 7 ->
+            Some
+              (List.filter_map
+                 (fun k ->
+                   let s = sub k in
+                   if u (s + 2) = 1 then Some (s + (u (s + 4) lsl 16) + u (s + 6)) else None)
+                 (upto (u (at + 4))))
+        | _ -> None)
+    (feature 0)
+
+(* The printable ASCII characters [tnum] sets in another glyph, with that glyph. A table that does
+   not read is a font without the feature: programs draw the plain figures then. *)
+let tabular_of b tables glyph =
+  match Hashtbl.find_opt tables "GSUB" with
+  | None -> []
+  | Some t -> (
+      try
+        let lookups = tnum b t in
+        List.filter_map
+          (fun c ->
+            let g = glyph c in
+            let set =
+              List.fold_left
+                (fun g subs ->
+                  Option.value (List.find_map (fun s -> substitute b t s g) subs) ~default:g)
+                g lookups
+            in
+            if g = 0 || set = g then None else Some (c, set))
+          (if lookups = [] then [] else List.init 95 (fun i -> 32 + i))
+      with Bad _ -> [])
+
 (* ── the face ── *)
 
 let sample =
@@ -373,6 +467,7 @@ let parse b =
     cmap = map;
     num_glyphs;
     advances;
+    tabular = tabular_of b tables (fun c -> lookup c map);
   }
 
 let read b = try Ok (parse b) with Bad s -> Error s
@@ -391,13 +486,14 @@ let name_string b id =
 let glyph f u = lookup (Uchar.to_int u) f.cmap
 let covers f u = glyph f u <> 0
 
-let advance f u =
+let advance ?(tabular = false) f u =
   let fu = float_of_int f.units_per_em and m = Array.length f.advances in
   let of_glyph g =
     if g = 0 || g >= f.num_glyphs || m = 0 then None
     else Some (float_of_int f.advances.(min g (m - 1)) /. fu)
   in
-  match of_glyph (glyph f u) with
+  let set = if tabular then List.assoc_opt (Uchar.to_int u) f.tabular else None in
+  match of_glyph (match set with Some g -> g | None -> glyph f u) with
   | Some a -> a
   | None -> Option.value (of_glyph (lookup (Char.code 'M') f.cmap)) ~default:0.6
 
@@ -493,6 +589,19 @@ let%test "Lora's four faces read as Go read them" =
       ("Lora-BoldItalic", 700, true, Bold_italic, 0.45034523809523819);
     ]
 
+(* fontTools reads the same: every tabular figure 650 units, the period and the comma 325. *)
+let%test "Lora's tabular figures share a width its plain ones do not have" =
+  List.for_all
+    (fun name ->
+      let f = face name in
+      let set c = advance ~tabular:true f (Uchar.of_char c) in
+      String.for_all (fun c -> set c = 0.65) "0123456789"
+      && set '.' = 0.325
+      && set ',' = 0.325
+      && set 'A' = advance f (Uchar.of_char 'A')
+      && advance f (Uchar.of_char '1') < 0.41)
+    [ "Lora-Regular"; "Lora-Bold" ]
+
 let%test "Go Regular has tabular digits and Go's line" =
   let f = face "Go-Regular" in
   f.family = "Go" && f.tabular_digits && f.natural = 1.15576171875
@@ -583,5 +692,5 @@ let%prop "any bytes give a face or an error, never an exception [budget 300ms: 6
       match read d with
       | Error _ -> true
       | Ok f ->
-          ignore (covers f (Uchar.of_char 'A'), advance f (Uchar.of_int 0x20AC));
+          ignore (covers f (Uchar.of_char 'A'), advance ~tabular:true f (Uchar.of_char '7'));
           true)

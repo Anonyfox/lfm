@@ -358,7 +358,7 @@ let table w b id (t : M.table) (bx : D.box) ~rows:heights rels =
     else fun _ -> bx.h /. float_of_int nrows
   in
   let size = d.table in
-  let ws = M.widths t and al = M.aligns t in
+  let ws = Slide_html.shares w.ctx ~width:bx.w t and al = M.aligns t in
   let th = d.theme in
   let ln edge pt color =
     if pt = 0. then Printf.sprintf {|<a:%s w="0"><a:noFill/></a:%s>|} edge edge

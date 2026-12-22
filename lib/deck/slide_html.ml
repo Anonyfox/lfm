@@ -100,7 +100,7 @@ a{color:inherit}
 .stmt p{font-style:italic;color:$accent}
 .note{margin:0;background:$tint;border-left:4.5pt solid $accent;padding:$pad $pad $pad 5.7pt}
 .tb table{border-collapse:collapse;table-layout:fixed;width:100%}
-.tb td{vertical-align:top;line-height:$line}
+.tb td{vertical-align:top;overflow-wrap:break-word;line-height:$line}
 .tb td.h{font-family:$heading,serif;font-weight:700}
 .slide img.pic{position:absolute;display:block}
 .tb img{display:block}
@@ -155,7 +155,13 @@ let glyph c marks =
   | Some m -> m
   | None -> List.nth marks (List.length marks - 1)
 
-let rec text ?quiz c b ~size (bs : M.block list) =
+(* A table's columns, here and in the .pptx: every cell at the table's size, the head in bold. *)
+let shares c ~width t =
+  let d = c.design in
+  Lfm_office.Columns.(shares (faces c.fonts d.theme))
+    ~size:d.table ~head_size:d.table ~pad:d.pad ~width t
+
+let rec text ?quiz c b ~size ~width (bs : M.block list) =
   let d = c.design in
   let first = ref true in
   let gap v =
@@ -206,13 +212,13 @@ let rec text ?quiz c b ~size (bs : M.block list) =
             items
       | Box children ->
           Printf.bprintf b {|<blockquote class="note" style="margin-top:%s">|} (gap (size *. 0.5));
-          text ?quiz c b ~size children;
+          text ?quiz c b ~size ~width:(width -. c.design.pad -. 5.7) children;
           Buffer.add_string b "</blockquote>"
       | Table t ->
           Printf.bprintf b {|<table style="margin-top:%s;font-size:%s">|}
             (gap (size *. 0.5))
             (pt d.table);
-          table c b t
+          table c b ~width t
       | Image fig -> (
           match Hashtbl.find_opt c.pictures fig.src with
           | Some p when p.px > 0 && p.py > 0 ->
@@ -230,9 +236,9 @@ let rec text ?quiz c b ~size (bs : M.block list) =
 
 (* A table as the .pptx's cells and rules: the head in the heading face, bold; a first cell in bold
    starts a total row. *)
-and table c b (t : M.table) =
+and table c b ~width (t : M.table) =
   let d = c.design and th = c.design.theme in
-  let ws = M.widths t in
+  let ws = shares c ~width t in
   let al =
     Array.of_list
       (List.map (function M.Left -> "left" | Center -> "center" | Right -> "right") (M.aligns t))
@@ -332,7 +338,9 @@ let slide ?(mark = ignore) c b (s : Slide.t) =
   | Content | Two | Picture | Statement ->
       bar d.bar;
       box ~cls:"ttl" ~anchor:"b" Title d.title_box d.head d.head_line (para s.title);
-      let blocks ?quiz size bs () = text ?quiz c b ~size bs in
+      let blocks ?quiz size (x : D.box) bs () =
+        text ?quiz c b ~size ~width:(x.w -. (2. *. d.pad)) bs
+      in
       (match s.layout with
       | Two ->
           let cols =
@@ -346,7 +354,7 @@ let slide ?(mark = ignore) c b (s : Slide.t) =
             (fun i col ->
               if i < 2 then
                 let part, x = if i = 0 then (Left, d.left) else (Right, d.right) in
-                box part x d.body d.line (blocks d.body col))
+                box part x d.body d.line (blocks d.body x col))
             cols
       | Picture -> (
           let fig =
@@ -369,8 +377,9 @@ let slide ?(mark = ignore) c b (s : Slide.t) =
               (fun (bl : M.block) -> match bl.kind with Box ch -> ch | _ -> [ bl ])
               s.body
           in
-          box ~cls:"stmt" ~anchor:"ctr" Statement d.statement d.quote d.line (blocks d.quote inner)
-      | _ -> box Body d.body_box d.body d.line (blocks ?quiz:s.quiz d.body s.body));
+          box ~cls:"stmt" ~anchor:"ctr" Statement d.statement d.quote d.line
+            (blocks d.quote d.statement inner)
+      | _ -> box Body d.body_box d.body d.line (blocks ?quiz:s.quiz d.body d.body_box s.body));
       Printf.bprintf b {|<div class="num" style="%s">%d</div>|} (at d.number_box) s.n);
   Buffer.add_string b "</section>"
 
@@ -381,7 +390,7 @@ let notes ?(mark = ignore) c b paper ~answer (s : Slide.t) =
   let page = D.notes_page paper in
   mark { slide = s.n; part = Notes paper; size = d.notes; line = 1.45; box = page.text };
   Printf.bprintf b {|<div class="notes" style="%s" data-fit="%d">|} (at page.text) s.n;
-  text c b ~size:d.notes s.notes;
+  text c b ~size:d.notes ~width:page.text.w s.notes;
   (match s.quiz with
   | Some q ->
       Printf.bprintf b {|<p style="margin-top:6pt"><strong>%s: %s</strong></p>|} (esc answer)

@@ -2790,21 +2790,6 @@ let aligns t =
       match a with Some a -> a | None -> if numeric_rows (Lazy.force rows) i then Right else Left)
     t.align
 
-let widths t =
-  let n = List.length t.align in
-  let w = Array.make n 0. in
-  let measure row =
-    List.iteri
-      (fun i c ->
-        if i < n then w.(i) <- Float.max w.(i) (Float.min (float (Utf8.length (plain c))) 36.))
-      row
-  in
-  measure t.head;
-  List.iter measure t.rows;
-  let w = Array.map (fun x -> Float.max x 6. +. 3.) w in
-  let total = Array.fold_left ( +. ) 0. w in
-  Array.to_list (Array.map (fun x -> x /. total) w)
-
 (* ── HTML ── *)
 
 let escape_html s =
@@ -4530,17 +4515,6 @@ let%test "aligns keep what is written and put figures right" =
     { (cells [ "Tea|4|5|x"; "Cake|6|7|y" ]) with align = [ None; None; Some Center; Some Right ] }
   in
   aligns t = [ Left; Right; Center; Right ]
-
-let%test "widths share the table by content" =
-  let t =
-    {
-      (cells [ "A long description of the item that goes on|3"; "short|12" ]) with
-      head = [ [ run "Item" ]; [ run "Qty" ] ];
-    }
-  in
-  match widths t with
-  | [ a; b ] -> a > b && Float.abs (a +. b -. 1.) < 1e-9 && Float.abs (a -. (39. /. 48.)) < 1e-9
-  | _ -> false
 
 let%test "html escapes text and links and nests the looks" =
   let b = Buffer.create 64 in

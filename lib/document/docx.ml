@@ -32,7 +32,7 @@ type family = {
   slots : (S.slot * font_part) list;  (** Regular, Bold, Italic, BoldItalic, as present *)
 }
 
-type embedded = family list
+type embedded = { fonts : Lfm_office.Fonts.t; families : family list }
 
 let slots = [ S.Regular; S.Bold; S.Italic; S.Bold_italic ]
 
@@ -68,29 +68,33 @@ let embed (fonts : Lfm_office.Fonts.t) ~families =
     | _ -> None
   in
   let rest = ref (Option.value packed ~default:[]) in
-  List.map
-    (fun (name, key, regular, chosen) ->
-      let slots =
-        match packed with
-        | None -> []
-        | Some _ ->
-            List.map
-              (fun (slot, raw) ->
-                match !rest with
-                | (data, crc) :: more ->
-                    rest := more;
-                    (slot, { data; crc; size = String.length raw })
-                | [] -> assert false)
-              chosen
-      in
-      {
-        name;
-        key;
-        regular;
-        serif = (match regular with Some f -> f.serif | None -> false);
-        slots;
-      })
-    picked
+  {
+    fonts;
+    families =
+      List.map
+        (fun (name, key, regular, chosen) ->
+          let slots =
+            match packed with
+            | None -> []
+            | Some _ ->
+                List.map
+                  (fun (slot, raw) ->
+                    match !rest with
+                    | (data, crc) :: more ->
+                        rest := more;
+                        (slot, { data; crc; size = String.length raw })
+                    | [] -> assert false)
+                  chosen
+          in
+          {
+            name;
+            key;
+            regular;
+            serif = (match regular with Some f -> f.serif | None -> false);
+            slots;
+          })
+        picked;
+  }
 
 (* ── Theme linking: every explicit value kept, the theme's names beside it ── *)
 
@@ -161,6 +165,7 @@ type w = {
   l : look;
   face : S.face option;  (** the text family's regular face *)
   family : string;
+  columns : Lfm_office.Columns.faces;
   pictures : (string, Lfm_office.Images.picture) Hashtbl.t;
   body : Buffer.t;
   mutable rels : string list;  (** newest first, from rId10 *)
@@ -276,7 +281,7 @@ let table w (t : M.table) width =
     (Printf.sprintf
        {|<w:tbl><w:tblPr><w:tblW w:w="%d" w:type="dxa"/><w:tblBorders>%s</w:tblBorders><w:tblLayout w:type="fixed"/><w:tblCellMar><w:left w:w="%d" w:type="dxa"/><w:right w:w="%d" w:type="dxa"/></w:tblCellMar><w:tblLook w:val="04A0" w:firstRow="1" w:lastRow="0" w:firstColumn="0" w:lastColumn="0" w:noHBand="1" w:noVBand="1"/></w:tblPr>|}
        (twips width) borders (twips 1.5) (twips 1.5));
-  let cols = Array.of_list (grid w width (M.widths t)) in
+  let cols = Array.of_list (grid w width (Lfm_office.Columns.on_paper w.columns w.l.m ~width t)) in
   let row cells ~head ~total =
     add w
       (if head then "<w:tr><w:trPr><w:cantSplit/><w:tblHeader/></w:trPr>"
@@ -755,7 +760,7 @@ let font_table (embedded : embedded) families =
   let n = ref 0 and parts = ref [] in
   List.iter
     (fun name ->
-      let fam = List.find_opt (fun (f : family) -> f.name = name) embedded in
+      let fam = List.find_opt (fun (f : family) -> f.name = name) embedded.families in
       let serif = match fam with Some f -> f.serif | None -> false in
       Printf.bprintf table
         {|<w:font w:name="%s"><w:charset w:val="00"/><w:family w:val="%s"/><w:pitch w:val="variable"/>|}
@@ -801,7 +806,7 @@ let write ~(metrics : T.metrics) ~(embedded : embedded) ~pictures ~product ~sell
     }
   in
   let face =
-    match List.find_opt (fun (f : family) -> f.name = t.text) embedded with
+    match List.find_opt (fun (f : family) -> f.name = t.text) embedded.families with
     | Some f -> f.regular
     | None -> None
   in
@@ -810,6 +815,7 @@ let write ~(metrics : T.metrics) ~(embedded : embedded) ~pictures ~product ~sell
       l;
       face;
       family = t.text;
+      columns = Lfm_office.Columns.faces embedded.fonts t;
       pictures;
       body = Buffer.create 16384;
       rels = [];
