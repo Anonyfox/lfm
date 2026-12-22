@@ -1,1 +1,1 @@
-let current = "0.3.1"
+let current = "0.3.2"

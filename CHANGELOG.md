@@ -1,6 +1,6 @@
 Notable changes per release. Older releases: https://github.com/Anonyfox/lfm/releases.
 
-## Unreleased
+## 0.3.2 (2026-12-22)
 
 - `rules` in the config now reaches what the build itself says of a page: `links.*`, `seo.updated`, `images.sizes`, feeds and language versions follow `off`, `warn` and `error`, where every link finding stayed an error before. The `links.unknown` fix also names `mounts`, which declares the paths of a host lfm does not build.
 - A script may import an image, font, media file or PDF again: `import hero from './hero.webp'` is its URL, and the file ships under `_assets/` (a `data:` URL with `assets: "compact"`).
