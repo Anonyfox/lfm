@@ -241,23 +241,35 @@ let write_atomic ?(readonly = false) ?(through_link = false) ?(durable = false) 
       (* Only where asked is a link written through: the user's own config, kept as a link by stow or
      chezmoi. Anywhere else a link is replaced, so a link planted in a project (.lfm/index pointing
      at a shell profile) never makes lfm write outside it. A dangling link is replaced. *)
-      let f =
-        match Unix.lstat f with
-        | { st_kind = S_LNK; _ } when through_link -> (
-            try Unix.realpath f with Unix.Unix_error _ -> f)
-        | _ | (exception Unix.Unix_error _) -> f
+      let was = try Some (Unix.lstat f) with Unix.Unix_error _ -> None in
+      let f, was =
+        match was with
+        | Some { st_kind = S_LNK; _ } -> (
+            let real = try Unix.realpath f with Unix.Unix_error _ -> f in
+            ( (if through_link then real else f),
+              try Some (Unix.stat real) with Unix.Unix_error _ -> None ))
+        | was -> (f, was)
       in
-      mkdir_p (Filename.dirname f);
       let tmp = tmp_name f in
-      (* A file that exists keeps its permissions: a config only its owner may read stays so. *)
-      let perm =
-        match Unix.stat f with st -> Some st.st_perm | exception Unix.Unix_error _ -> None
+      (* Its folder is there but for the first file in it: made only when missing, which also says
+         what stands in the way. *)
+      let create () =
+        try Out_channel.open_bin tmp
+        with Sys_error _ ->
+          mkdir_p (Filename.dirname f);
+          Out_channel.open_bin tmp
       in
       (* A failed write (a full disk) or rename leaves no temporary file behind. *)
       try
-        Out_channel.with_open_bin tmp (fun oc -> Out_channel.output_string oc s);
+        let oc = create () in
+        Fun.protect
+          ~finally:(fun () -> Out_channel.close_noerr oc)
+          (fun () ->
+            Out_channel.output_string oc s;
+            Out_channel.close oc);
+        (* A file that exists keeps its permissions: a config only its owner may read stays so. *)
         if readonly then Unix.chmod tmp ((Unix.stat tmp).st_perm land 0o555)
-        else Option.iter (Unix.chmod tmp) perm;
+        else Option.iter (fun (st : Unix.stats) -> Unix.chmod tmp st.st_perm) was;
         if durable then sync_file tmp;
         Sys.rename tmp f;
         if durable then sync_folder (Filename.dirname f)
@@ -526,12 +538,15 @@ let%test "files_under lists files, never FIFOs, and walks a symlink cycle once" 
   Unix.symlink ".." (Filename.concat d "a/up");
   files_under d = [ "a/b.txt"; "a/up" ] && files_under ~follow:true d = [ "a/b.txt" ]
 
-let%test "mkdir_p refuses a file in the way" =
+let%test "a folder or a write below a file says what is in the way" =
   Lfm_testkit.with_temp_dir "lfm-fs" @@ fun d ->
   write_atomic (Filename.concat d "f") "x";
-  match mkdir_p (Filename.concat d "f/g") with
-  | () -> false
-  | exception Sys_error m -> Text.contains m "not a folder"
+  let refused f =
+    match f (Filename.concat d "f/g") with
+    | () -> false
+    | exception Sys_error m -> Text.contains m "not a folder"
+  in
+  refused mkdir_p && refused (fun g -> write_atomic (Filename.concat g "h") "y")
 
 let%test "a folder reached through a symlink is listed; rm_rf of what is gone is done" =
   Lfm_testkit.with_temp_dir "lfm-fs" @@ fun d ->
