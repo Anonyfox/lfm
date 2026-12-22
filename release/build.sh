@@ -94,10 +94,13 @@ darwin() {
   version="$(capture "the macOS binary did not report its version" version_of "$bin")"
   [ "$version" = "$source_version" ] || die "the macOS binary says $version, the sources $source_version"
   # Stripped, as the Linux binary is: the symbol table only names functions for a debugger (a fifth
-  # of the file), while OCaml's backtraces read its own tables. strip signs the result again.
+  # of the file), while OCaml's backtraces read its own tables.
   local out="$dist/.lfm-darwin-$host_arch"
   rm -f "$out"; cleanup+=("$out")
   strip -o "$out" "$bin" || die "strip failed on the macOS binary"
+  # Signed ad hoc ("-": no Apple identity, valid on every Mac): Apple silicon runs nothing unsigned, and
+  # the linker signs what it builds for arm64 but not for x86_64.
+  codesign --force --sign - --identifier lfm "$out" 2>/dev/null || die "codesign failed on the macOS binary"
   codesign -v "$out" || die "the stripped macOS binary is not signed"
   pack "$out" "lfm_darwin_$host_arch"
 }
