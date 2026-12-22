@@ -12,11 +12,12 @@ type facts = { signals : signal list; justified : int }
 let analyse c =
   let d = Ctx.dom c in
   let n = Dom.length d in
+  let seen_as = Styles.variants c in
   let shown =
     Array.init n (fun i ->
         (not (Dom.in_template d i))
         && (not (Dom.closed d i))
-        && List.exists (fun v -> Styles.rendered c v i) (Styles.variants c))
+        && List.exists (fun v -> Styles.rendered c v i) seen_as)
   in
   let same v k =
     let rec go i = i >= n || (Styles.row c v i = Styles.row c k i && go (i + 1)) in
@@ -26,7 +27,7 @@ let analyse c =
     List.rev
       (List.fold_left
          (fun kept v -> if List.exists (same v) kept then kept else v :: kept)
-         [] (Styles.variants c))
+         [] seen_as)
   in
   let a =
     {

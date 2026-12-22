@@ -65,6 +65,10 @@ val props : doc -> string array
 val name : doc -> int -> string
 (** The element's local name: [names] lets a reader check it walks the same tree. *)
 
+val layout : doc -> variant:int -> int
+(** Which stored layout the variant is. Two variants of one layout are the same in everything read
+    below: dark is light on a page that never names the scheme. *)
+
 val rendered : doc -> variant:int -> int -> bool
 (** The element has a box in this variant: not inside [display: none], not template content. *)
 

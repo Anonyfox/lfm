@@ -75,13 +75,17 @@ type glyph = { el : int; first : string; drawn : string; chars : string }
 
 type doc = {
   elements : int;
+  slots : int array;
+      (** The layout each variant is: variants that cannot differ share one. A printed document is
+          one paper, so every variant a page has reads it. *)
+  layouts : int;  (** How many the arrays below hold. *)
   props : int;
   strings : string array;
   names : int array;
   rows : int array;  (** Row [r]'s values: [rows.(r * props + p)]. *)
-  row_of : int array;  (** [row_of.(v * elements + el)], [-1] when not rendered. *)
-  boxes : float array;  (** Five per element and variant: the box, then the scale. *)
-  paints : int array;  (** [paints.(v * elements + el)]: paint order, [-1] when not painted. *)
+  row_of : int array;  (** [row_of.(l * elements + el)], [-1] when not rendered. *)
+  boxes : float array;  (** Five per element and layout: the box, then the scale. *)
+  paints : int array;  (** [paints.(l * elements + el)]: paint order, [-1] when not painted. *)
   animations : (string, int * string) Hashtbl.t;
       (** Each animation used: 1 moves things, 2 starts invisible. *)
   custom : (string * string) list;  (** The root's and body's custom properties, any variant. *)
@@ -89,10 +93,10 @@ type doc = {
   lifted : int;  (** Elements a [:hover] rule moves up. *)
   lifted_first : int;  (** The first of them in document order, [-1] for none. *)
   pseudos : (int, int) Hashtbl.t;  (** Owner * 2 + kind (0 ::before, 1 ::after) to its index. *)
-  pseudo_rows : int array;  (** [pseudo_rows.(p * variants + v)], [-1] without a box. *)
-  pseudo_boxes : float array;  (** Four per pseudo-element and variant. *)
+  pseudo_rows : int array;  (** [pseudo_rows.(p * layouts + l)], [-1] without a box. *)
+  pseudo_boxes : float array;  (** Four per pseudo-element and layout. *)
   base : string;  (** The URL the page was styled at. *)
-  texts : text array array;  (** Each variant's inline roots, laid out. *)
+  texts : text array array;  (** Each layout's inline roots. *)
   glyphs : glyph list;
   critical : critical option;  (** The blocking stylesheets split, when asked. *)
   script : script option;  (** The page with its scripts run, when it has any. *)
@@ -101,14 +105,13 @@ type doc = {
   asked : string array;  (** The longhands [rows] hold, in order. *)
   painted : (int * int * string) option;
       (** The page at the desktop in light, painted at a quarter scale: width, height, RGB rows. *)
-  variants : int;  (** {!variants} for a page; 3 for a printed document (one paper, copied). *)
 }
 
 let viewports = [ (390, 844); (768, 1024); (1440, 900) ]
 let variants = (2 * List.length viewports) + 1
 
 (* The answer's binary part, every count checked against what is left. *)
-let read ~variants s =
+let read ~print s =
   let n = String.length s in
   let pos = ref 0 in
   let u32 () =
@@ -123,8 +126,15 @@ let read ~variants s =
     c
   in
   let elements = u32 () in
-  let v = u32 () in
-  if v <> variants then malformed "another number of variants than asked";
+  let sent = Array.init (count 4) (fun _ -> u32 ()) in
+  let layouts = u32 () in
+  if layouts = 0 || Array.exists (fun l -> l >= layouts) sent then
+    malformed "a variant of no layout";
+  let slots =
+    if print then Array.make variants 0
+    else if Array.length sent = variants then sent
+    else malformed "another number of variants than asked"
+  in
   let props = u32 () in
   let strings =
     Array.init (count 4) (fun _ ->
@@ -142,22 +152,23 @@ let read ~variants s =
   let names = Array.init elements (fun _ -> id ()) in
   let r = count (4 * max 1 props) in
   let rows = Array.init (r * props) (fun _ -> id ()) in
-  if variants * elements > (n - !pos) / 28 then malformed "fewer rows and boxes than elements";
+  if layouts > (n - !pos) / (28 * max 1 elements) then
+    malformed "fewer rows and boxes than elements";
   let row_of =
-    Array.init (variants * elements) (fun _ ->
+    Array.init (layouts * elements) (fun _ ->
         let x = u32 () in
         if x = 0xFFFF_FFFF then -1 else if x >= r then malformed "a row id outside the table" else x)
   in
   let boxes =
     Array.init
-      (5 * variants * elements)
+      (5 * layouts * elements)
       (fun _ ->
         let f = Int32.float_of_bits (String.get_int32_le s !pos) in
         pos := !pos + 4;
         f)
   in
   let paints =
-    Array.init (variants * elements) (fun _ -> match u32 () with 0xFFFF_FFFF -> -1 | x -> x)
+    Array.init (layouts * elements) (fun _ -> match u32 () with 0xFFFF_FFFF -> -1 | x -> x)
   in
   let animations = Hashtbl.create 4 in
   for _ = 1 to count 8 do
@@ -202,24 +213,24 @@ let read ~variants s =
   in
   let pseudos = Hashtbl.create 8 in
   let np = count 8 in
-  if np > (n - !pos) / (8 + (20 * variants)) then
+  if np > (n - !pos) / (8 + (20 * layouts)) then
     malformed "more pseudo-elements than the styles hold";
-  let pseudo_rows = Array.make (np * variants) (-1)
-  and pseudo_boxes = Array.make (np * variants * 4) 0. in
+  let pseudo_rows = Array.make (np * layouts) (-1)
+  and pseudo_boxes = Array.make (np * layouts * 4) 0. in
   for p = 0 to np - 1 do
     let owner = u32 () in
     let kind = u32 () in
     if owner >= elements || kind > 1 then malformed "a pseudo-element of no element";
     Hashtbl.replace pseudos ((owner * 2) + kind) p;
-    for v = 0 to variants - 1 do
+    for v = 0 to layouts - 1 do
       let x = u32 () in
-      pseudo_rows.((p * variants) + v) <-
+      pseudo_rows.((p * layouts) + v) <-
         (if x = 0xFFFF_FFFF then -1
          else if x >= r then malformed "a row id outside the table"
          else x)
     done;
-    for k = 0 to (4 * variants) - 1 do
-      pseudo_boxes.((p * variants * 4) + k) <- Int32.float_of_bits (String.get_int32_le s !pos);
+    for k = 0 to (4 * layouts) - 1 do
+      pseudo_boxes.((p * layouts * 4) + k) <- Int32.float_of_bits (String.get_int32_le s !pos);
       pos := !pos + 4
     done
   done;
@@ -230,7 +241,7 @@ let read ~variants s =
     f
   in
   let texts =
-    Array.init variants (fun _ ->
+    Array.init layouts (fun _ ->
         Array.init (count 12) (fun _ ->
             let root = u32 () in
             if root >= elements then malformed "a text of no element";
@@ -287,6 +298,8 @@ let read ~variants s =
   if !pos <> n then malformed "bytes after the styles";
   {
     elements;
+    slots;
+    layouts;
     props;
     strings;
     names;
@@ -309,7 +322,6 @@ let read ~variants s =
     selected = None;
     asked = [||];
     painted = None;
-    variants;
     texts;
     glyphs;
   }
@@ -410,9 +422,7 @@ let compute ?(par = Lfm_par.sequential) ?(files = []) ?(paths = []) ?(sizes = []
     ?(split_any = false) ?select ?(expand = false) ?print ?(interact = fun _ -> true) ~props docs =
   if docs = [] then Ok []
   else
-    let viewports, variants =
-      match print with Some p -> ([ p ], 3) | None -> (viewports, variants)
-    in
+    let viewports = match print with Some p -> [ p ] | None -> viewports in
     let w = Frame.writer () in
     let request =
       Frame.encode w
@@ -447,7 +457,8 @@ let compute ?(par = Lfm_par.sequential) ?(files = []) ?(paths = []) ?(sizes = []
            ])
     in
     call "the style engine" style_compute request (fun v blob ->
-        if int "variants" v <> variants then malformed "another number of variants than asked";
+        if int "variants" v <> (2 * List.length viewports) + 1 then
+          malformed "another number of variants than asked";
         let asked =
           Array.of_list
             (List.map
@@ -527,7 +538,7 @@ let compute ?(par = Lfm_par.sequential) ?(files = []) ?(paths = []) ?(sizes = []
          (Lfm_par.map par (fun ((k, base, asked), r) ->
               ( k,
                 Result.bind r (fun (s, critical, script, metrics, selected, painted) ->
-                    match read ~variants s with
+                    match read ~print:(print <> None) s with
                     | d when d.props <> Array.length asked ->
                         Error
                           "the style engine answered malformed styles: another number of properties"
@@ -561,9 +572,8 @@ let longhands props =
 let elements d = d.elements
 let name_of d i = d.strings.(d.names.(i))
 let name = name_of
-
-(* A printed document is one paper: every variant a page has reads it. *)
-let on d variant = if d.variants = variants then variant else 0
+let on d variant = d.slots.(variant)
+let layout d ~variant = on d variant
 let rendered d ~variant i = d.row_of.((on d variant * d.elements) + i) >= 0
 let row d ~variant i = d.row_of.((on d variant * d.elements) + i)
 
@@ -599,7 +609,7 @@ type pseudo = Before | After
 
 let pseudo_row d ~variant i kind =
   match Hashtbl.find_opt d.pseudos ((i * 2) + match kind with Before -> 0 | After -> 1) with
-  | Some p -> d.pseudo_rows.((p * d.variants) + on d variant)
+  | Some p -> d.pseudo_rows.((p * d.layouts) + on d variant)
   | None -> -1
 
 let pseudo_value d ~variant i kind p =
@@ -609,7 +619,7 @@ let pseudo_value d ~variant i kind p =
 let pseudo_box d ~variant i kind =
   match Hashtbl.find_opt d.pseudos ((i * 2) + match kind with Before -> 0 | After -> 1) with
   | Some p ->
-      let k = 4 * ((p * d.variants) + on d variant) in
+      let k = 4 * ((p * d.layouts) + on d variant) in
       (d.pseudo_boxes.(k), d.pseudo_boxes.(k + 1), d.pseudo_boxes.(k + 2), d.pseudo_boxes.(k + 3))
   | None -> (0., 0., 0., 0.)
 
@@ -636,9 +646,9 @@ let realign d ~from ~names =
   Array.iteri (fun j i -> if i >= 0 then back.(i) <- j) from;
   let moved i = if i < 0 then i else back.(i) in
   let strings = Array.append d.strings names in
-  let per_variant ~width ~none a =
+  let per_layout ~width ~none a =
     Array.init
-      (d.variants * n * width)
+      (d.layouts * n * width)
       (fun k ->
         let v = k / (n * width) and j = k / width mod n and c = k mod width in
         let i = from.(j) in
@@ -653,9 +663,9 @@ let realign d ~from ~names =
     elements = n;
     strings;
     names = Array.mapi (fun j i -> if i < 0 then Array.length d.strings + j else d.names.(i)) from;
-    row_of = per_variant ~width:1 ~none:(-1) d.row_of;
-    boxes = per_variant ~width:5 ~none:0. d.boxes;
-    paints = per_variant ~width:1 ~none:(-1) d.paints;
+    row_of = per_layout ~width:1 ~none:(-1) d.row_of;
+    boxes = per_layout ~width:5 ~none:0. d.boxes;
+    paints = per_layout ~width:1 ~none:(-1) d.paints;
     faces = List.map (fun (f : face) -> { f with owner = moved f.owner }) d.faces;
     lifted_first = moved d.lifted_first;
     glyphs = List.map (fun (g : glyph) -> { g with el = moved g.el }) d.glyphs;

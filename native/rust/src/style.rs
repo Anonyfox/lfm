@@ -1545,9 +1545,18 @@ fn one(d: &(String, String, Vec<String>, bool), net: &Arc<MemNet>, props: &[Long
         .filter_map(|r| ids.iter().zip(&names).find(|&(_, &n)| t.strings[n as usize] == *r).map(|(&id, _)| id))
         .collect();
     let mut custom: Vec<(u32, u32)> = Vec::new();
-    let nv = variants(viewports.len());
-    // Each element's ::before (0) and ::after (1) that exists in some variant: its row and box in
-    // every variant, none where it does not exist or has no box.
+    // Paper has no dark mode and no motion.
+    let dark = !asked.print && (scheme || names_scheme(html.as_bytes()));
+    let motion = !asked.print && (reduce || names_motion(html.as_bytes()));
+    // Each layout that can differ, once: each width light, each width dark, and the phone asking
+    // for reduced motion, the last two only where something names them. `slots` says which layout
+    // each variant is, in the variants' order.
+    let vp = viewports.len();
+    let layouts = vp * (1 + dark as usize) + motion as usize;
+    let slots: Vec<u32> = (0..vp).chain((0..vp).map(|v| if dark { vp + v } else { v }))
+        .chain([if motion { layouts - 1 } else { 0 }]).map(|s| s as u32).collect();
+    // Each element's ::before (0) and ::after (1) that exists in some layout: its row and box in
+    // every layout, none where it does not exist or has no box.
     let mut pseudos: Pseudos = BTreeMap::new();
     let index: HashMap<NodeId, u32> = ids.iter().enumerate().map(|(k, &id)| (id, k as u32)).collect();
     // Each element's parent element, by index; u32::MAX for the root.
@@ -1559,14 +1568,14 @@ fn one(d: &(String, String, Vec<String>, bool), net: &Arc<MemNet>, props: &[Long
         }
         u32::MAX
     }).collect();
-    // Each variant's inline roots with their lines and runs.
-    let mut texts: Vec<Vec<RootText>> = Vec::with_capacity(nv);
+    // Each layout's inline roots with their lines and runs.
+    let mut texts: Vec<Vec<RootText>> = Vec::with_capacity(layouts);
     // Each inline root's lines in its own coordinates, kept across variants.
     let mut root_cache: HashMap<NodeId, RootLocal> = HashMap::default();
-    // Each variant's paint order of every element, u32::MAX for none.
+    // Each layout's paint order of every element, u32::MAX for none.
     let mut paints: Vec<u32> = Vec::new();
-    // One variant's rows and boxes, as the document is styled now; its texts are returned.
-    let mut capture = |doc: &BaseDocument, rows: &mut Vec<u32>, boxes: &mut Vec<f32>, paints: &mut Vec<u32>, variant: usize| -> Vec<RootText> {
+    // One layout's rows and boxes, as the document is styled now; its texts are returned.
+    let mut capture = |doc: &BaseDocument, rows: &mut Vec<u32>, boxes: &mut Vec<f32>, paints: &mut Vec<u32>, layout: usize| -> Vec<RootText> {
         let mut memo = Places::default();
         let (mut inline, root_texts) = inline_layout(doc, &ids, &index, &mut memo, &mut root_cache, asked.print);
         let order = paint_order(doc);
@@ -1610,7 +1619,7 @@ fn one(d: &(String, String, Vec<String>, bool), net: &Arc<MemNet>, props: &[Long
                 let row = row_of(&styles, pid);
                 drop(styles);
                 let [x, y, w, h, _] = place(doc, pid, &mut memo, &inline);
-                pseudos.entry((k as u32, kind)).or_insert_with(|| vec![(u32::MAX, [0f32; 4]); nv])[variant] = (row, [x, y, w, h]);
+                pseudos.entry((k as u32, kind)).or_insert_with(|| vec![(u32::MAX, [0f32; 4]); layouts])[layout] = (row, [x, y, w, h]);
             }
         }
         for &id in &roots {
@@ -1624,28 +1633,23 @@ fn one(d: &(String, String, Vec<String>, bool), net: &Arc<MemNet>, props: &[Long
         }
         root_texts
     };
-    // Paper has no dark mode and no motion.
-    let dark = !asked.print && (scheme || names_scheme(html.as_bytes()));
-    let motion = !asked.print && (reduce || names_motion(html.as_bytes()));
-    let mut dark_is_light = false;
     // What each light first screen shows, when stylesheets are to be split: the layout is the
     // one the critical rules are derived from.
     let mut shown_by = Vec::new();
     let mut paint: Option<([u32; 2], Vec<u8>)> = None;
     // Each width light, then dark: the dark styles are the same layout recoloured (unless the
     // stylesheets say otherwise), so only the change of width lays the page out again. The
-    // variants are captured in this order and stored in the order the answer gives them (each
-    // width light, then each width dark).
+    // layouts are captured in this order and stored in the variants' (each width light, then each
+    // width dark).
     let mut order: Vec<(usize, ColorScheme)> = Vec::new();
     for v in 0..viewports.len() {
         order.push((v, ColorScheme::Light));
         if dark { order.push((v, ColorScheme::Dark)); }
     }
-    let vp = viewports.len();
     let e = ids.len();
-    // Per variant slot: rows, boxes, paints and texts, filled out of order.
+    // Per layout: rows, boxes, paints and texts, filled out of order.
     type Captured = (Vec<u32>, Vec<f32>, Vec<u32>, Vec<RootText>);
-    let mut slots: Vec<Option<Captured>> = (0..2 * vp).map(|_| None).collect();
+    let mut captured: Vec<Option<Captured>> = (0..order.len()).map(|_| None).collect();
     for (v, scheme) in order {
         let [w, h] = viewports[v];
         let slot = if scheme == ColorScheme::Dark { vp + v } else { v };
@@ -1667,40 +1671,24 @@ fn one(d: &(String, String, Vec<String>, bool), net: &Arc<MemNet>, props: &[Long
         let dark_canvas = scheme == ColorScheme::Dark && canvas_is_dark(&doc);
         let laid = Laid { ids: &ids, parent: &parent, boxes: &b, paints: &p };
         crate::util::prof("grounds", || measure_grounds(&mut doc, laid, &mut t, w as f32, dark_canvas));
-        slots[slot] = Some((r, b, p, t));
+        captured[slot] = Some((r, b, p, t));
     }
-    if !dark {
-        // Dark is light: the same rows and boxes, without styling again.
-        for v in 0..vp { slots[vp + v] = slots[v].clone(); }
-        dark_is_light = true;
-    }
-    for (r, b, p, t) in slots.into_iter().flatten() {
+    for (r, b, p, t) in captured.into_iter().flatten() {
         rows.extend(r);
         boxes.extend(b);
         paints.extend(p);
         texts.push(t);
     }
-    // The last variant: the phone, light, asking for reduced motion; the first one where nothing
-    // mentions the preference.
+    // The last variant: the phone, light, asking for reduced motion.
     if motion {
         doc.set_viewport(Viewport::new(viewports[0][0], viewports[0][1], 1.0, ColorScheme::Light));
         doc.set_prefers_reduced_motion(true);
         doc.resolve(0.0);
-        let mut t = capture(&doc, &mut rows, &mut boxes, &mut paints, nv - 1);
+        let mut t = capture(&doc, &mut rows, &mut boxes, &mut paints, layouts - 1);
         let e = ids.len();
         let laid = Laid { ids: &ids, parent: &parent, boxes: &boxes[boxes.len() - 5 * e..], paints: &paints[paints.len() - e..] };
         measure_grounds(&mut doc, laid, &mut t, viewports[0][0] as f32, false);
         texts.push(t);
-    } else {
-        rows.extend_from_within(..ids.len());
-        boxes.extend_from_within(..5 * ids.len());
-        texts.push(texts[0].clone());
-        paints.extend_from_within(..ids.len());
-    }
-    // The variants copied above copy their pseudo-elements too.
-    for per in pseudos.values_mut() {
-        if dark_is_light { for v in 0..vp { per[vp + v] = per[v]; } }
-        if !motion { per[nv - 1] = per[0]; }
     }
     // Each animation used: whether it moves things, whether its first frame is invisible.
     let motion_props: Vec<PropertyDeclarationId> = MOTION.iter()
@@ -1734,7 +1722,7 @@ fn one(d: &(String, String, Vec<String>, bool), net: &Arc<MemNet>, props: &[Long
         let sources: Vec<(u32, u32, u32)> = f.sources.into_iter().map(|(l, u, h)| (l as u32, t.string(u), t.string(h))).collect();
         (f.owner, t.string(f.sheet), f.line, f.conditional as u32, t.string(f.family), t.string(f.display), t.string(f.range), sources)
     }).collect();
-    // What first families lack, gathered over every variant: per element, family and the font
+    // What first families lack, gathered over every layout: per element, family and the font
     // that drew instead, the characters once each, in order.
     let mut misses: Vec<((u32, String, String), String)> = Vec::new();
     for per in &texts {
@@ -1760,7 +1748,7 @@ fn one(d: &(String, String, Vec<String>, bool), net: &Arc<MemNet>, props: &[Long
         l
     };
     let out = Encoded {
-        elements: ids.len(), variants: variants(viewports.len()), props: props.len(),
+        elements: ids.len(), slots, layouts, props: props.len(),
         t, names, rows, boxes, paints, anims, custom, faces, lifted, pseudos, texts, misses,
     }.bytes();
     let served = crate::critical::Served { html, base, net: &split_net, sheets };
@@ -1831,7 +1819,10 @@ type FaceRow = (u32, u32, u32, u32, u32, u32, u32, Vec<(u32, u32, u32)>);
 /// One page's style model as the binary answer carries it (see `Style.read` on the OCaml side).
 struct Encoded {
     elements: usize,
-    variants: usize,
+    /// Which layout each variant is.
+    slots: Vec<u32>,
+    /// How many layouts the rows, boxes, paints, pseudo-elements and texts hold.
+    layouts: usize,
     props: usize,
     t: Interner,
     names: Vec<u32>,
@@ -1849,11 +1840,13 @@ struct Encoded {
 
 impl Encoded {
     fn bytes(self) -> Vec<u8> {
-        let Encoded { elements, variants, props, t, names, rows, boxes, paints, anims, custom, faces, lifted, pseudos, texts, misses } = self;
+        let Encoded { elements, slots, layouts, props, t, names, rows, boxes, paints, anims, custom, faces, lifted, pseudos, texts, misses } = self;
         let mut out = Vec::with_capacity(64 + 4 * (rows.len() * 5 + t.rows.len() * props));
         let u32s = |o: &mut Vec<u8>, v: u32| o.extend_from_slice(&v.to_le_bytes());
         u32s(&mut out, elements as u32);
-        u32s(&mut out, variants as u32);
+        u32s(&mut out, slots.len() as u32);
+        for s in slots { u32s(&mut out, s); }
+        u32s(&mut out, layouts as u32);
         u32s(&mut out, props as u32);
         u32s(&mut out, t.strings.len() as u32);
         for s in &t.strings { u32s(&mut out, s.len() as u32); out.extend_from_slice(s.as_bytes()); }
@@ -1875,7 +1868,7 @@ impl Encoded {
         // The elements :hover rules lift: how many, and the first in document order.
         u32s(&mut out, lifted.len() as u32);
         u32s(&mut out, lifted.first().copied().unwrap_or(u32::MAX));
-        // Pseudo-elements: owner, kind (0 ::before, 1 ::after), a row per variant, a box per variant.
+        // Pseudo-elements: owner, kind (0 ::before, 1 ::after), a row per layout, a box per layout.
         u32s(&mut out, pseudos.len() as u32);
         for ((owner, kind), per) in &pseudos {
             u32s(&mut out, *owner);

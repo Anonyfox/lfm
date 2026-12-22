@@ -174,7 +174,7 @@ let measure ~all c : contrast Ints.Tbl.t =
                                 (C.to_hex verdict.ground)
                           in
                           if all || ratio < need -. 0.005 then begin
-                            let key = (el * 8) + Styles.variant_index v in
+                            let key = (el * 8) + Styles.layout c v in
                             match Ints.Tbl.find_opt low key with
                             | Some x when x.ratio <= ratio -> ()
                             | _ -> Ints.Tbl.replace low key { ratio; said; need; variant = v; flat }
@@ -182,14 +182,12 @@ let measure ~all c : contrast Ints.Tbl.t =
                       | _ -> ()))
               t.runs)
           (Styles.texts c v))
-      Styles.all;
+      (Styles.variants c);
     low
   end
 
 let contrasts = Ctx.Fact.v "layout.contrasts" (measure ~all:true)
-
-let contrast_of c i v =
-  Ints.Tbl.find_opt (Ctx.Fact.get c contrasts) ((i * 8) + Styles.variant_index v)
+let contrast_of c i v = Ints.Tbl.find_opt (Ctx.Fact.get c contrasts) ((i * 8) + Styles.layout c v)
 
 let low_contrast =
   Ctx.Fact.v "layout.low-contrast" (fun c ->

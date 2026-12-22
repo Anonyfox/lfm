@@ -2988,6 +2988,17 @@ make. A page's independent documents run at once on the engines' pool. C1's 150-
 not met by this design on today's Blitz; the remaining levers are in the engine: a document forked
 with its styles and layout instead of loaded again, and stylesheets shared between a page's documents.
 
+How the engines are fed, since 2026-12-22:
+
+- **A layout is stored once.** The style answer holds each layout that can differ (each width light;
+  dark and reduced motion only where the page or a sheet names them) and says which one each variant is.
+  `Styles.variants` lists the distinct ones, so a check never measures the same page twice.
+- **What lfm lays out itself links its fonts and pictures**, and hands them over as files: megabytes of
+  `data:` text would be encoded, crawled through and decoded for every document. Only a page that must
+  stand alone (the previews of `lfm dev`, a paper's HTML edition) carries them inline.
+- **Reduced pictures are for checks alone.** `MemNet` shrinks a picture for a check's paint; a print or a
+  screenshot, which people see, asks for them `whole`.
+
 ### Development loop
 
 - `dune build` with the `fastdev` profile (no `-g`; fennec measured relinks about 7× faster), warnings

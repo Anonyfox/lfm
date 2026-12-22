@@ -133,11 +133,12 @@ let fidelity_check =
           let d = Ctx.dom c in
           let n = Dom.length d in
           let styled = Styles.available c in
+          let variants = Styles.variants c in
           let shown i =
             (not (Dom.in_template d i))
             && (not (Dom.closed d i))
             &&
-            if styled then List.exists (fun v -> Styles.rendered c v i) Styles.all
+            if styled then List.exists (fun v -> Styles.rendered c v i) variants
             else not (Dom.hidden d i)
           in
           let own_text i =
@@ -228,7 +229,7 @@ let fidelity_check =
                         visit Styles.Fill;
                         visit Styles.Stroke)
                     end)
-                  Styles.all
+                  variants
             done;
             if Hashtbl.length undeclared > 0 then begin
               let all =

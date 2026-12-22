@@ -17,12 +17,12 @@ let unquote s =
 let shown c =
   let d = Ctx.dom c in
   let n = Dom.length d in
-  let styled = Styles.available c in
+  let styled = Styles.available c and variants = Styles.variants c in
   let visible i =
     (not (Dom.in_template d i))
     && (not (Dom.closed d i))
     &&
-    if styled then List.exists (fun v -> Styles.rendered c v i) Styles.all else not (Dom.hidden d i)
+    if styled then List.exists (fun v -> Styles.rendered c v i) variants else not (Dom.hidden d i)
   in
   let seen = Hashtbl.create 16 and out = ref [] and canvases = ref 0 in
   let add key src el =

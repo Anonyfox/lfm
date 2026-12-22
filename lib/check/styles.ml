@@ -283,7 +283,16 @@ let variant_index = variant
 
 module S = Lfm_native.Style
 
-let variants c = if Ctx.paper c <> None then [ phone ] else all
+let layout c v =
+  match Ctx.styles c with Some d -> S.layout d ~variant:(variant v) | None -> variant v
+
+let variants c =
+  List.fold_left
+    (fun kept v -> if List.exists (fun k -> layout c k = layout c v) kept then kept else v :: kept)
+    []
+    (if Ctx.paper c <> None then [ phone ] else all)
+  |> List.rev
+
 let available c = Ctx.styles c <> None
 let script c = Option.bind (Ctx.styles c) S.script
 let animation c name = Option.bind (Ctx.styles c) (fun d -> S.animation d name)

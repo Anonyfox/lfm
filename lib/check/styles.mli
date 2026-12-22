@@ -86,7 +86,11 @@ val all : variant list
 val phone : variant
 
 val variants : Ctx.t -> variant list
-(** What the page is seen as: {!all} on screens; on paper, the paper alone. *)
+(** What the page is seen as, each {!layout} once: those of {!all} that can differ on screens; on
+    paper, the paper alone. *)
+
+val layout : Ctx.t -> variant -> int
+(** Which layout the variant shows, below 8: variants with the same one are the same page. *)
 
 val variant_index : variant -> int
 (** The engine's index of the variant: phone, tablet and desktop in light (0 to 2), in dark (3 to
