@@ -7,6 +7,20 @@ let leveled level =
       | Some (On s) -> Some { d with severity = s }
       | None -> Some d)
 
+(* What a server answers an error with (404.html, 500.html, error/index.html): no search engine
+   indexes it, whatever it says. *)
+let error_page file =
+  let base = Filename.basename file in
+  let stem =
+    if base = "index.html" || base = "page.html" then Filename.basename (Filename.dirname file)
+    else Filename.remove_extension base
+  in
+  stem = "error" || stem = "404"
+  || String.length stem = 3
+     && stem.[0] >= '4'
+     && stem.[0] <= '5'
+     && String.for_all (fun c -> c >= '0' && c <= '9') stem
+
 type offer = {
   key : string;
   sku : string;

@@ -191,8 +191,19 @@ let pipeline ?schedule ?preview ?profile ~par ~today (project : Discover.project
     (fun path c ->
       Option.iter (Hashtbl.replace days (Model.served ~base_url ~slash path)) (Updated.day c))
     own;
+  (* What the build itself says of a page, at the level its config gives the rule. An error of the
+     build (a template or script that does not compile) has nothing to ship and keeps its own. *)
+  let leveled ds =
+    List.concat_map
+      (fun (d : Diagnostic.t) ->
+        match d.location with
+        | Some l -> Lfm_check.Page.leveled (settings l.file).Settings.level [ d ]
+        | None -> [ d ])
+      ds
+  in
   let translation_findings =
-    Alternates.check ~report:in_scope loaded
+    leveled
+    @@ Alternates.check ~report:in_scope loaded
     @ Feed.check ~base:base_url ~report:in_scope ~loaded model.pages
   in
   let updated_findings, dated =
@@ -375,7 +386,8 @@ let pipeline ?schedule ?preview ?profile ~par ~today (project : Discover.project
         products
   in
   let link_findings =
-    Prof.stage "links" (fun () ->
+    leveled
+    @@ Prof.stage "links" (fun () ->
         check_links ~par ~base_url ~slash ~declared ~in_scope:selected ~whole_site
           ~mounted:(fun path ->
             let pre = Url.path base_url in
@@ -533,8 +545,8 @@ let pipeline ?schedule ?preview ?profile ~par ~today (project : Discover.project
       shipped verified
   in
   let each f = List.concat_map (fun (_, v) -> f v) verified in
-  let repairs = each (fun (v : Verified.t) -> v.repairs)
-  and compaction = each (fun v -> v.compaction) in
+  let repairs = leveled (each (fun (v : Verified.t) -> v.repairs))
+  and compaction = leveled (each (fun v -> v.compaction)) in
   let checked =
     settings_findings
     @ each (fun v -> v.findings)

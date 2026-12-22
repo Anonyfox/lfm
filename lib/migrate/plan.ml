@@ -417,6 +417,8 @@ let make root =
     in
     (* Templates are written in lfm fmt's canonical form, as compile expects them. *)
     let write path content =
+      (* Go's name for the attribute that says why a choice is deliberate. *)
+      let content = Text.replace_all content ~sub:"data-design-reason" ~by:"data-reason" in
       let content =
         if Filename.check_suffix path ".html" then
           match Lfm_tmpl.Canon.template ~file:path content with Ok t -> t | Error _ -> content
@@ -1052,6 +1054,20 @@ let make root =
       write (rel_join site_dir "AGENTS.md") Lfm_compile.Init.agents;
       write (rel_join site_dir "CLAUDE.md") "@AGENTS.md\n"
     end;
+    (* The folders lfm makes, in the .gitignore that covers them: the site's own, else the root's. *)
+    (let own = rel_join site_dir ".gitignore" in
+     let file = if Sys.file_exists (root / own) then own else ".gitignore" in
+     let text = Option.value ~default:"" (Fs.read (root / file)) in
+     let bare l =
+       let l = Option.value ~default:l (Text.drop_prefix ~prefix:"/" (String.trim l)) in
+       if String.ends_with ~suffix:"/" l then String.sub l 0 (String.length l - 1) else l
+     in
+     let has = List.map bare (String.split_on_char '\n' text) in
+     match List.filter (fun l -> not (List.mem (bare l) has)) (Lfm_compile.Init.ignored ~site) with
+     | [] -> ()
+     | missing ->
+         let gap = if text = "" || String.ends_with ~suffix:"\n" text then "" else "\n" in
+         write file (text ^ gap ^ String.concat "" (List.map (fun l -> l ^ "\n") missing)));
     (* What is not lfm's: top-level entries no page lies in. *)
     let lfm_dirs = List.map (fun (p, _, _, _, _) -> p.dir) page_outputs in
     let kept =
@@ -1209,3 +1225,26 @@ let%test "a linked input folder is never silently removed as empty" =
   Unix.mkdir (root / "shared") 0o700;
   Unix.symlink "../shared" (root / "a/data");
   has Migrate_rules.config (plan ())
+
+let%test
+    "a book's retired keys go with the migration, a deliberate choice keeps its reason, and git \
+     ignores what lfm makes" =
+  with_pages @@ fun root _ plan ->
+  let w rel s = Fs.write_atomic (root / rel) s in
+  w "lfm.json"
+    {|{"schemaVersion":1,"title":"T","url":"https://c.dev/","language":"en","description":"D","deliverables":{"book":{"kind":"fiction","author":"A","paper":"cream","formats":["epub"],"isbn":{"ebook":"978-1"}}}}|};
+  w "index.html.tmpl"
+    {|<html><body><p data-design-reason="the brand's own mark">{{.title}}</p></body></html>|};
+  w "deliverables/book/concept.md" "# Book: X\n\n## Reader\nA.\n";
+  w ".gitignore" "node_modules/\n/output";
+  let p = plan () in
+  let written f = Option.value ~default:"" (List.assoc_opt f p.writes) in
+  let says s =
+    List.exists (fun (d : Diagnostic.t) -> Text.contains (d.message ^ d.fix) s) p.findings
+  in
+  errors p = 0
+  && says "Kind: fiction" && says "ebook 978-1"
+  && (not (Text.contains (written "lfm.json") "cream"))
+  && Text.contains (written "page.html") "data-reason=\"the brand's own mark\""
+  && written ".gitignore"
+     = "node_modules/\n/output\noutput.next/\noutput.old/\ndistribution/\n.lfm/\n"

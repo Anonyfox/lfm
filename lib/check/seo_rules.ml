@@ -33,7 +33,7 @@ let indexability =
       "Warns for noindex, none or nofollow in a robots, googlebot or bingbot meta tag or an \
        X-Robots-Tag header. A public page that cannot be indexed gets no search traffic, and \
        nofollow hides the pages it links to. Remove the directive from public pages; keep it, and \
-       turn this rule off, on private or test pages."
+       turn this rule off, on private or test pages. An error page (404.html) may say noindex."
 
 let snippets =
   Rule.define "seo.snippets" ~severity:Severity.Warning
@@ -306,7 +306,7 @@ let robots_check =
                    (String.map (fun ch -> if ch = ',' || space ch then ' ' else ch) lc))
             in
             let has w = List.mem w words in
-            if has "noindex" || has "none" then
+            if (has "noindex" || has "none") && not (Page.error_page (Ctx.page c).file) then
               report indexability "The page asks search engines not to index it."
                 "Remove noindex for a public page; keep it for private or test pages and turn this \
                  rule off there.";
@@ -591,6 +591,16 @@ let%fixture says ?url ?robots_header s rule part =
 
 let%fixture good =
   {|<!doctype html><html lang="de-AT"><head><title>T</title><meta name="description" content="D"><link rel="canonical" href="https://x.dev/a/"><meta property="og:title" content="T"><meta property="og:type" content="website"><meta property="og:url" content="https://x.dev/a/"><meta property="og:image" content="https://x.dev/a.png"></head><body><svg><title>icon</title></svg><main><h1>T</h1><p>Text.</p></main>|}
+
+let%test "an error page may say noindex; a page beside it may not" =
+  let robots file =
+    let page = Probe.page (good ^ "<meta name=robots content=noindex>") in
+    Engine.run (Engine.plan checks) { page with file }
+    |> List.filter (fun (x : Diagnostic.t) -> x.rule = Rule.id indexability)
+  in
+  robots "404.html" = []
+  && robots "out/500/index.html" = []
+  && List.length (robots "404-tips.html") = 1
 
 let%test "a page with its title, description, language and canonical reports nothing" =
   found ~url:"https://x.dev/a/" good = [] && found ~url:"https://X.dev:443/a/" good = []

@@ -168,18 +168,6 @@ let t_meta = Tag.v "meta"
 let t_title = Tag.v "title"
 let rec in_head d i = i >= 0 && (Dom.is d i t_head || in_head d (Dom.parent d i))
 
-let error_page file =
-  let base = Filename.basename file in
-  let stem =
-    if base = "index.html" || base = "page.html" then Filename.basename (Filename.dirname file)
-    else Filename.remove_extension base
-  in
-  stem = "error" || stem = "404"
-  || String.length stem = 3
-     && stem.[0] >= '4'
-     && stem.[0] <= '5'
-     && String.for_all (fun c -> c >= '0' && c <= '9') stem
-
 let prose c =
   let _, _, p = copy_summary c in
   p
@@ -296,7 +284,7 @@ let summarize c =
        done;
        !n);
     levels = List.map (fun r -> (Rule.id r, page.level (Rule.id r))) site_rules;
-    indexable = (not robots) && not (error_page page.file);
+    indexable = (not robots) && not (Page.error_page page.file);
     title;
     description;
     canonical;

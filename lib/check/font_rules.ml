@@ -471,3 +471,17 @@ let%test
   with
   | [ m ] -> Text.contains m "F has no glyph for \xe2\x86\x97"
   | _ -> false
+
+let%test
+    "glyphs: a list or summary marker set inside the text is the browser's; the same character \
+     written by the author is the page's [budget 300ms: two pages styled with a real font]" =
+  let font = Option.get (in_tree (fun () -> Fs.read "testdata/atkinson-hyperlegible-next.woff2")) in
+  let files = [ { Lfm_native.Style.url = "https://x.dev/p/a.woff2"; data = font } ] in
+  let page summary =
+    found ~rule:"layout.glyphs" ~files
+      (Printf.sprintf
+         "<style>@font-face{font-family:Atk;src:url(a.woff2)}body{font-family:Atk,serif}li{list-style-position:inside}</style><details><summary>%s</summary><p>Text</p></details><ul><li>One</li></ul>"
+         summary)
+  in
+  page "More" = []
+  && match page "\xe2\x96\xb8 More" with [ m ] -> Text.contains m "\xe2\x96\xb8" | _ -> false

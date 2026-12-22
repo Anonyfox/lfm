@@ -27,6 +27,7 @@ val empty : result
 val bundle :
   minify:bool ->
   splitting:bool ->
+  ?public:string ->
   outdir:string ->
   root:string ->
   ?modules:entry list ->
@@ -34,4 +35,7 @@ val bundle :
   (result, string) Stdlib.result
 (** esbuild: every page's JS in one build. With [splitting], code shared by entries becomes chunks
     emitted once. [modules] are served from memory like entries (rendered templates) but are not
-    entry points. A file outside [root] (the site), followed symlinks included, is not read. *)
+    entry points. An image, font, media file or PDF a script imports is its URL there: an output of
+    its own under [public] (["/_assets/"]), among the imports of what holds the URL, or a [data:]
+    URL without [public]. A file outside [root] (the site), followed symlinks included, is not read.
+*)

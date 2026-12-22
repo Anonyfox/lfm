@@ -1724,7 +1724,7 @@ Errors for a link that cannot work as written: an empty href, or a protocol-rela
 
 Every link to the site leads to one of its pages.
 
-Errors for a link to a path under the site that is no page of it. Visitors would get a 404. Link to an existing page (the message suggests the nearest), or create it with lfm init.
+Errors for a link to a path under the site that is no page of it. Visitors would get a 404. Link to an existing page (the message suggests the nearest), or create it with lfm init. A path another server or build answers on the same host belongs under mounts in lfm-root.json.
 
 ## migrate
 
@@ -2206,7 +2206,7 @@ Warns when a page's <link rel="alternate" hreflang> links break the rules search
 
 No robots directive keeps the page out of search or stops crawlers following its links.
 
-Warns for noindex, none or nofollow in a robots, googlebot or bingbot meta tag or an X-Robots-Tag header. A public page that cannot be indexed gets no search traffic, and nofollow hides the pages it links to. Remove the directive from public pages; keep it, and turn this rule off, on private or test pages.
+Warns for noindex, none or nofollow in a robots, googlebot or bingbot meta tag or an X-Robots-Tag header. A public page that cannot be indexed gets no search traffic, and nofollow hides the pages it links to. Remove the directive from public pages; keep it, and turn this rule off, on private or test pages. An error page (404.html) may say noindex.
 
 ### `seo.lastmod` (warn)
 

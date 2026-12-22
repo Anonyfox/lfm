@@ -18,7 +18,8 @@ let audits : audit list =
         let meta = List.exists (fun i -> Text.one_of (lower (attr d i "name")) [ "robots"; "googlebot" ]
             && (Text.contains (lower (attr d i "content")) "noindex" || Text.contains (lower (attr d i "content")) "none")) (named c "meta") in
         let header = List.exists (fun h -> Text.contains (String.lowercase_ascii h) "noindex") (Page.header (Ctx.page c) "x-robots-tag") in
-        if meta || header then Fail [ (None, "noindex") ] else Pass);
+        if Page.error_page (Ctx.page c).file then Na
+        else if meta || header then Fail [ (None, "noindex") ] else Pass);
     a "document-title" 1. "Document has a <title> element" "Give the page a <title>." (fun c ->
         let d = Ctx.dom c in
         match named c "title" with t :: _ when String.trim (Dom.text d t) <> "" -> Pass | _ -> Fail [ (None, "no title") ]);

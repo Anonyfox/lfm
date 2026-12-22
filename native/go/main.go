@@ -10,12 +10,16 @@ package main
 import "C"
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"runtime/debug"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -67,6 +71,9 @@ type request struct {
 	Splitting bool    `json:"splitting"`
 	Outdir    string  `json:"outdir"`
 	Root      string  `json:"root"` // no file outside it is read
+	// Where the outputs are served ("/_assets/"), which an imported asset's URL starts with; "" puts
+	// assets into the code as data: URLs.
+	Public string `json:"public"`
 }
 
 // A problem, named as the Rust engines name it: file "" and line 0 when esbuild knows no location.
@@ -126,6 +133,25 @@ func loader(s string) api.Loader {
 	return api.LoaderJS
 }
 
+// The files a script imports for their URL: images, fonts, media and documents.
+var assetFile = regexp.MustCompile(`(?i)\.(avif|gif|ico|jpe?g|png|svg|webp|otf|ttf|woff2?|m4a|mp3|mp4|ogg|wav|webm|pdf|wasm)$`)
+
+// An asset's name among the outputs: a URL-safe stem and the hash of its bytes.
+func assetName(path, data string) string {
+	ext := filepath.Ext(path)
+	stem := strings.Trim(notSafe.ReplaceAllString(strings.ToLower(strings.TrimSuffix(filepath.Base(path), ext)), "-"), "-")
+	if len(stem) > 40 {
+		stem = stem[:40]
+	}
+	if stem == "" {
+		stem = "file"
+	}
+	sum := sha256.Sum256([]byte(data))
+	return fmt.Sprintf("%s-%x%s", stem, sum[:5], strings.ToLower(ext))
+}
+
+var notSafe = regexp.MustCompile(`[^a-z0-9]+`)
+
 // Bundle every page's JS in one build: shared code becomes chunks emitted once (code splitting).
 //
 //export lfm_js_bundle
@@ -172,6 +198,7 @@ func bundle(r request) response {
 	cwd := r.Cwd
 	var guard sync.Mutex
 	pending := map[string]bool{}
+	assets := map[string]output{}
 	lookup := func(path string) (string, bool) {
 		if item, ok := r.Resources[path]; ok {
 			return item.text, item.Data != nil
@@ -250,6 +277,23 @@ func bundle(r request) response {
 			})
 			b.OnLoad(api.OnLoadOptions{Filter: ".*"}, func(a api.OnLoadArgs) (api.OnLoadResult, error) {
 				e, ok := byPath[a.Path]
+				if !ok && a.Namespace == "file" && assetFile.MatchString(a.Path) {
+					data, found := lookup(a.Path)
+					if !found {
+						// Asked for: this build is run again with it, or esbuild says it is missing.
+						return api.OnLoadResult{}, nil
+					}
+					if r.Public == "" {
+						return api.OnLoadResult{Contents: &data, Loader: api.LoaderDataURL}, nil
+					}
+					name := assetName(a.Path, data)
+					guard.Lock()
+					assets[a.Path] = output{Path: name, code: []byte(data)}
+					guard.Unlock()
+					url, _ := json.Marshal(r.Public + name)
+					code := "export default " + string(url)
+					return api.OnLoadResult{Contents: &code, Loader: api.LoaderJS}, nil
+				}
 				if !ok {
 					return api.OnLoadResult{}, nil
 				}
@@ -311,6 +355,9 @@ func bundle(r request) response {
 		Inputs  map[string]struct{} `json:"inputs"`
 		Outputs map[string]struct {
 			EntryPoint string `json:"entryPoint"`
+			Inputs     map[string]struct {
+				BytesInOutput int `json:"bytesInOutput"`
+			} `json:"inputs"`
 			Imports    []struct {
 				Path     string `json:"path"`
 				Kind     string `json:"kind"`
@@ -343,6 +390,7 @@ func bundle(r request) response {
 		}
 	}
 	sort.Strings(resp.Inputs)
+	placed := map[string]output{}
 	for out, m := range meta.Outputs {
 		o := rel(out)
 		if m.EntryPoint != "" {
@@ -354,12 +402,26 @@ func bundle(r request) response {
 				resp.Entries[e.ID] = o
 			}
 		}
+		// The assets whose URLs its code holds; one that tree shaking dropped does not ship.
+		for _, in := range slices.Sorted(maps.Keys(m.Inputs)) {
+			used, abs := m.Inputs[in], in
+			if !filepath.IsAbs(in) {
+				abs = filepath.Join(cwd, in)
+			}
+			if a, ok := assets[abs]; ok && used.BytesInOutput > 0 {
+				resp.Imports[o] = append(resp.Imports[o], a.Path)
+				placed[a.Path] = a
+			}
+		}
 		// Static and dynamic imports of other outputs: everything an entry can load must ship.
 		for _, im := range m.Imports {
 			if (im.Kind == "import-statement" || im.Kind == "dynamic-import") && !im.External {
 				resp.Imports[o] = append(resp.Imports[o], rel(im.Path))
 			}
 		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(placed)) {
+		resp.Outputs = append(resp.Outputs, placed[name])
 	}
 	return resp
 }

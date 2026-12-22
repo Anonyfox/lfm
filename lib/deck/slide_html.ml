@@ -339,7 +339,7 @@ let slide ?(mark = ignore) c b (s : Slide.t) =
       bar d.bar;
       box ~cls:"ttl" ~anchor:"b" Title d.title_box d.head d.head_line (para s.title);
       let blocks ?quiz size (x : D.box) bs () =
-        text ?quiz c b ~size ~width:(x.w -. (2. *. d.pad)) bs
+        text ?quiz c b ~size ~width:(Float.fma (-2.) d.pad x.w) bs
       in
       (match s.layout with
       | Two ->

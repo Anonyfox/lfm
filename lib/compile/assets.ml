@@ -120,7 +120,7 @@ type owner = Component of string | Page of string
 (* Something placed in a page: a stylesheet or the page's script with the chunks it imports. *)
 type kind =
   | Style of string  (** its file name *)
-  | Script of string * string list  (** output, chunks *)
+  | Script of string * string list  (** output, the chunks and assets it loads *)
 
 type item = { shared : bool; code : string; kind : kind }
 
@@ -130,10 +130,10 @@ let bundles = Stage.create ()
 
 (* esbuild splits chunks across entries. Keep the whole answer together. Besides the files it
    loaded, a new sibling can win extension resolution, and a package manifest can redirect it. *)
-let bundle ~splitting ~outdir ~root ~modules entries =
+let bundle ~splitting ~public ~outdir ~root ~modules entries =
   let keep = function Ok (r : N.Js.result) -> r.errors = [] | Error _ -> false in
-  Stage.get ~keep bundles root (splitting, outdir, modules, entries) @@ fun () ->
-  N.Js.bundle ~minify:true ~splitting ~outdir ~root ~modules entries
+  Stage.get ~keep bundles root (splitting, public, outdir, modules, entries) @@ fun () ->
+  N.Js.bundle ~minify:true ~splitting ~public ~outdir ~root ~modules entries
 
 (* ── Assembly, stage by stage: each stage returns its findings ── *)
 
@@ -335,7 +335,7 @@ let sheet_codes css (media_css : (string * string) list) =
 let js_entries = Stage.create ()
 
 (* One esbuild call: an entry per page importing its components' scripts and its own. *)
-let bundle_js ~mode ~outdir ~bounds comp_js per_page =
+let bundle_js ~mode ~asset_url ~outdir ~bounds comp_js per_page =
   let entries =
     List.filter_map
       (fun (p, _, own, _, _) ->
@@ -373,6 +373,7 @@ let bundle_js ~mode ~outdir ~bounds comp_js per_page =
   match
     Prof.stage "  js" (fun () ->
         bundle ~splitting:(mode <> Bundling.Compact)
+          ~public:(if mode = Bundling.Compact then "" else asset_url "")
           ~outdir:(Filename.concat outdir Output.assets)
           ~root:bounds ~modules entries)
   with
@@ -493,7 +494,10 @@ let place pl p =
     | Some out -> (
         let chunks = reachable pl out in
         match Hashtbl.find_opt pl.js_code out with
-        | Some code -> [ { shared = chunks <> []; code; kind = Script (out, chunks) } ]
+        | Some code ->
+            (* An image or font a script imports is named by its URL, wherever the script is. *)
+            let shared = List.exists (String.ends_with ~suffix:".js") chunks in
+            [ { shared; code; kind = Script (out, chunks) } ]
         | None -> [])
   in
   (* A stylesheet or script that compiles to nothing (only comments) ships nothing. *)
@@ -625,7 +629,7 @@ let assemble ?(par = Lfm_par.sequential) ~(mode : Bundling.mode) ~root ~outdir ~
                })
              pages)
           (List.concat_map (fun (_, (r : N.Css.result)) -> r.urls) css))
-      (fun () -> bundle_js ~mode ~outdir ~bounds comp_js per_page)
+      (fun () -> bundle_js ~mode ~asset_url ~outdir ~bounds comp_js per_page)
   in
   add media.findings;
   let sheet_code = sheet_codes css media.css in

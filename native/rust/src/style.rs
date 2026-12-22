@@ -751,6 +751,12 @@ type Clusters = (Vec<(u16, std::ops::Range<usize>)>, usize);
 fn walk_root(doc: &BaseDocument, root_id: NodeId, text: &str, layout: &parley::Layout<blitz_dom::node::TextBrush>, shape: Vec<(u32, u32, u32, u32)>, owner: &dyn Fn(NodeId) -> u32, ink: bool) -> RootLocal {
     let mut misses: Vec<(u32, String, String, String)> = Vec::new();
     use parley::PositionedLayoutItem;
+    // A bullet or disclosure triangle set inside the text (a `<summary>`'s) is the browser's, in its
+    // own marker font: its bytes, first in the root, are no text of the page's.
+    let marker = doc.get_node(root_id).and_then(|n| n.element_data()).and_then(|el| el.list_item_data.as_deref()).map_or(0, |item| match item {
+        blitz_dom::node::ListItemLayout { marker: blitz_dom::node::Marker::Char(c), position: blitz_dom::node::ListItemLayoutPosition::Inside, .. } => c.len_utf8(),
+        _ => 0,
+    });
     // Each inline element's box on each line: the union of its fragments there.
     let mut spans: HashMap<(NodeId, u32), [f64; 4]> = HashMap::default();
     let cb = blitz_dom::lfm_inline::containing_width(doc, root_id);
@@ -819,7 +825,7 @@ fn walk_root(doc: &BaseDocument, root_id: NodeId, text: &str, layout: &parley::L
                                 _ => None,
                             })
                         });
-                        if let Some(first) = first.filter(|f| blitz_dom::lfm_fonts::shipped(f)) {
+                        if let Some(first) = first.filter(|f| s >= marker && blitz_dom::lfm_fonts::shipped(f)) {
                             let font = run.run().font();
                             let used = blitz_dom::lfm_fonts::family_of_blob(font.data.id());
                             let visible = |c: &char| !c.is_whitespace() && !c.is_control() && *c != '\u{FFFC}' && !default_ignorable(*c);

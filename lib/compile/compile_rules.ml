@@ -297,7 +297,9 @@ let links_unknown =
   Rule.define "links.unknown" "Every link to the site leads to one of its pages."
     ~help:
       "Errors for a link to a path under the site that is no page of it. Visitors would get a 404. \
-       Link to an existing page (the message suggests the nearest), or create it with lfm init."
+       Link to an existing page (the message suggests the nearest), or create it with lfm init. A \
+       path another server or build answers on the same host belongs under mounts in \
+       lfm-root.json."
 
 (* Go lfm's IDs of the release run and of what the compile now does itself (design section 6). *)
 let () =

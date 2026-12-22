@@ -6,8 +6,12 @@ type t = {
   next : string;
 }
 
+(* The shape of --json: raised when a field changes its meaning or goes, not when one is added. *)
+let schema_version = 1
+
 (* The fields every report has; a command's data sits beside them and may not shadow one. *)
-let own_fields = [ "command"; "headline"; "errors"; "warnings"; "findings"; "next" ]
+let own_fields =
+  [ "schemaVersion"; "command"; "headline"; "errors"; "warnings"; "findings"; "next" ]
 
 let make ?headline ?(findings = []) ?(data = []) ~next command =
   (match List.find_opt (fun (k, _) -> List.mem k own_fields) data with
@@ -25,6 +29,7 @@ let exit_code ~strict_warnings r =
 let to_json r : Json.t =
   `Assoc
     ([
+       ("schemaVersion", `Int schema_version);
        ("command", `String r.command);
        ("headline", match r.headline with None -> `Null | Some h -> `String h);
        ("errors", `Int (errors r));
@@ -43,7 +48,16 @@ let%test "data sits between the findings and the next step" =
   match to_json (make "version" ~data:[ ("version", `String "1") ] ~next:"n") with
   | `Assoc l ->
       List.map fst l
-      = [ "command"; "headline"; "errors"; "warnings"; "findings"; "version"; "next" ]
+      = [
+          "schemaVersion";
+          "command";
+          "headline";
+          "errors";
+          "warnings";
+          "findings";
+          "version";
+          "next";
+        ]
   | _ -> false
 
 let%test "data cannot shadow the report's own fields" =

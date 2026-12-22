@@ -14,3 +14,7 @@ val page_html : string
 
 val agents : string
 (** The AGENTS.md lfm init writes once per site root or standalone page. *)
+
+val ignored : site:bool -> string list
+(** The lines of the [.gitignore] lfm init writes: the folders lfm makes, in a site or beside a
+    standalone page. *)

@@ -12,6 +12,10 @@ val leveled :
     findings made outside the page's checks (its brief, its deliverables), as the catalogue applies
     levels to the checks' own. *)
 
+val error_page : string -> bool
+(** A file a server answers an error with ([404.html], [500/index.html], [error.html]): never
+    indexed, so no rule asks it to be. *)
+
 type offer = {
   key : string;  (** Its name under [offers]. *)
   sku : string;

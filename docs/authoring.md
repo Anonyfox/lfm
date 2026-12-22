@@ -80,6 +80,7 @@ only what differs, and `lfm compile --profile preview` builds it into `output-pr
 - Fifteen filters (`lower upper trim replace length first last join reverse sort selectattr
   rejectattr map items tojson`); arithmetic is `+ - * %`, and `~` joins text.
 - `page.css` and `page.js` are templates too: in a script, `{{ page.plans }}` prints a JSON literal.
+  A script's `import hero from "./hero.webp"` is the shipped file's URL (images, fonts, media, PDF).
 - `{% raw %}…{% endraw %}` keeps literal braces; between elements it ships its markup byte for byte,
   for a third-party embed that must stay exact. lfm still checks it and repairs nothing in it.
 - `site` holds the site's config and `site.pages` every page; `page.path`, `page.parent`,

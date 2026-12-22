@@ -46,14 +46,21 @@ let hook (h : Harness.t) =
     else if h.live then Hooked_now
     else Hooked_next_session
 
+(* LFM_NO_ATTACH=1 (install.sh's too): the user's agents are hooked by lfm agent attach alone. *)
+let opted_out () = Sys.getenv_opt "LFM_NO_ATTACH" = Some "1"
+
 (* The harnesses lfm runs inside, each hooked. *)
-let hook_here () =
-  List.filter_map
-    (fun (h : Harness.t) -> if h.detect () then Some (h, hook h) else None)
-    Registry.all
+let hook_here ?(opted_out = opted_out ()) () =
+  if opted_out then []
+  else
+    List.filter_map
+      (fun (h : Harness.t) -> if h.detect () then Some (h, hook h) else None)
+      Registry.all
 
 (* The harnesses lfm runs inside that have no lfm hooks. *)
-let unhooked () = List.filter (fun (h : Harness.t) -> h.detect () && not (h.status ())) Registry.all
+let unhooked () =
+  if opted_out () then []
+  else List.filter (fun (h : Harness.t) -> h.detect () && not (h.status ())) Registry.all
 
 (* ── The self-test: each adapter, end to end, offline ── *)
 
@@ -225,3 +232,6 @@ let%test "a post-only install acquires the pre-tool hook without losing the user
   let config = Fs.read_exn file in
   Text.contains config "PreToolUse" && Text.contains config " --pre "
   && Text.contains config "theirs"
+
+let%test "opted out, no harness is hooked and no config is written" =
+  in_home "optout" (fun home -> hook_here ~opted_out:true () = [] && Fs.entries home = [])

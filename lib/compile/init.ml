@@ -107,6 +107,14 @@ let json fields =
 let strings = List.map (fun (k, v) -> (k, `String v))
 let finding file message fix = Rule.at Compile_rules.init file message ~fix
 
+(* What lfm makes and git should not keep. *)
+let ignored ~site =
+  let out = if site then "_" else "" in
+  List.map (fun d -> out ^ d) [ "output/"; "output.next/"; "output.old/"; "distribution/" ]
+  @ [ ".lfm/" ]
+
+let lines l = String.concat "" (List.map (fun s -> s ^ "\n") l)
+
 let plan ~site dir =
   let dir =
     if String.length dir > 1 && dir.[String.length dir - 1] = '/' then
@@ -132,7 +140,7 @@ let plan ~site dir =
           ("_shared/share.svg", share_svg);
           ("AGENTS.md", agents);
           ("CLAUDE.md", "@AGENTS.md\n");
-          (".gitignore", "_output/\n_output.next/\n_output.old/\n_distribution/\n.lfm/\n");
+          (".gitignore", lines (ignored ~site:true));
           ( "index/lfm.json",
             json
               (strings
@@ -177,7 +185,7 @@ let plan ~site dir =
           ("share.svg", share_svg);
           ("AGENTS.md", agents);
           ("CLAUDE.md", "@AGENTS.md\n");
-          (".gitignore", "output/\noutput.next/\noutput.old/\ndistribution/\n.lfm/\n");
+          (".gitignore", lines (ignored ~site:false));
         ]
         @ research title,
         `Standalone )

@@ -348,7 +348,12 @@ let root_of path written =
   in
   let found root = List.length (List.filter (fun p -> Sys.file_exists (root ^ p)) rooted) in
   let dir = Filename.dirname path in
-  if rooted = [] then dir
+  if rooted = [] then
+    (* Nothing to resolve: the folder with what only a site's root holds, else the page's own. *)
+    let root d =
+      List.exists (fun f -> Sys.file_exists (Filename.concat d f)) [ "robots.txt"; "sitemap.xml" ]
+    in
+    Option.value ~default:dir (List.find_opt root (candidates dir 7))
   else
     fst
       (List.fold_left
@@ -362,11 +367,12 @@ let size p = try (Unix.stat p).st_size with Unix.Unix_error _ -> -1
 
 let page_bytes ?origin ?(name = "") ~path bytes =
   let path = Fs.absolute path in
-  let name = if name = "" then Filename.basename path else name in
   let root = root_of path (written bytes) in
   let base = match origin with Some o -> with_slash o | None -> "https://lfm.invalid/" in
   let base_h = Result.to_option (Href.parse base) in
   let rel = Fs.relative ~base:root path in
+  (* As a check of the whole folder names it. *)
+  let name = if name = "" then rel else name in
   (* Each segment percent-encoded: a file name with a space or a "#" is still one URL. *)
   let served =
     base
@@ -677,3 +683,20 @@ let%test "a built folder: pages served where their files are, the origin from th
            (fun (d : Diagnostic.t) -> Rule_id.to_string d.rule = "seo.duplicates")
            findings
   | Error _ -> false
+
+let%test "one page of a site is named as a check of the whole folder names it" =
+  Lfm_testkit.with_temp_dir "lfm-named" @@ fun root ->
+  let w rel s = Fs.write_atomic (Filename.concat root rel) s in
+  let name rel =
+    match page_file (Filename.concat root rel) with
+    | Ok s -> List.map (fun (p : page) -> p.file) s.pages
+    | Error _ -> []
+  in
+  w "out/a/index.html" "<title>a</title><link rel=stylesheet href=/css/s.css>";
+  w "out/b/c/index.html" "<title>c</title>";
+  let alone = name "out/b/c/index.html" in
+  w "out/css/s.css" "a{}";
+  w "out/sitemap.xml" "<urlset/>";
+  alone = [ "index.html" ]
+  && name "out/a/index.html" = [ "a/index.html" ]
+  && name "out/b/c/index.html" = [ "b/c/index.html" ]

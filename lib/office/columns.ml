@@ -105,7 +105,7 @@ let shares f ~size ~head_size ~pad ~width (t : M.table) =
   let line = Array.map (fun x -> Float.max x 6. +. 3.) line in
   let total = Array.fold_left ( +. ) 0. line in
   let share = Array.map (fun x -> x /. total) line in
-  let need = Array.map (fun w -> ((w *. slack) +. (2. *. pad)) /. width) need in
+  let need = Array.map (fun w -> Float.fma w slack (2. *. pad) /. width) need in
   let fits = ref true in
   Array.iteri (fun i s -> if s < need.(i) then fits := false) share;
   Array.to_list (if !fits then share else fit share need)

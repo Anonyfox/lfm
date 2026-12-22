@@ -50,7 +50,7 @@ one (research, concept, links declared in config) are listed as skipped, with wh
 | `--lang TAG` | The language of a text file, as a BCP 47 tag. |
 | `--intensity LEVEL` | Judge pages at restrained, balanced or immersive; by default their source's, else none. |
 | `--strict-warnings` | Exit 1 while any warning remains. |
-| `--json` | The report as one object: `findings`, each page's errors and warnings under `verdicts`, the `source` it was paired with, `lighthouse`, `skipped` (rules that could not run, and why) and `next`. |
+| `--json` | The report as one object: `schemaVersion`, `findings` (each file named from the site's root), each page's errors and warnings under `verdicts`, the `source` it was paired with, `lighthouse`, `skipped` (rules that could not run, and why) and `next`. |
 
 Exit codes: 0 no errors, 1 errors (or warnings with `--strict-warnings`), 2 a command-line mistake,
 3 lfm itself failed.

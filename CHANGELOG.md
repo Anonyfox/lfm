@@ -1,5 +1,14 @@
 Notable changes per release. Older releases: https://github.com/Anonyfox/lfm/releases.
 
+## Unreleased
+
+- `rules` in the config now reaches what the build itself says of a page: `links.*`, `seo.updated`, `images.sizes`, feeds and language versions follow `off`, `warn` and `error`, where every link finding stayed an error before. The `links.unknown` fix also names `mounts`, which declares the paths of a host lfm does not build.
+- A script may import an image, font, media file or PDF again: `import hero from './hero.webp'` is its URL, and the file ships under `_assets/` (a `data:` URL with `assets: "compact"`).
+- `LFM_NO_ATTACH=1` also keeps `lfm init` and `lfm skills install` from hooking the agent they run in; only `lfm agent attach` does then.
+- `lfm check`: an error page (`404.html`) may say `noindex`; one page checked alone is named from its site's root (`a/index.html`), as a check of the whole folder names it; `layout.glyphs` no longer reports the browser's own list and `<summary>` markers.
+- Every `--json` report starts with `schemaVersion` (1), raised when a field changes its meaning or goes.
+- `lfm migrate`: a book's `kind`, `paper`, `formats` and `isbn` go with the migration instead of stopping it, and its advice names fiction as fiction; `data-design-reason` becomes `data-reason`; `.gitignore` gets the folders lfm makes; links to files now served from `_assets/` no longer count as a different page.
+
 ## 0.3.1 (2026-12-22)
 
 - Table columns in documents and decks are never narrower than their longest word: a column of single words, such as "gebraucht" beside a price, no longer runs into the next one. Widths now come from the letters of the Look's fonts, tabular figures included, in the PDF, the `.docx` and the `.pptx` alike; a word wider than the table can give wraps inside its cell. Tables that fitted keep their widths. Where a column grows, its neighbours wrap sooner, so a document's page count can change: check pages your sales copy or `pages:` names.

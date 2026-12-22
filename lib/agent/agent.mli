@@ -13,15 +13,16 @@ type here =
   | Hooked_next_session  (** Hooked now; the harness reads hooks when a session starts. *)
   | Refused of string  (** Its config could not be written (a sandbox), and why. *)
 
-val hook_here : unit -> (Harness.t * here) list
-(** The harnesses lfm runs inside ({!Harness.t.detect}), hooked when they are not yet. *)
+val hook_here : ?opted_out:bool -> unit -> (Harness.t * here) list
+(** The harnesses lfm runs inside ({!Harness.t.detect}), hooked when they are not yet; none when
+    [LFM_NO_ATTACH=1] opts out ([opted_out]), which leaves hooking to {!attach}. *)
 
 val here_message : Harness.t -> here -> string
 (** One line for the agent: what the hooks do in this session, and what to do instead when they
     cannot. *)
 
 val unhooked : unit -> Harness.t list
-(** The harnesses lfm runs inside that have no lfm hooks. *)
+(** The harnesses lfm runs inside that have no lfm hooks; none when [LFM_NO_ATTACH=1] opts out. *)
 
 type status = { harness : Harness.t; on_machine : bool; hooked : bool; works : bool }
 

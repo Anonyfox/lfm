@@ -723,12 +723,39 @@ let book ~dir cfg =
         [ "kind"; "formats"; "paper"; "isbn" ]
       @ if go_key "sell" then [] else [ ("sell", `String "page") ]
     in
-    let kind = Option.value ~default:"nonfiction" (Option.bind cfg (str "kind")) in
+    (* Go's default was nonfiction; its fiction concept has sections of its own, which say so when
+       the key is already gone. *)
+    let story =
+      Option.fold ~none:false concept ~some:(fun c ->
+          List.exists
+            (fun l -> List.mem (String.trim l) [ "## Premise"; "## Cast"; "## World" ])
+            (String.split_on_char '\n' c))
+    in
+    let kind =
+      match Option.bind cfg (str "kind") with
+      | Some k -> k
+      | None -> if story then "fiction" else "nonfiction"
+    in
+    let isbns =
+      match Option.bind cfg (member "isbn") with
+      | Some (`Assoc l) ->
+          List.filter_map
+            (function k, `String v when String.trim v <> "" -> Some (k ^ " " ^ v) | _ -> None)
+            l
+      | _ -> []
+    in
     {
       ops = cover_ops @ listing_ops @ fonts_ops;
       config = (if cfg = None then [] else [ ("book", `Assoc config) ]);
       findings =
         (cover_findings @ listing_findings @ fonts_findings
+        @ (if isbns = [] then []
+           else
+             [
+               note R.deliverable "lfm.json"
+                 (Printf.sprintf "The book's ISBNs leave the config: %s." (String.concat ", " isbns))
+                 "Keep them with your records: they are entered in each store's own form.";
+             ])
         @
         if concept = None then []
         else

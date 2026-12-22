@@ -72,7 +72,7 @@ let enc w (e : entry) =
 
 let empty = { outputs = []; entries = []; imports = []; inputs = []; errors = []; warnings = [] }
 
-let bundle ~minify ~splitting ~outdir ~root ?(modules = []) (entries : entry list) =
+let bundle ~minify ~splitting ?(public = "") ~outdir ~root ?(modules = []) (entries : entry list) =
   if entries = [] then Ok empty
   else
     let root = canonical (Fs.absolute root) in
@@ -83,6 +83,7 @@ let bundle ~minify ~splitting ~outdir ~root ?(modules = []) (entries : entry lis
         ("minify", `Bool minify);
         ("splitting", `Bool splitting);
         ("outdir", `String outdir);
+        ("public", `String public);
         ("root", `String root);
         ("entries", `List (List.map (enc w) entries));
         ("modules", `List (List.map (enc w) modules));
@@ -192,3 +193,39 @@ let%test
   select "two";
   let b = warm () in
   a <> b && b = build () && !calls = 2
+
+let%test
+    "js: an imported image is its URL under public, shipped once and only when used; without \
+     public, a data: URL [budget 300ms: two esbuild bundles]" =
+  Fs.with_temp_tree "lfm-native" @@ fun tmp ->
+  write tmp "Hero Shot.webp" "RIFF\x00\xff";
+  write tmp "unused.png" "PNG";
+  let run public =
+    ok
+      (bundle ~minify:true ~splitting:true ?public ~outdir:(Filename.concat tmp "out") ~root:tmp
+         [
+           {
+             id = "p";
+             path = Filename.concat tmp "p.js";
+             loader = Js;
+             code =
+               "import hero from './Hero Shot.webp'; import x from './unused.png'; document.title \
+                = hero";
+           };
+         ])
+  in
+  let r = run (Some "/shop/_assets/") and inline = run None in
+  let code (r : result) =
+    (List.find (fun (o : output) -> o.path = List.assoc "p" r.entries) r.outputs).code
+  in
+  match List.filter (fun (o : output) -> not (Filename.check_suffix o.path ".js")) r.outputs with
+  | [ hero ] ->
+      hero.code = "RIFF\x00\xff"
+      && String.starts_with ~prefix:"hero-shot-" hero.path
+      && Filename.check_suffix hero.path ".webp"
+      && Text.contains (code r) ("/shop/_assets/" ^ hero.path)
+      && List.assoc (List.assoc "p" r.entries) r.imports = [ hero.path ]
+      && List.length r.inputs = 2
+      && List.length inline.outputs = 1
+      && Text.contains (code inline) "data:image/webp;base64,"
+  | _ -> false

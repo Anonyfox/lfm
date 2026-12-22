@@ -31,7 +31,8 @@ explains a rule. The summary line counts pages, errors and warnings and what was
 four scores follow. The last line is the next step and the skill for it: research while `research/` is
 empty, design while `concept.md` is missing, implementation until the page is clean, then deploy.
 
-`--json` prints the same report as one object: `errors`, `warnings`, `findings`, the build details
+`--json` prints the same report as one object: `schemaVersion` (raised when a field changes its
+meaning or goes), `errors`, `warnings`, `findings`, the build details
 (`deliverables`, `hinted`, `sized`, `critical`, `tagged`, `feeds`, `lighthouse`, `files` with each
 published file's size and sha256), `skills` and `next`. Exit codes: 0 clean, 1 errors (or warnings with
 `--strict-warnings`), 2 a command-line mistake, 3 lfm itself failed.

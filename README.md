@@ -60,7 +60,7 @@ process, asking you only what you decide. Its setup is in [docs/grok-bot.md](doc
 The script at the top downloads the [release](https://github.com/Anonyfox/lfm/releases) for macOS
 (13 or newer) or Linux (amd64 or arm64), checks it against the release's `checksums.txt` and puts
 `lfm` in `~/.local/bin`, without sudo. It then runs `lfm agent attach`, which hooks the coding agents
-on the machine so every edit they make is checked (`LFM_NO_ATTACH=1` skips it).
+on the machine so every edit they make is checked (`LFM_NO_ATTACH=1` skips it, for `lfm init` too).
 `LFM_VERSION=v0.3.0` pins a release and `LFM_INSTALL_DIR` changes the folder. With Homebrew:
 
 ```sh
@@ -117,7 +117,7 @@ checks them like the page.
 | `lfm tools <tool>` | Single jobs: Lighthouse scores, critical CSS, screenshots, AI-text, images, icons, inspect |
 | `lfm migrate` | Move a project of the Go lfm (0.2) to this one, proven against its old output |
 
-Every command takes `--json`, which mirrors the human report: `errors`, `warnings`, `findings` (each
+Every command takes `--json`, which mirrors the human report: `schemaVersion`, `errors`, `warnings`, `findings` (each
 with rule, message, location and fix) and `next`. Exit codes: 0 clean, 1 errors (or warnings with
 `--strict-warnings`), 2 a command-line mistake, 3 lfm itself failed. `lfm compile` writes its output
 when only warnings remain; nothing is written while an error does.

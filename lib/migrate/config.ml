@@ -274,13 +274,9 @@ let page ~file (src : J.t) ~data =
                                  (spec/document.md 3): the deliverable's. *)
                               | ("document" | "deck"), "papers", J.Array _, Some l ->
                                   Some ("papers", `Assoc [ (l, plain x) ])
-                              | "book", "kind", _, _ ->
-                                  report f.key_span
-                                    "deliverables.book.kind moved to the Kind line of \
-                                     deliverables/book/concept.md."
-                                    "Write the kind in the concept's Kind line (lfm skills book \
-                                     shows the format), remove the key, then migrate.";
-                                  None
+                              (* What the new book says elsewhere or not at all: {!Deliverables}
+                                 removes them and tells the kind and any ISBN. *)
+                              | "book", ("kind" | "formats" | "paper" | "isbn"), _, _ -> None
                               | _, n, _, _ when List.mem n known -> Some (n, plain x)
                               | _, n, _, _ ->
                                   report f.key_span
@@ -566,13 +562,12 @@ let%test
 let%test "deliverable fields lfm has no place for, and Go keys it never had, are migrate.config" =
   let p =
     go
-      {|{"deliverables": {"book": {"kind": "fiction", "author": "A", "isbn": {}}, "poster": {}},
+      {|{"deliverables": {"book": {"kind": "fiction", "author": "A", "isbn": {}, "cover": 1}, "poster": {}},
 "build": {"cache": true, "validation": {"strict": true}}, "theme": "dark", "data": 3}|}
   in
   said p
   = [
-      "deliverables.book.kind moved to the Kind line of deliverables/book/concept.md.";
-      "deliverables.book.isbn has no place in lfm, whose book takes sell, path, offer, language, \
+      "deliverables.book.cover has no place in lfm, whose book takes sell, path, offer, language, \
        description, version, author and stores.";
       "deliverables.poster is no kind of deliverable lfm makes.";
       "build.cache is not a Go lfm build setting, and lfm has no place for it.";

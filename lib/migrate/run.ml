@@ -77,7 +77,8 @@ let normal_href ~origin_ v =
     else v
   in
   (* A relative href names a file, which lfm may rename and serve from /_assets/. *)
-  if String.starts_with ~prefix:"/_assets/" v then media_name v
+  if String.length v > 0 && v.[0] = '/' && List.mem "_assets" (String.split_on_char '/' v) then
+    media_name v
   else if String.length v > 1 && v.[0] = '/' then
     (* A page with or without its trailing slash is the same page; the site writes one form. *)
     let cut =
@@ -152,9 +153,13 @@ let signature ?(page = fun _ -> None) ~origin_ (nodes : Lfm_html.Html.node list)
 (* lfm inlines small images as data: URIs, which stand for whatever file the old page named. *)
 let same a b =
   let media = String.starts_with ~prefix:"m " in
+  (* A link to a file, by its name; a page's path is compared whole. *)
+  let link t =
+    String.starts_with ~prefix:"a " t && (not (String.contains t '/')) && Filename.extension t <> ""
+  in
   let stem t = Filename.remove_extension (String.sub t 2 (String.length t - 2)) in
   a = b
-  || media a && media b
+  || ((media a && media b) || (link a && link b))
      && (a = "m *" || b = "m *"
         (* lfm shortens a long file name: the shorter stem begins the longer. *)
         || Filename.extension a = Filename.extension b
@@ -615,3 +620,11 @@ let%test
           && List.for_all (fun s -> Text.contains s "{% if current == \"/kits/\" %}") header
           && List.length pages = 3
           && List.for_all (fun s -> Text.contains s "header(current=page.path)") pages)
+
+let%test "a file lfm serves from _assets/ under a path is the file the old page linked" =
+  let href = normal_href ~origin_:"" in
+  href "/kits/_assets/sample-0a1b2c3d4e.pdf" = href "./sample.pdf"
+  && href "/_assets/badge-0a1b2c3d4e.png" = href "badge.png"
+  && same ("a " ^ String.make 40 'x' ^ ".pdf") ("a " ^ String.make 50 'x' ^ ".pdf")
+  && (not (same "a sample.pdf" "a other.pdf"))
+  && not (same "a /a-long-page-address" "a /a-long-page-address-2")

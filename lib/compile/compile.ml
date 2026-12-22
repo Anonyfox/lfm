@@ -1164,3 +1164,28 @@ let%test
   let removed = full () && files () = [] in
   Lfm_deliver.Painted.forget ();
   unchanged && preserved && retained && removed
+
+let%test
+    "links.unknown follows the config's level: an error, a warning, or off, and only that rule \
+     [budget 900ms: three compiles]" =
+  site_with [ "index"; "b" ] @@ fun root ->
+  let w rel s = Fs.write_atomic (Filename.concat root rel) s in
+  let page = Fs.read_exn (Filename.concat root "b/page.html") in
+  w "index/page.html"
+    (Text.replace_all page ~sub:"<p>x</p>"
+       ~by:{|<p><a href="/b">B</a> <a href="/privacy">Privacy</a> <a href="">empty</a></p>|});
+  let said level =
+    w "lfm-root.json"
+      (Printf.sprintf
+         {|{"url":"https://c.dev","language":"en","description":"A test site.","rules":{%s}}|} level);
+    List.filter_map
+      (fun (d : Diagnostic.t) ->
+        let id = Rule_id.to_string d.rule in
+        if List.mem id [ "links.unknown"; "links.syntax" ] then Some (id, d.severity) else None)
+      (targets [ root ]).findings
+    |> List.sort compare
+  in
+  let syntax = ("links.syntax", Severity.Error) in
+  said "" = [ syntax; ("links.unknown", Severity.Error) ]
+  && said {|"links.unknown":"warn"|} = [ syntax; ("links.unknown", Severity.Warning) ]
+  && said {|"links.unknown":"off"|} = [ syntax ]

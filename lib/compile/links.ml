@@ -255,7 +255,10 @@ let check ?(par = Lfm_par.sequential) ?base ?(unread = []) ?(free = fun _ -> fal
                            (Printf.sprintf "%s is not a page of this site." path)
                            (match Fuzzy.closest ~max:3 path paths with
                            | Some q -> Printf.sprintf "Did you mean %s?" q
-                           | None -> "Link to an existing page, or create it with lfm init.")))
+                           | None ->
+                               "Link to an existing page, or create it with lfm init. If something \
+                                else serves it on this host, name the path under mounts in \
+                                lfm-root.json.")))
             | None -> (
                 (* ./ and ../ are files; one that lands on a page is the wrong kind of link. *)
                 let path, _ = split_fragment href in

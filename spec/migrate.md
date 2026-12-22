@@ -195,7 +195,9 @@ config fields, from the page folder alone.
 | every `listing.md`'s `Statement:` | dropped: shops ask in their own forms |
 | a listing beside `sell: page` (Go sold on the page and in shops) | `migrate.deliverable`: one way each now; a bundle can be doubled as `bundle-shops` |
 | book `listing.md` (Prices, Keywords, Categories, …) | the shop format: Title from the heading, the ebook's first price |
-| book `kind`, `formats`, `paper`, `isbn`; no `sell` | removed; `sell: page` written (the new default is shops) |
+| book `kind`, `formats`, `paper`, `isbn`; no `sell` | removed (`migrate.deliverable` names the kind and any ISBN); `sell: page` written (the new default is shops) |
+| `data-design-reason` | `data-reason` |
+| `.gitignore` | the folders lfm makes, added where missing |
 | book cover from the Imagery row, `fonts/` | `images/cover.<ext>`; `fonts/` removed |
 | book concept in Go's sections | `migrate.deliverable`: rewritten by the agent (Book, Change, Spark, Canon, Arc, Voice sample, the eight-column Chapters, ledger) |
 
