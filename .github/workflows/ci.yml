@@ -155,8 +155,10 @@ jobs:
       # a budget's, would wait for them all.
       - name: Build
         run: opam exec -- dune build && sync
+      # The tests' own files go to memory: their time budgets are for lfm, not for a disk shared with
+      # everything dune writes beside them.
       - name: Test
-        run: opam exec -- dune test
+        run: TMPDIR=/dev/shm opam exec -- dune test
       # The release profile (tests stripped, -O3), in a build folder of its own; the budgets measure
       # that binary, not the development one. It links the same quick native archives (shipped
       # binaries link LTO ones, release/build.sh), so the budgets hold with a margin. Every warning
