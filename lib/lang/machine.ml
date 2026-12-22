@@ -171,7 +171,7 @@ let lower = Utf8.lowercase
 
 (* A language's word lists as sets, built once. Entries ending in an apostrophe are elisions (j', m',
    n') and match as prefixes: "j'ai" is one word. *)
-module H = Hashtbl.Make (String)
+module H = Lfm_base.Strings.Tbl
 
 type lists = {
   code : string;

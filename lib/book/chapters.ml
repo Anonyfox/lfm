@@ -34,7 +34,7 @@ let grams n ws =
 
 let bleed_n = 6
 
-module Words = Hashtbl.Make (String)
+module Words = Lfm_base.Strings.Tbl
 
 (* The first run of [n] of the words [ws] that [grams] holds, in order. Only a run whose every word
    is in [vocab] can be one, so no other run is joined into a string. *)
@@ -80,7 +80,7 @@ let common ~lang w =
 let possessive known w =
   let strip suffix =
     String.ends_with ~suffix w
-    && Hashtbl.mem known (lower (String.sub w 0 (String.length w - String.length suffix)))
+    && Strings.Tbl.mem known (lower (String.sub w 0 (String.length w - String.length suffix)))
   in
   strip "s" || strip "'s" || strip "\xe2\x80\x99s"
 
@@ -100,7 +100,7 @@ let min_mentions = 3
 (* Capitalised words used mid-sentence that are names: not a common word of the language in any
    case, not known to the plan. *)
 let names_in ~lang ~known blocks =
-  let counts = Hashtbl.create 16 in
+  let counts = Strings.Tbl.create 16 in
   List.iter
     (fun (b : P.block) ->
       List.iter
@@ -114,17 +114,17 @@ let names_in ~lang ~known blocks =
                   if
                     Utf8.lower_cp c <> c
                     && String.length w >= 3
-                    && (not (Hashtbl.mem known (lower w)))
+                    && (not (Strings.Tbl.mem known (lower w)))
                     && (not (common ~lang w))
                     && not (possessive known w)
                   then
                     let w = base w in
-                    Hashtbl.replace counts w
-                      (1 + Option.value (Hashtbl.find_opt counts w) ~default:0))
+                    Strings.Tbl.replace counts w
+                      (1 + Option.value (Strings.Tbl.find_opt counts w) ~default:0))
                 rest)
         (S.sentence_texts ~lang b.text))
     blocks;
-  Hashtbl.fold (fun w n acc -> (w, n) :: acc) counts []
+  Strings.Tbl.fold (fun w n acc -> (w, n) :: acc) counts []
 
 (* A claim that needs its source: a percentage, a study or survey, "according to", a statute. Plain
    numbers are not claims: a guide's worked example ("a $150 cleaning charge") invents them on
@@ -227,9 +227,9 @@ let machine ?model ~lang (chapters : (text * P.block list) list) =
            located results)
 
 let check ?(par = Lfm_par.sequential) ~lang ~(plan : Plan.t) ~concept ~known texts =
-  let known_tbl = Hashtbl.create 64 in
+  let known_tbl = Strings.Tbl.create 64 in
   List.iter
-    (fun n -> List.iter (fun w -> Hashtbl.replace known_tbl (lower w) ()) (S.words n))
+    (fun n -> List.iter (fun w -> Strings.Tbl.replace known_tbl (lower w) ()) (S.words n))
     (Plan.names plan @ known @ [ plan.title ]);
   (* The concept's word runs, without the rows of names. *)
   let concept_grams = Words.create 1024 and concept_words = Words.create 1024 in

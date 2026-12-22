@@ -32,7 +32,7 @@ let key w = if Lfm_base.Utf8.length w > 5 then Lfm_base.Utf8.sub w 0 5 else w
 
 (* Content keys are numbered once per measure, so a sentence's keys are a sorted array of distinct
    numbers and comparing sentences compares numbers. *)
-module Ids = Hashtbl.Make (String)
+module Ids = Lfm_base.Strings.Tbl
 
 (* How many of [a]'s numbers [b] holds; [stop] ends the count there. *)
 let common ?(stop = max_int) (a : int array) (b : int array) =

@@ -1224,7 +1224,8 @@ discover → load → analyse → render → bundle → assemble → check → p
 - **Per-page stages run on `lfm_par`'s pool of domains**, with parsed templates, config and page graph shared read-only.
   There are no locks in the hot path.
 - **Batch native requests by tool.** esbuild bundles entries together so pages share chunks.
-  Lightning CSS processes stylesheets in parallel. When parsing uncovers new inputs, the engine
+  Lightning CSS processes stylesheets in parallel; lfm's own `@import` bundler
+  (`native/rust/src/css/bundle.rs`) parses a text imported by many pages once. When parsing uncovers new inputs, the engine
   returns the names it needs. OCaml sends another frame with the recorded bytes or negative
   answers. Each round must add at least one answer. The OCaml runtime lock is released during
   each native call.
@@ -1838,6 +1839,8 @@ spreadsheets stay `workbook.json`.
      `notesMaster` rules.
 3. **Schema validation with libxml2** (C, MIT, static) against ECMA-376 transitional plus Microsoft's
    extension schemas. Markup-compatibility parts are stripped first; schemas are parsed once per process.
+   A part without markup compatibility is judged while it is parsed, with no tree; only one that is not
+   valid is read again as a tree, which knows each problem's place. libxml2 allocates with mimalloc.
 4. **An independent second opinion for each claim:**
    - **Formulas**: **Formualizer** (Rust, MIT/Apache) recalculates our `.xlsx` bytes with its own parser
      and must agree with our evaluator cell by cell. It replaces the LibreOffice CSV pass.

@@ -265,7 +265,7 @@ let code e = match numeric e with Some c -> Some c | None -> Lfm_base.Strings.Tb
 
 (* Attribute values and text in the tree are escaped; [unescape] gives the plain text back. *)
 let unescape s =
-  match String.index_opt s '&' with
+  match Lfm_base.Text.find s "&" with
   | None -> s
   | Some first ->
       let n = String.length s in

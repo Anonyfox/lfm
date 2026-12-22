@@ -46,7 +46,15 @@ let normalise_bytes s =
 let normalise s = if plain s 0 then s else normalise_bytes s
 let apostrophe c = c = 0x27 || c = 0x2019
 
-(* Whether the code point at byte [i] is a word character: ASCII without decoding. *)
+(* Past the ASCII letters and digits from byte [i]. *)
+let rec past_letters s i =
+  if i >= String.length s then i
+  else
+    match String.unsafe_get s i with
+    | 'a' .. 'z' | 'A' .. 'Z' | '0' .. '9' -> past_letters s (i + 1)
+    | _ -> i
+
+(* Letters are crossed a run at a time, and only what is not ASCII is decoded. *)
 let fold_words f init s =
   let n = String.length s in
   let rec go acc start i =
@@ -55,7 +63,7 @@ let fold_words f init s =
       let c = String.unsafe_get s i in
       let w, l =
         match c with
-        | 'a' .. 'z' | 'A' .. 'Z' | '0' .. '9' -> (true, 1)
+        | 'a' .. 'z' | 'A' .. 'Z' | '0' .. '9' -> (true, past_letters s (i + 1) - i)
         | '\'' -> (start >= 0 && i + 1 < n && Utf8.word_at s (i + 1), 1)
         | c when Char.code c < 0x80 -> (false, 1)
         | _ ->
@@ -172,11 +180,7 @@ let before_number =
     "n";
   ]
 
-let table l =
-  let t = Hashtbl.create 64 in
-  List.iter (fun a -> Hashtbl.replace t a ()) l;
-  t
-
+let table l = Strings.table (List.map (fun a -> (a, ())) l)
 let abbreviations = table always
 let numbered = table before_number
 
@@ -249,14 +253,14 @@ let continues ~lang s a b next =
      &&
      let tok = token_before s a in
      let initial = Utf8.length tok = 1 && Utf8.word (cp tok 0) && not (all_digits tok) in
-     Hashtbl.mem abbreviations tok
-     || (Hashtbl.mem numbered tok && ((c >= 0x30 && c <= 0x39) || c = 0x28))
+     Strings.Tbl.mem abbreviations tok
+     || (Strings.Tbl.mem numbered tok && ((c >= 0x30 && c <= 0x39) || c = 0x28))
      || (initial && Utf8.word c && (not (is_lower c)) && Utf8.length tok = 1)
      || lang = "de" && all_digits tok
         && String.length tok <= 2
         &&
         let w, _ = word_at s next in
-        List.mem w months_de || Utf8.word c
+        Strings.mem w months_de || Utf8.word c
 
 let sentences ?(lang = "") s =
   let lang = Lang_tag.primary lang in

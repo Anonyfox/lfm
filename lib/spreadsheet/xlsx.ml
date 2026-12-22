@@ -241,19 +241,17 @@ let styles pal ~money ~date keys =
 
 (* ── Shared strings, in order of first use ── *)
 
-module Strings = Hashtbl.Make (String)
+type sst = { table : int Lfm_base.Strings.Tbl.t; mutable order : string list; mutable count : int }
 
-type sst = { table : int Strings.t; mutable order : string list; mutable count : int }
-
-let sst () = { table = Strings.create 256; order = []; count = 0 }
+let sst () = { table = Lfm_base.Strings.Tbl.create 256; order = []; count = 0 }
 
 let string_id s text =
   s.count <- s.count + 1;
-  match Strings.find_opt s.table text with
+  match Lfm_base.Strings.Tbl.find_opt s.table text with
   | Some i -> i
   | None ->
-      let i = Strings.length s.table in
-      Strings.replace s.table text i;
+      let i = Lfm_base.Strings.Tbl.length s.table in
+      Lfm_base.Strings.Tbl.replace s.table text i;
       s.order <- text :: s.order;
       i
 
@@ -262,7 +260,7 @@ let sst_xml s =
   Buffer.add_string b decl;
   Buffer.add_string b
     (Printf.sprintf {|<sst xmlns="%s" count="%d" uniqueCount="%d">|} ns_main s.count
-       (Strings.length s.table));
+       (Lfm_base.Strings.Tbl.length s.table));
   List.iter
     (fun t ->
       Buffer.add_string b "<si>";

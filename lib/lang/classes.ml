@@ -78,7 +78,7 @@ let index = function
   | Consequence -> 6
   | Restate -> 7
 
-module H = Hashtbl.Make (String)
+module H = Lfm_base.Strings.Tbl
 
 (* What a word is in every class at once, so a sentence's words are looked up once each: the classes
    it is a one-word entry of (bit [index k]), per class the phrases it starts, longest first, and

@@ -91,6 +91,8 @@ Notable changes per release. Older releases: https://github.com/Anonyfox/lfm/rel
 
 - Templates now handle Unicode case, whitespace, float display, typed JSON and numeric equality consistently. Ambiguous signed remainders, case-insensitive sort orders, non-text substring tests and `\U` escapes get a positioned fix.
 
+- Compiles take less work everywhere. A stylesheet many pages import is parsed once, not once per page. Spreadsheets, documents and decks are checked against the Office schemas while they are read, without building each file in memory first: a spreadsheet compiles with about a tenth less work. Findings and output are unchanged.
+
 - `lfm dev` synchronises unnamed checks with the watcher and rescans when events are unreliable. Its banner and `lfm agent status` show the site's watch mode.
 
 ## 0.2.12 (2026-12-15)

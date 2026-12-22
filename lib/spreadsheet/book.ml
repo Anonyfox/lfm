@@ -1,16 +1,7 @@
 (* Specialised tables: the generic ones hash and compare every key through C, which was a third of
    a workbook's compile. *)
-module I = Hashtbl.Make (struct
-  type t = int
-
-  let equal = Int.equal
-
-  let hash x =
-    let h = x * 0x9E3779B1 in
-    h lxor (h lsr 17)
-end)
-
-module S = Hashtbl.Make (String)
+module I = Lfm_base.Ints.Tbl
+module S = Lfm_base.Strings.Tbl
 
 module A = Hashtbl.Make (struct
   type t = int * int * int * int * int
