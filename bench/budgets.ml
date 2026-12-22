@@ -496,6 +496,9 @@ let cpu_model () =
   in
   Option.value name ~default:"unknown processor"
 
+(* CI's machines are shared, and differ by half on the same code: there every limit is doubled. *)
+let room = if Sys.getenv_opt "CI" = Some "true" then 2. else 1.
+
 (* A shared CI machine can be slow for seconds at a time, which a median does not hide. A budget over
    its limit is measured again, up to three times in all: noise passes on a later attempt, a real
    regression is over every time. *)
@@ -567,6 +570,7 @@ let () =
   let failed = ref 0 in
   List.iter
     (fun (name, args, limit, before) ->
+      let limit = limit *. room in
       let rec go k =
         let m = measure ~before exe args in
         if m <= limit || k = attempts then (m, k) else go (k + 1)

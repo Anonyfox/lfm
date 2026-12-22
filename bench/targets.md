@@ -44,7 +44,8 @@ properties. The local machine cannot time a hosted push.
 - Development measurements rebuild a disposable source copy with the native
   archives in place. The incremental edit changes one CLI implementation.
   The warm suite runs `dune test --force` in the built checkout.
-- `dune build @bench` remains the push regression guard. A star in the
+- `dune build @bench` remains the push regression guard; on CI its limits
+  are doubled. A star in the
   guard column marks a different workload. The page and site guards use the
   standalone and generated 150-page inputs. The product guards include the
   selling page and cover a two-edition binder, the untrimmed book, a

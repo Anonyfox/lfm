@@ -14,6 +14,7 @@
  (alias bench)
  (deps
   bennett.txt
+  (env_var CI)
   (source_tree ../lib/document/testdata/club)
   (source_tree ../lib/deck/testdata/briefing)
   (source_tree ../lib/paper/testdata/example))

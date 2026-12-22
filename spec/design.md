@@ -85,7 +85,7 @@ Wall milliseconds, median of five. Each sample starts after at least 80% CPU idl
 averages at sample start. Other jobs can start during a measurement.
 The guard column is the separate per-push regression threshold in `bench/budgets.ml`, as it was then:
 every guard went up by half on 2026-12-22, because GitHub's machines differ by about that much on the
-same code. The targets did not move.
+same code. On CI (`CI=true`) each is doubled again. The targets did not move.
 A star marks a different workload. See [the runner](../bench/targets.md) for the fixtures.
 
 | Work | Target ms | Actual ms | Guard ms | Load | Min idle |
