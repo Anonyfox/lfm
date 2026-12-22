@@ -4,12 +4,15 @@
    imports, directly or not, is served from memory by a resource loader, so nothing is read from disk
    or the network. A part is parsed into a tree whose elements remember the byte offset where the
    parser finished their start tag; markup compatibility (ECMA-376 Part 3) is applied to the tree;
-   then the tree is validated. Every problem goes to a callback with the byte offset of its element
+   then the tree is validated. A part that is valid as it stands needs no tree: it is judged while it
+   is parsed, and only one that is not goes the long way, which knows where. Every problem goes to a callback with the byte offset of its element
    (or -1) and, for parse errors, the parser's own line and column; warnings are marked as such. */
+#define _GNU_SOURCE
 #include <libxml/parser.h>
 #include <libxml/SAX2.h>
 #include <libxml/tree.h>
 #include <libxml/xmlerror.h>
+#include <libxml/xmlmemory.h>
 #include <libxml/xmlschemas.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -74,7 +77,17 @@ static void pass_on(void *data, const xmlError *err) {
   s->report(s->ctx, offset, line, column, err->code, err->level == XML_ERR_WARNING, err->message, n);
 }
 
-void lfm_xsd_init(void) { xmlInitParser(); }
+/* The engines' allocator (Cargo.toml: mimalloc), linked with them. */
+void mi_free(void *p);
+void *mi_malloc(size_t n);
+void *mi_realloc(void *p, size_t n);
+char *mi_strdup(const char *s);
+
+/* Once, before anything else of libxml2: a part is many small allocations, so they are mimalloc's. */
+void lfm_xsd_init(void) {
+  xmlMemSetup(mi_free, mi_malloc, mi_realloc, mi_strdup);
+  xmlInitParser();
+}
 
 /* lfm's patch to libxml2 (vendor/libxml2/SOURCES.md): content models built on first use. */
 void xmlSchemaLfmSetLazy(xmlSchemaParserCtxt *ctxt, int lazy);
@@ -84,7 +97,6 @@ void xmlSchemaLfmSetLazy(xmlSchemaParserCtxt *ctxt, int lazy);
    all, as libxml2 does, which proves every one builds. */
 void *lfm_xsd_compile(const unsigned char *driver, size_t driver_len, const lfm_xsd_file *files,
                       size_t n, int lazy, lfm_xsd_report report, void *ctx) {
-  xmlInitParser();
   loader_table t = {files, n};
   sink s = {report, ctx};
   xmlSchemaParserCtxt *p = xmlSchemaNewMemParserCtxt((const char *)driver, (int)driver_len);
@@ -118,7 +130,8 @@ static void start_element(void *ctx, const xmlChar *localname, const xmlChar *pr
    what a consumer that understands none of the extensions reads, which is what the schemas
    describe. */
 
-#define MC_NS ((const xmlChar *)"http://schemas.openxmlformats.org/markup-compatibility/2006")
+#define MC_URI "http://schemas.openxmlformats.org/markup-compatibility/2006"
+#define MC_NS ((const xmlChar *)MC_URI)
 
 typedef struct {
   const xmlChar **ns;
@@ -225,6 +238,40 @@ static void part_free(part *p) {
   if (p->doc != NULL) xmlFreeDoc(p->doc);
 }
 
+/* No network, no external entities, no DTD loading; one-line parts may be long. */
+#define PARSE_OPTIONS                                                                             \
+  (XML_PARSE_NONET | XML_PARSE_NO_XXE | XML_PARSE_BIG_LINES | XML_PARSE_HUGE |                    \
+   XML_PARSE_NO_SYS_CATALOG)
+
+static void note_error(void *data, const xmlError *err) {
+  if (err == NULL || err->level != XML_ERR_WARNING) *(int *)data = 1;
+}
+
+/* 1 when the part is valid as it stands, judged while it is parsed, without a tree; 0 when only
+   lfm_xsd_validate can say: something is wrong with it, or it uses markup compatibility. */
+int lfm_xsd_valid(void *schema, const unsigned char *bytes, size_t len) {
+  if (memmem(bytes, len, MC_URI, sizeof MC_URI - 1) != NULL) return 0;
+  int wrong = 0, valid = 0;
+  xmlSchemaValidCtxt *v = xmlSchemaNewValidCtxt(schema);
+  if (v == NULL) return 0;
+  xmlSchemaSetValidStructuredErrors(v, note_error, &wrong);
+  xmlSAXHandler *sax = NULL;
+  void *user = NULL;
+  xmlSchemaSAXPlugStruct *plug = xmlSchemaSAXPlug(v, &sax, &user);
+  if (plug != NULL) {
+    xmlParserCtxt *pc = xmlNewSAXParserCtxt(sax, user);
+    if (pc != NULL) {
+      xmlCtxtSetErrorHandler(pc, note_error, &wrong);
+      xmlFreeDoc(xmlCtxtReadMemory(pc, (const char *)bytes, (int)len, "part.xml", "UTF-8", PARSE_OPTIONS));
+      valid = pc->wellFormed && !wrong && xmlSchemaIsValid(v) == 1;
+      xmlFreeParserCtxt(pc);
+    }
+    xmlSchemaSAXUnplug(plug);
+  }
+  xmlSchemaFreeValidCtxt(v);
+  return valid;
+}
+
 /* Validates one part against `schema`, the root's namespace in `root_ns`. Returns 1 when it was
    validated (the problems went to the callback: a root the set declares nothing for is libxml2's
    cvc-elt.1), -1 when it is not well-formed XML (reported), -2 on internal failure. */
@@ -241,10 +288,7 @@ int lfm_xsd_validate(void *schema, const unsigned char *bytes, size_t len, lfm_x
   xmlCtxtSetErrorHandler(pc, pass_on, &s);
   part p;
   memset(&p, 0, sizeof p);
-  /* No network, no external entities, no DTD loading; one-line parts may be long. */
-  p.doc = xmlCtxtReadMemory(pc, (const char *)bytes, (int)len, "part.xml", "UTF-8",
-                            XML_PARSE_NONET | XML_PARSE_NO_XXE | XML_PARSE_BIG_LINES |
-                                XML_PARSE_HUGE | XML_PARSE_NO_SYS_CATALOG);
+  p.doc = xmlCtxtReadMemory(pc, (const char *)bytes, (int)len, "part.xml", "UTF-8", PARSE_OPTIONS);
   int wellformed = pc->wellFormed;
   xmlFreeParserCtxt(pc);
   if (p.doc == NULL || !wellformed) {

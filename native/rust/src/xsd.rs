@@ -26,6 +26,8 @@ struct File {
 type Report = extern "C" fn(ctx: *mut c_void, offset: i64, line: c_int, column: c_int, code: c_int, warning: c_int, message: *const u8, len: usize);
 
 unsafe extern "C" {
+    fn lfm_xsd_init();
+    fn lfm_xsd_valid(schema: *mut c_void, bytes: *const u8, len: usize) -> c_int;
     fn lfm_xsd_compile(driver: *const u8, driver_len: usize, files: *const File, n: usize, lazy: c_int, report: Report, ctx: *mut c_void) -> *mut c_void;
     fn lfm_xsd_validate(schema: *mut c_void, bytes: *const u8, len: usize, report: Report, ctx: *mut c_void, root_ns: *mut c_char, cap: usize) -> c_int;
 }
@@ -92,6 +94,7 @@ fn driver(format: Format) -> String {
 }
 
 /// The files the loader serves, by every name they are imported by; the names live as long as lfm.
+/// Every compile asks for them first, so libxml2 is set up here.
 fn table() -> &'static [File] {
     struct Table(Vec<File>);
     // SAFETY: every pointer is into static data.
@@ -100,6 +103,8 @@ fn table() -> &'static [File] {
     static T: OnceLock<Table> = OnceLock::new();
     let leak = |s: &str| std::ffi::CString::new(s).expect("schema names have no NUL").into_raw() as *const c_char;
     &T.get_or_init(|| {
+        // SAFETY: once, and before any other call of libxml2, which needs a compiled set.
+        unsafe { lfm_xsd_init() };
         let mut t: Vec<File> = built::FILES.iter().map(|(n, _, d)| File { name: leak(n), data: d.as_ptr(), len: d.len() }).collect();
         for (alias, target) in built::ALIASES {
             let (_, _, d) = built::FILES.iter().find(|(n, _, _)| n == target).expect("an alias names a file");
@@ -180,7 +185,18 @@ enum Outcome {
     Unchecked { unchecked: String },
 }
 
+/// Whether the part is valid as it stands; false says nothing: [`explain`] does.
+fn valid(schema: &Schema, bytes: &[u8]) -> bool {
+    // SAFETY: a compiled set, and `bytes` outlives the call.
+    unsafe { lfm_xsd_valid(schema.0, bytes.as_ptr(), bytes.len()) == 1 }
+}
+
 fn check(schema: &Schema, bytes: &[u8]) -> Result<Outcome, String> {
+    if valid(schema, bytes) { Ok(Outcome::Checked { problems: Vec::new() }) } else { explain(schema, bytes) }
+}
+
+/// The part read as a tree: every problem with its place.
+fn explain(schema: &Schema, bytes: &[u8]) -> Result<Outcome, String> {
     let mut c = Collected::default();
     let mut ns = [0 as c_char; 512];
     // SAFETY: `bytes` and `ns` outlive the call; `c` is only touched by `collect`.
@@ -359,7 +375,7 @@ mod tests {
             let eager = compiled(format, false);
             let lazy = compiled(format, true);
             let parts: Vec<&String> = corpus.iter().filter(|(f, _)| *f == format).map(|(_, p)| p).collect();
-            let expected: Vec<String> = parts.iter().map(|p| format!("{:?}", check(&eager.0, p.as_bytes()))).collect();
+            let expected: Vec<String> = parts.iter().map(|p| format!("{:?}", explain(&eager.0, p.as_bytes()))).collect();
             assert!(expected.iter().any(|e| e.contains("problems: []")) && expected.iter().any(|e| !e.contains("problems: []")), "{format:?}: {expected:?}");
             std::thread::scope(|scope| {
                 for t in 0..8 {
@@ -369,11 +385,32 @@ mod tests {
                         for k in 0..parts.len() {
                             let i = (k * (t + 1) + t) % parts.len();
                             assert_eq!(format!("{:?}", check(&lazy.0, parts[i].as_bytes())), expected[i], "{format:?} part {i}");
+                            assert_eq!(format!("{:?}", explain(&lazy.0, parts[i].as_bytes())), expected[i], "{format:?} part {i}, its tree");
                         }
                     });
                 }
             });
         }
+    }
+
+    /// A part judged while it is parsed is judged as its tree is; one with markup compatibility
+    /// is left to the tree.
+    #[test]
+    fn a_part_is_valid_without_its_tree_exactly_when_it_is_with_it() {
+        let entities = format!("<sst xmlns=\"{SML}\"><si><t xml:space=\"preserve\"> a &amp; b &lt;c&gt; &#228;<![CDATA[<d>]]></t></si></sst>");
+        let formula = format!("<workbook xmlns=\"{SML}\"><sheets><sheet name=\"A &amp; B\" sheetId=\"1\" r:id=\"rId1\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\"/></sheets></workbook>");
+        let long = format!("<workbook xmlns=\"{SML}\"><sheets><sheet name=\"{}\" sheetId=\"x\"/></sheets></workbook>", "&amp;".repeat(31));
+        let extra = [entities, formula, long, format!("<worksheet xmlns=\"{SML}\">text<sheetData/></worksheet>"), "<xml xmlns=\"urn:x\"/>".into(), "<worksheet>\n<a></b>".into(), String::new()];
+        let parts = corpus().into_iter().chain(extra.into_iter().map(|p| (Format::Xlsx, p)));
+        let (mut yes, mut no) = (0, 0);
+        for (format, part) in parts {
+            let schema = compile(format).expect("compiles");
+            let by_tree = explain(schema, part.as_bytes()).is_ok_and(|o| o == Outcome::Checked { problems: Vec::new() });
+            let expected = by_tree && !part.contains("markup-compatibility");
+            assert_eq!(valid(schema, part.as_bytes()), expected, "{format:?}: {part}");
+            if expected { yes += 1 } else { no += 1 }
+        }
+        assert!(yes > 10 && no > 10, "{yes} valid, {no} not");
     }
 
     fn run(format: Format, part: &str) -> Outcome {
