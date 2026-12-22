@@ -1,6 +1,6 @@
 Notable changes per release. Older releases: https://github.com/Anonyfox/lfm/releases.
 
-## Unreleased
+## 0.3.1 (2026-12-22)
 
 - Table columns in documents and decks are never narrower than their longest word: a column of single words, such as "gebraucht" beside a price, no longer runs into the next one. Widths now come from the letters of the Look's fonts, tabular figures included, in the PDF, the `.docx` and the `.pptx` alike; a word wider than the table can give wraps inside its cell. Tables that fitted keep their widths. Where a column grows, its neighbours wrap sooner, so a document's page count can change: check pages your sales copy or `pages:` names.
 
