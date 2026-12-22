@@ -1,7 +1,7 @@
 # Contributing
 
 You need OCaml 5.4 with opam, plus the toolchains the engines pin: Rust 1.95
-(`native/rust/rust-toolchain.toml`) and Go 1.26.9 (`native/go/go.mod`), and on x86 NASM 2 or later
+(`native/rust/rust-toolchain.toml`) and Go 1.26.12 (`native/go/go.mod`), and on x86 NASM 2 or later
 (`nasm`), which assembles the JPEG encoder's SIMD code. The tests also run `unzip` and `xmllint` (on
 Debian and Ubuntu, `libxml2-utils`). No browser is needed for anything.
 
