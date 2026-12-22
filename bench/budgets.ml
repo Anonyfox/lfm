@@ -500,6 +500,31 @@ let cpu_model () =
    regression is over every time. *)
 let attempts = 3
 
+(* For a guard still over its limit: one more run with LFM_PROFILE=1, its stage times printed under
+   the result, so the runner that failed shows where its time went (the native engines' lines, the
+   tallies and their headings left out). *)
+let profile ~before exe args =
+  before ();
+  let file = Filename.temp_file "lfm-bench-profile" ".txt" in
+  let err = Unix.openfile file [ Unix.O_WRONLY; Unix.O_TRUNC ] 0 in
+  let devnull = Unix.openfile "/dev/null" [ Unix.O_WRONLY ] 0 in
+  let env = Array.append [| "LFM_PROFILE=1" |] (Unix.environment ()) in
+  let pid = Unix.create_process_env exe (Array.of_list (exe :: args)) env Unix.stdin devnull err in
+  let rec reap () =
+    try ignore (Unix.waitpid [] pid) with Unix.Unix_error (Unix.EINTR, _, _) -> reap ()
+  in
+  reap ();
+  Unix.close err;
+  Unix.close devnull;
+  In_channel.with_open_bin file In_channel.input_lines
+  |> List.iter (fun l ->
+      if
+        String.starts_with ~prefix:"  " l
+        && (not (String.starts_with ~prefix:"   " l))
+        && not (String.ends_with ~suffix:":" l)
+      then print_endline ("      " ^ String.trim l));
+  Sys.remove file
+
 let () =
   let exe = Sys.argv.(1) in
   (* bench/targets owns this temporary parent and adapts the same fixtures
@@ -551,6 +576,7 @@ let () =
       Printf.printf "  %s  %-31s median %6.2f ms  regression guard %4.0f ms%s\n"
         (if ok then "ok  " else "OVER")
         name m limit
-        (if k > 1 then Printf.sprintf "  (attempt %d of %d)" k attempts else ""))
+        (if k > 1 then Printf.sprintf "  (attempt %d of %d)" k attempts else "");
+      if not ok then profile ~before exe args)
     budgets;
   exit (if !failed > 0 then 1 else 0)
