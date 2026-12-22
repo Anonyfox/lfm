@@ -108,7 +108,7 @@ let visible_urls html =
   in
   let rec walk line = function
     | H.Text t -> scan line t
-    | H.Element { name; children; at; _ } when not (List.mem name skip) ->
+    | H.Element { name; children; at; _ } when not (Strings.mem name skip) ->
         List.iter (walk at.line) children
     | H.Origin (_, kids) | H.Verbatim (_, kids) -> List.iter (walk line) kids
     | _ -> ()
@@ -403,7 +403,7 @@ let%fixture site () =
 let%fixture msgs () =
   List.map
     (fun (d : Diagnostic.t) -> (Rule_id.to_string d.rule, d.fix))
-    (check ~slash:true ~declared:(fun s -> List.mem s [ "https://github.com/x" ]) (site ()))
+    (check ~slash:true ~declared:(fun s -> Strings.mem s [ "https://github.com/x" ]) (site ()))
 
 let%test "every kind of broken link, each with its fix" =
   let msgs = msgs () in
@@ -421,7 +421,7 @@ let%test "every kind of broken link, each with its fix" =
 
 let%test "links to the site's own origin are internal" =
   check ?base:(Url.base "https://x.dev") ~slash:true
-    ~declared:(fun s -> List.mem s [])
+    ~declared:(fun s -> Strings.mem s [])
     [ pg "/" [ a "https://x.dev/p/"; a "https://x.dev/q/" ]; pg "/p/" [ a "https://x.dev" ] ]
   |> List.map (fun (d : Diagnostic.t) -> d.message)
   = [ "/q/ is not a page of this site." ]
@@ -429,7 +429,7 @@ let%test "links to the site's own origin are internal" =
 let%test "orphans are warned, the home page is exempt" =
   let ds =
     check ~slash:true
-      ~declared:(fun s -> List.mem s [])
+      ~declared:(fun s -> Strings.mem s [])
       [ pg "/" []; pg "/lonely/" [ a "/lonely/#top"; el "p" [ ("id", "top") ] [] ] ]
   in
   List.map (fun (d : Diagnostic.t) -> d.message) ds = [ "No page links to /lonely/." ]

@@ -206,7 +206,7 @@ type a = {
   mutable signals : signal list;  (** Newest first. *)
   justified : (string, unit) Hashtbl.t;  (** Kinds an exempt element would have shown. *)
   seen : (string, unit) Hashtbl.t;
-  colors : (string, Color.t list) Hashtbl.t;
+  colors : Color.t list Strings.Tbl.t;
 }
 
 (* Kinds another check reads back (the stock sections a page has): named once, so the two cannot
@@ -243,11 +243,11 @@ let text a i =
       t
 
 let colors a s =
-  match Hashtbl.find_opt a.colors s with
+  match Strings.Tbl.find_opt a.colors s with
   | Some c -> c
   | None ->
       let c = Color.parse s in
-      Hashtbl.replace a.colors s c;
+      Strings.Tbl.replace a.colors s c;
       c
 
 let words s = List.length (Text.words s)
@@ -323,18 +323,7 @@ let codepoints s =
   go 0 []
 
 let lower = String.lowercase_ascii
-
-(* [f] for the element's style in [v], judged once per distinct style: [f] reads its values only. *)
-let by_row a rows v i f =
-  let r = Styles.row a.c v i in
-  r >= 0
-  &&
-  match Hashtbl.find_opt rows r with
-  | Some x -> x
-  | None ->
-      let x = f () in
-      Hashtbl.replace rows r x;
-      x
+let by_row a rows v i f = Styles.by_row a.c rows v i f
 
 (* ── Counts across variants: the variant where most elements show a pattern ── *)
 
@@ -343,7 +332,7 @@ let by_row a rows v i f =
 (* [extra]: a hit [pred] cannot see from the element's own row, judged for each element (its
    pseudo-elements: two elements styled alike may draw different ones). *)
 let most a kind ?(also = fun _ _ -> true) ?(extra = fun _ _ -> false) pred =
-  let rows = Hashtbl.create 16 in
+  let rows = Ints.Tbl.create 16 in
   List.fold_left
     (fun best v ->
       let hits = ref [] in

@@ -19,7 +19,7 @@ let t_script = Tag.v "script"
 (* Each element's runs of text worth reading: at least two characters, and what of the run its
    clipping boxes let show at least 4 px each way, as that part. *)
 let runs_by_owner c v m =
-  let by = Hashtbl.create 64 in
+  let by = Ints.Tbl.create 64 in
   Array.iter
     (fun (t : Lfm_native.Style.text) ->
       Array.iter
@@ -27,8 +27,8 @@ let runs_by_owner c v m =
           if r.owner >= 0 && wordy t.text r.start r.stop then
             match Frames.visible m r.owner (r.x, r.y, r.w, r.h) with
             | Some (x, y, w, h) when w >= 4. && h >= 4. ->
-                Hashtbl.replace by r.owner
-                  ({ r with x; y; w; h } :: Option.value ~default:[] (Hashtbl.find_opt by r.owner))
+                Ints.Tbl.replace by r.owner
+                  ({ r with x; y; w; h } :: Option.value ~default:[] (Ints.Tbl.find_opt by r.owner))
             | _ -> ())
         t.runs)
     (Styles.texts c v);
@@ -82,7 +82,7 @@ let covered_check =
             if coverers <> [] then begin
               let runs = runs_by_owner c v m in
               let owners =
-                Hashtbl.fold
+                Ints.Tbl.fold
                   (fun el rs acc ->
                     if
                       Frames.pinned m el < 0 && legible m c v el && not (Ctx.Fact.get c unseen).(el)
@@ -119,19 +119,19 @@ let covered_check =
                     else None)
                   rs
               in
-              let seen = Hashtbl.create 64 and hidden = Hashtbl.create 8 in
+              let seen = Ints.Tbl.create 64 and hidden = Ints.Tbl.create 8 in
               List.iter
                 (fun scroll ->
                   let f = Frames.frame m ~scroll in
                   List.iter
                     (fun (el, rs) ->
                       match shown f el rs with
-                      | Some None -> Hashtbl.replace seen el ()
+                      | Some None -> Ints.Tbl.replace seen el ()
                       | Some (Some layer) -> (
                           let _, vh = size in
-                          match Hashtbl.find_opt hidden el with
-                          | Some (l, from, _) -> Hashtbl.replace hidden el (l, from, scroll +. vh)
-                          | None -> Hashtbl.replace hidden el (layer, scroll, scroll +. vh))
+                          match Ints.Tbl.find_opt hidden el with
+                          | Some (l, from, _) -> Ints.Tbl.replace hidden el (l, from, scroll +. vh)
+                          | None -> Ints.Tbl.replace hidden el (layer, scroll, scroll +. vh))
                       | None -> ())
                     owners)
                 (Frames.scrolls m);
@@ -139,7 +139,7 @@ let covered_check =
                  layer between two frames is readable somewhere. *)
               let suspects =
                 List.filter
-                  (fun (el, _) -> Hashtbl.mem hidden el && not (Hashtbl.mem seen el))
+                  (fun (el, _) -> Ints.Tbl.mem hidden el && not (Ints.Tbl.mem seen el))
                   owners
                 |> List.filteri (fun k _ -> k < 12)
               in
@@ -163,7 +163,7 @@ let covered_check =
               match List.filter (fun s -> not (readable s)) suspects with
               | [] -> ()
               | (el, _) :: rest ->
-                  let layer, from, upto = Hashtbl.find hidden el in
+                  let layer, from, upto = Ints.Tbl.find hidden el in
                   let msg =
                     if rest = [] then
                       Printf.sprintf
@@ -291,7 +291,7 @@ let empty_check =
                     || List.exists
                          (fun i -> visible (Frames.rect f i) >= 0.25 *. vw *. vh && ok i)
                          backgrounds
-                    || Hashtbl.fold
+                    || Ints.Tbl.fold
                          (fun el rs acc ->
                            acc
                            || List.exists

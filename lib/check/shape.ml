@@ -57,7 +57,7 @@ let media_box c v i =
   let d = Ctx.dom c in
   let name = Dom.name d i in
   let media =
-    (List.mem name media_tags && not (Dom.foreign d i))
+    (Strings.mem name media_tags && not (Dom.foreign d i))
     || (name = "svg" && Dom.foreign d i
        &&
        let p = Dom.parent d i in
@@ -368,7 +368,7 @@ let measure c (secs : Sections.t) =
             &&
             let k = ref 0 in
             for j = i + 1 to Dom.last d i do
-              if List.mem (Dom.name d j) shapes then incr k
+              if Strings.mem (Dom.name d j) shapes then incr k
             done;
             !k >= 8)
             || name = "hr"

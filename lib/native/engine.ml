@@ -49,7 +49,7 @@ exception Malformed of string
 
 let malformed what = raise (Malformed what)
 let fields = function `Assoc l -> l | _ -> malformed "an object was expected"
-let opt k v = List.assoc_opt k (fields v)
+let opt k v = Strings.assoc_opt k (fields v)
 let req k v = match opt k v with Some x -> x | None -> malformed ("no field " ^ k)
 let str k v = match req k v with `String s -> s | _ -> malformed (k ^ " is not a string")
 let int k v = match req k v with `Int i -> i | _ -> malformed (k ^ " is not an integer")

@@ -225,20 +225,10 @@ let ground_check =
             Ctx.report c ground ~el:i m ~fix
           end
         in
-        let warm = Hashtbl.create 16
-        and edges = Hashtbl.create 16
-        and textures = Hashtbl.create 16 in
-        let by_row t v i f =
-          let r = Styles.row c v i in
-          r >= 0
-          &&
-          match Hashtbl.find_opt t r with
-          | Some x -> x
-          | None ->
-              let x = f () in
-              Hashtbl.replace t r x;
-              x
-        in
+        let warm = Ints.Tbl.create 16
+        and edges = Ints.Tbl.create 16
+        and textures = Ints.Tbl.create 16 in
+        let by_row t = Styles.by_row c t in
         List.iter
           (fun (v : Styles.variant) ->
             let w, h = Styles.size v in

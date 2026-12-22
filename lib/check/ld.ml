@@ -56,7 +56,7 @@ let keywords =
     "@vocab";
   ]
 
-let keyword s = List.mem s keywords
+let keyword s = Strings.mem s keywords
 
 (* Shaped like a keyword (@ and letters) but not one: processors ignore it. *)
 let keyword_like s =
@@ -78,26 +78,29 @@ let schema_urls =
     "https://schema.org/docs/jsonldcontext.jsonld";
   ]
 
+let aliases = Strings.table Schema_org.aliases
+let terms = Strings.table Schema_org.terms
+let prefixes = Strings.table Schema_org.prefixes
 let plain iri = { iri = Some iri; coerce = Plain; list = false; language = None }
 
 (* A term of the active context: its own definitions first, then Schema.org's. *)
 let find ctx k =
-  match List.assoc_opt k ctx.terms with
+  match Strings.assoc_opt k ctx.terms with
   | Some t -> Some t
   | None when ctx.schema -> (
-      match List.assoc_opt k Schema_org.aliases with
+      match Strings.Tbl.find_opt aliases k with
       | Some kw -> Some (plain kw)
       | None -> (
-          match List.assoc_opt k Schema_org.terms with
+          match Strings.Tbl.find_opt terms k with
           | Some compact -> (
               match String.index_opt compact ':' with
               | Some i ->
                   Option.map
                     (fun p ->
                       plain (p ^ String.sub compact (i + 1) (String.length compact - i - 1)))
-                    (List.assoc_opt (String.sub compact 0 i) Schema_org.prefixes)
+                    (Strings.Tbl.find_opt prefixes (String.sub compact 0 i))
               | None -> None)
-          | None -> Option.map plain (List.assoc_opt k Schema_org.prefixes)))
+          | None -> Option.map plain (Strings.Tbl.find_opt prefixes k)))
   | None -> None
 
 let absolute s =
@@ -145,7 +148,7 @@ let expand_iri ctx ?(vocab = false) ?(doc = false) s =
 let rec context ctx (local : Json.t) =
   match local with
   | `Null -> { ctx with vocab = None; language = None; schema = false; terms = [] }
-  | `String s when List.mem s schema_urls ->
+  | `String s when Strings.mem s schema_urls ->
       { ctx with schema = true; vocab = Some Schema_org.vocab }
   | `String s -> raise (Unsupported (Printf.sprintf "the remote context %s" s))
   | `List l -> List.fold_left context ctx l
@@ -186,7 +189,7 @@ let rec context ctx (local : Json.t) =
         match Hashtbl.find_opt defined k with
         | Some t -> Some t
         | None -> (
-            match List.assoc_opt k raw with
+            match Strings.assoc_opt k raw with
             | None -> None
             | Some v ->
                 if Hashtbl.mem busy k then
@@ -248,7 +251,7 @@ let rec context ctx (local : Json.t) =
                                       (Text.quote k) dk)))
                         d;
                       let iri =
-                        match List.assoc_opt "@id" d with
+                        match Strings.assoc_opt "@id" d with
                         | Some `Null -> None
                         | Some (`String s) -> iri_of s
                         | Some _ ->
@@ -259,7 +262,7 @@ let rec context ctx (local : Json.t) =
                         | None -> default ()
                       in
                       let coerce =
-                        match List.assoc_opt "@type" d with
+                        match Strings.assoc_opt "@type" d with
                         | None -> Plain
                         | Some (`String "@id") -> Id
                         | Some (`String "@vocab") -> Vocab
@@ -280,7 +283,7 @@ let rec context ctx (local : Json.t) =
                                     (Text.quote k)))
                       in
                       let list =
-                        match List.assoc_opt "@container" d with
+                        match Strings.assoc_opt "@container" d with
                         | None | Some (`String "@set") -> false
                         | Some (`String "@list") -> true
                         | Some (`List [ `String "@set" ]) -> false
@@ -293,7 +296,7 @@ let rec context ctx (local : Json.t) =
                                     (Text.quote k)))
                       in
                       let language =
-                        match List.assoc_opt "@language" d with
+                        match Strings.assoc_opt "@language" d with
                         | None -> None
                         | Some `Null -> Some None
                         | Some (`String l) -> Some (Some l)
@@ -359,13 +362,13 @@ let rec expand ctx (prop : term option) dropped (v : Json.t) : Json.t list =
       if match prop with Some t -> t.list | None -> false then [ `Assoc [ ("@list", `List items) ] ]
       else items
   | `Assoc o ->
-      let ctx = match List.assoc_opt "@context" o with Some c -> context ctx c | None -> ctx in
+      let ctx = match Strings.assoc_opt "@context" o with Some c -> context ctx c | None -> ctx in
       (* Keys as the context reads them: aliases become keywords. *)
       let key k =
         match find ctx k with Some { iri = Some kw; _ } when keyword kw -> kw | _ -> k
       in
       let o = List.map (fun (k, v) -> (key k, v)) o in
-      if List.mem_assoc "@value" o then begin
+      if Strings.mem_assoc "@value" o then begin
         List.iter
           (fun (k, _) ->
             if
@@ -374,14 +377,14 @@ let rec expand ctx (prop : term option) dropped (v : Json.t) : Json.t list =
                    [ "@value"; "@type"; "@language"; "@index"; "@direction"; "@context" ])
             then raise (Invalid (Printf.sprintf "A value object has the key %s." k)))
           o;
-        let value = List.assoc "@value" o in
+        let value = Strings.assoc "@value" o in
         if not (scalar value || value = `Null) then
           raise (Invalid "An @value is not a string, number or boolean.");
-        (match List.assoc_opt "@language" o with
+        (match Strings.assoc_opt "@language" o with
         | Some (`String _) | None -> ()
         | Some _ -> raise (Invalid "An @language is not a string."));
         let ty =
-          match List.assoc_opt "@type" o with
+          match Strings.assoc_opt "@type" o with
           | None -> []
           | Some (`String "@json") -> raise (Unsupported "@json values")
           | Some (`String s) -> (
@@ -398,7 +401,7 @@ let rec expand ctx (prop : term option) dropped (v : Json.t) : Json.t list =
               @ List.filter (fun (k, _) -> k = "@language" || k = "@index") o);
           ]
       end
-      else if List.mem_assoc "@list" o then
+      else if Strings.mem_assoc "@list" o then
         [
           `Assoc
             [
@@ -406,14 +409,14 @@ let rec expand ctx (prop : term option) dropped (v : Json.t) : Json.t list =
                 `List
                   (List.concat_map
                      (expand ctx (Option.map (fun t -> { t with list = false }) prop) dropped)
-                     (match List.assoc "@list" o with `List l -> l | x -> [ x ])) );
+                     (match Strings.assoc "@list" o with `List l -> l | x -> [ x ])) );
             ];
         ]
-      else if List.mem_assoc "@set" o then expand ctx prop dropped (List.assoc "@set" o)
+      else if Strings.mem_assoc "@set" o then expand ctx prop dropped (Strings.assoc "@set" o)
       else begin
         let out = ref [] in
         let put k v =
-          match List.assoc_opt k !out with
+          match Strings.assoc_opt k !out with
           | Some (`List old) -> out := (k, `List (old @ v)) :: List.remove_assoc k !out
           | _ -> out := (k, `List v) :: !out
         in
@@ -475,7 +478,7 @@ let blank = { vocab = None; base = None; language = None; schema = false; terms 
 (* A top-level node that says nothing but its @id, or a free value, is not data. *)
 let data = function
   | `Assoc [ ("@id", _) ] | `Assoc [] -> false
-  | `Assoc m -> not (List.mem_assoc "@value" m || List.mem_assoc "@list" m)
+  | `Assoc m -> not (Strings.mem_assoc "@value" m || Strings.mem_assoc "@list" m)
   | _ -> false
 
 let run ~base (doc : Json.t) =
@@ -528,34 +531,34 @@ let values (node : Json.t) name =
   match node with
   | `Assoc m ->
       List.concat_map
-        (fun k -> match List.assoc_opt k m with Some (`List l) -> l | _ -> [])
+        (fun k -> match Strings.assoc_opt k m with Some (`List l) -> l | _ -> [])
         (schema_iri name)
   | _ -> []
 
 let types (node : Json.t) =
   match node with
   | `Assoc m -> (
-      match List.assoc_opt "@type" m with
+      match Strings.assoc_opt "@type" m with
       | Some (`List l) -> List.filter_map (function `String s -> Some s | _ -> None) l
       | _ -> [])
   | _ -> []
 
 let has_type node names =
-  List.exists (fun t -> List.exists (fun n -> List.mem t (schema_iri n)) names) (types node)
+  List.exists (fun t -> List.exists (fun n -> Strings.mem t (schema_iri n)) names) (types node)
 
 let id (node : Json.t) =
   match node with
-  | `Assoc m -> ( match List.assoc_opt "@id" m with Some (`String s) -> Some s | _ -> None)
+  | `Assoc m -> ( match Strings.assoc_opt "@id" m with Some (`String s) -> Some s | _ -> None)
   | _ -> None
 
 let text (v : Json.t) =
   match v with
   | `Assoc m -> (
-      match List.assoc_opt "@value" m with
+      match Strings.assoc_opt "@value" m with
       | Some (`String s) -> Some s
       | Some (`Int i) -> Some (string_of_int i)
       | Some (`Float f) -> Some (Json.shortest_float f)
-      | _ -> ( match List.assoc_opt "@id" m with Some (`String s) -> Some s | _ -> None))
+      | _ -> ( match Strings.assoc_opt "@id" m with Some (`String s) -> Some s | _ -> None))
   | _ -> None
 
 (* ── Tests ── *)
@@ -569,13 +572,13 @@ let%test "Schema.org expands exactly: vocabulary, aliases, prefixes, relative id
       {|{"@context":"https://schema.org","@type":"Organization","id":"#org","name":"Acme","sameAs":"https://a.dev","foaf:nick":"A","url":{"@id":"/"}}|}
   with
   | [ `Assoc m ], [] ->
-      List.assoc "@id" m = `String "https://x.dev/p/#org"
-      && List.assoc "@type" m = `List [ `String "http://schema.org/Organization" ]
-      && List.assoc "http://schema.org/name" m = `List [ `Assoc [ ("@value", `String "Acme") ] ]
-      && List.assoc "http://schema.org/sameAs" m
+      Strings.assoc "@id" m = `String "https://x.dev/p/#org"
+      && Strings.assoc "@type" m = `List [ `String "http://schema.org/Organization" ]
+      && Strings.assoc "http://schema.org/name" m = `List [ `Assoc [ ("@value", `String "Acme") ] ]
+      && Strings.assoc "http://schema.org/sameAs" m
          = `List [ `Assoc [ ("@value", `String "https://a.dev") ] ]
-      && List.mem_assoc "http://xmlns.com/foaf/0.1/nick" m
-      && List.assoc "http://schema.org/url" m
+      && Strings.mem_assoc "http://xmlns.com/foaf/0.1/nick" m
+      && Strings.assoc "http://schema.org/url" m
          = `List [ `Assoc [ ("@id", `String "https://x.dev/") ] ]
   | _ -> false
 
@@ -585,8 +588,9 @@ let%test "graphs, inline contexts, coercion and lists" =
        {|{"@context":[{"ex":"https://ex.dev/","home":{"@id":"ex:home","@type":"@id"},"tags":{"@id":"ex:tags","@container":"@list"}},"https://schema.org"],"@graph":[{"@type":"WebSite","@id":"/#site","home":"/x","tags":["a","b"]},{"@id":"/#lone"}]}|}
    with
     | [ `Assoc m ], [] ->
-        List.assoc "https://ex.dev/home" m = `List [ `Assoc [ ("@id", `String "https://x.dev/x") ] ]
-        && List.assoc "https://ex.dev/tags" m
+        Strings.assoc "https://ex.dev/home" m
+        = `List [ `Assoc [ ("@id", `String "https://x.dev/x") ] ]
+        && Strings.assoc "https://ex.dev/tags" m
            = `List
                [
                  `Assoc

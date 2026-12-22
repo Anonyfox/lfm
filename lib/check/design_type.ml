@@ -232,7 +232,7 @@ let arrows_check a =
           | _ -> ""
         in
         match List.rev (codepoints (t ^ drawn)) with
-        | last :: _ when List.mem last arrow_cps ->
+        | last :: _ when Ints.mem last arrow_cps ->
             let outside =
               Dom.attr a.d i "target" = Some "_blank"
               || String.starts_with ~prefix:"http"
@@ -339,7 +339,7 @@ let code_context =
   ]
 
 let mono_check a =
-  let rows = Hashtbl.create 16 in
+  let rows = Ints.Tbl.create 16 in
   (* A monospace face the concept declares for a role is a decision, not a default. *)
   let declared =
     match (Ctx.page a.c).concept with

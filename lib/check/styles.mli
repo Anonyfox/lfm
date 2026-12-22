@@ -103,6 +103,10 @@ val row : Ctx.t -> variant -> int -> int
 (** The element's distinct style in this variant, [-1] when not rendered or without styles: the same
     row means the same values. *)
 
+val by_row : Ctx.t -> bool Lfm_base.Ints.Tbl.t -> variant -> int -> (unit -> bool) -> bool
+(** A test of the element's values alone, made once per distinct style and kept in the table; false
+    when not rendered. *)
+
 val rendered : Ctx.t -> variant -> int -> bool
 (** The element has a box in this variant. Without styles, every element counts as rendered. *)
 

@@ -49,18 +49,18 @@ let build c v =
   let clip = Array.make n everything in
   let stickies = ref [] and height = ref vh in
   (* Opacity by style row: elements styled alike share it. *)
-  let opacity = Hashtbl.create 16 in
+  let opacity = Lfm_base.Ints.Tbl.create 16 in
   (* Parents come before children: one pass fills what each inherits. *)
   for i = 0 to n - 1 do
     let p = Dom.parent d i in
     let rendered = Styles.rendered c v i && not (Dom.in_template d i) in
     let own =
       let row = Styles.row c v i in
-      match Hashtbl.find_opt opacity row with
+      match Lfm_base.Ints.Tbl.find_opt opacity row with
       | Some o -> o
       | None ->
           let o = Option.value ~default:1. (float_of_string_opt (get i Styles.Opacity)) in
-          Hashtbl.replace opacity row o;
+          Lfm_base.Ints.Tbl.replace opacity row o;
           o
     in
     alpha.(i) <- (if not rendered then 0. else if p < 0 then own else own *. alpha.(p));

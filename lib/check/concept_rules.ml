@@ -181,13 +181,13 @@ let fidelity_check =
           end;
           (* ── Palette ── *)
           if styled && concept.colors <> [] then begin
-            let undeclared = Hashtbl.create 16 and rows = Hashtbl.create 64 in
+            let undeclared = Hashtbl.create 16 and rows = Ints.Tbl.create 64 in
             (* Many rows share paint values. Decide once per value on this page,
                then count every use in its original row and property order. *)
-            let paints = Hashtbl.create 64 in
+            let paints = Strings.Tbl.create 64 in
             let count i value =
               let colors =
-                match Hashtbl.find_opt paints value with
+                match Strings.Tbl.find_opt paints value with
                 | Some colors -> colors
                 | None ->
                     let colors =
@@ -197,7 +197,7 @@ let fidelity_check =
                             Some (Color.to_hex col)
                           else None)
                     in
-                    Hashtbl.add paints value colors;
+                    Strings.Tbl.add paints value colors;
                     colors
               in
               List.iter
@@ -213,9 +213,9 @@ let fidelity_check =
                 List.iter
                   (fun v ->
                     let r = Styles.row c v i in
-                    let key = (r, foreign, text) in
-                    if Styles.rendered c v i && r >= 0 && not (Hashtbl.mem rows key) then begin
-                      Hashtbl.add rows key ();
+                    let key = (4 * r) + (2 * Bool.to_int foreign) + Bool.to_int text in
+                    if Styles.rendered c v i && r >= 0 && not (Ints.Tbl.mem rows key) then begin
+                      Ints.Tbl.add rows key ();
                       let visit p = count i (Styles.get c v i p) in
                       if text then visit Styles.Color;
                       visit Styles.Background_color;

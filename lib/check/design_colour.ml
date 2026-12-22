@@ -29,15 +29,16 @@ let violet_gradient cols =
   purple > 0 && (not foreign) && List.length cols >= 2
 
 let palette_check a =
-  let rows = Hashtbl.create 64 in
+  let rows = Ints.Tbl.create 64 in
   for i = 0 to a.n - 1 do
     if a.shown.(i) then
       List.iter
         (fun v ->
           let r = Styles.row a.c v i in
           let foreign = Dom.foreign a.d i in
-          if r >= 0 && not (Hashtbl.mem rows (r, foreign)) then begin
-            Hashtbl.replace rows (r, foreign) ();
+          let key = (2 * r) + Bool.to_int foreign in
+          if r >= 0 && not (Ints.Tbl.mem rows key) then begin
+            Ints.Tbl.add rows key ();
             let get = get a v i in
             let bg = get Styles.Background_image in
             let gradient = Text.contains bg "gradient(" && violet_gradient (colors a bg) in
@@ -83,7 +84,7 @@ let palette_check a =
 (* ── Gradient text ── *)
 
 let gradient_text_check a =
-  let rows = Hashtbl.create 16 in
+  let rows = Ints.Tbl.create 16 in
   for i = 0 to a.n - 1 do
     if a.shown.(i) then
       match

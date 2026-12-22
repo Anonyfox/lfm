@@ -39,10 +39,10 @@ let nth l n =
 (* The dotted text of an access path, for messages: page.hero.src *)
 let path_text e = Option.value ~default:"the value" (Ast.path_text e)
 
-type scope = { vars : (string, V.t) Hashtbl.t; parent : scope option; html : bool }
+type scope = { vars : V.t Strings.Tbl.t; parent : scope option; html : bool }
 
 let rec lookup sc x =
-  match Hashtbl.find_opt sc.vars x with
+  match Strings.Tbl.find_opt sc.vars x with
   | Some v -> Some v
   | None -> Option.bind sc.parent (fun p -> lookup p x)
 
@@ -128,7 +128,7 @@ let rec equal a b =
   | V.Map x, V.Map y ->
       List.length x = List.length y
       && List.for_all
-           (fun (k, v) -> match List.assoc_opt k y with Some w -> equal v w | None -> false)
+           (fun (k, v) -> match Strings.assoc_opt k y with Some w -> equal v w | None -> false)
            x
   | _ -> a = b
 
@@ -136,7 +136,7 @@ let rec equal a b =
 let field (e : expr) a base f =
   match base with
   | V.Map m -> (
-      match List.assoc_opt f m with
+      match Strings.assoc_opt f m with
       | Some v -> v
       | None ->
           refuse e.loc
@@ -164,7 +164,7 @@ let rec eval env sc (e : expr) : V.t =
       match lookup sc x with
       | Some v -> v
       | None -> (
-          match List.assoc_opt x env.globals with
+          match Strings.assoc_opt x env.globals with
           | Some v -> v
           | None -> refuse e.loc (Unbound { name = x; asset = false })))
   | Attr (a, f) -> field e a (ev a) f
@@ -242,7 +242,7 @@ let rec eval env sc (e : expr) : V.t =
       let r =
         match ev b with
         | V.List l -> List.exists (equal x) l
-        | V.Map m -> ( match x with V.Str k -> List.mem_assoc k m | _ -> false)
+        | V.Map m -> ( match x with V.Str k -> Strings.mem_assoc k m | _ -> false)
         | V.Str s -> (
             match x with
             | V.Str sub -> Lfm_base.Text.contains s sub
@@ -291,7 +291,7 @@ let rec eval env sc (e : expr) : V.t =
 and filter env sc loc f v =
   let name = Ast.filter_name f in
   let bad what = refuse loc (Filter_needs { filter = name; what; kind = V.kind v }) in
-  let attr_key x k = match x with V.Map m -> List.assoc_opt k m | _ -> None in
+  let attr_key x k = match x with V.Map m -> Strings.assoc_opt k m | _ -> None in
   let string_arg x =
     match eval env sc x with
     | V.Str s -> s
@@ -420,11 +420,11 @@ and call env sc loc name kwargs body =
       | false, Some _ -> refuse loc (No_slot name)
       | _ -> ());
       let args = List.map (fun (k, x) -> (k, eval env sc x)) kwargs in
-      let inner = { vars = Hashtbl.create 8; parent = None; html = sc.html } in
-      List.iter (fun (k, v) -> Hashtbl.replace inner.vars k v) args;
+      let inner = { vars = Strings.Tbl.create 8; parent = None; html = sc.html } in
+      List.iter (fun (k, v) -> Strings.Tbl.replace inner.vars k v) args;
       (* A slot's content was written at the call: its paths resolve from the caller's file. *)
       Option.iter
-        (fun b -> Hashtbl.replace inner.vars "caller" (V.Markup [ Html.origin env.origin b ]))
+        (fun b -> Strings.Tbl.replace inner.vars "caller" (V.Markup [ Html.origin env.origin b ]))
         body;
       if env.depth >= max_depth then
         fail Tmpl_rules.render loc
@@ -447,15 +447,15 @@ and call env sc loc name kwargs body =
    come from somewhere else in the expression. *)
 and present env sc (e : expr) =
   match e.e with
-  | Var x -> ( match lookup sc x with Some v -> Some v | None -> List.assoc_opt x env.globals)
+  | Var x -> ( match lookup sc x with Some v -> Some v | None -> Strings.assoc_opt x env.globals)
   (* A field of something that is not a map is simply not there: is defined answers false. *)
   | Attr (a, f) ->
-      Option.bind (present env sc a) (function V.Map m -> List.assoc_opt f m | _ -> None)
+      Option.bind (present env sc a) (function V.Map m -> Strings.assoc_opt f m | _ -> None)
   | Index (a, i) ->
       Option.bind (present env sc a) (fun b ->
           match (b, eval env sc i) with
           | V.List l, V.Int n -> nth l n
-          | V.Map m, V.Str k -> List.assoc_opt k m
+          | V.Map m, V.Str k -> Strings.assoc_opt k m
           | _ -> None)
   | _ -> Some (eval env sc e)
 
@@ -591,16 +591,16 @@ and nodes_into env sc acc (ns : Structure.node list) : Html.node list =
             List.iteri
               (fun i item ->
                 within env loc 0;
-                let inner = { vars = Hashtbl.create 1; parent = Some sc; html = sc.html } in
+                let inner = { vars = Strings.Tbl.create 1; parent = Some sc; html = sc.html } in
                 (match (targets, item) with
-                | One x, v -> Hashtbl.replace inner.vars x v
+                | One x, v -> Strings.Tbl.replace inner.vars x v
                 | Pair (k, v), V.List [ a; c ] ->
-                    Hashtbl.replace inner.vars k a;
-                    Hashtbl.replace inner.vars v c
+                    Strings.Tbl.replace inner.vars k a;
+                    Strings.Tbl.replace inner.vars v c
                 | Pair _, _ ->
                     fail Tmpl_rules.render loc "Two loop names need pairs." "Loop over m | items.");
                 if uses_loop then
-                  Hashtbl.replace inner.vars "loop"
+                  Strings.Tbl.replace inner.vars "loop"
                     (V.Map
                        [
                          ("index", V.Int (i + 1));
@@ -611,23 +611,23 @@ and nodes_into env sc acc (ns : Structure.node list) : Html.node list =
                        ]);
                 out := nodes_into env inner !out body)
               items
-      | Structure.Set { name; value; _ } -> Hashtbl.replace sc.vars name (eval env sc value)
+      | Structure.Set { name; value; _ } -> Strings.Tbl.replace sc.vars name (eval env sc value)
       | Structure.Call_block { name; kwargs; body; loc } ->
           (* A call's body is a scope of its own, as a loop's is. *)
           let inner =
-            nodes env { vars = Hashtbl.create 1; parent = Some sc; html = sc.html } body
+            nodes env { vars = Strings.Tbl.create 1; parent = Some sc; html = sc.html } body
           in
           out := List.rev_append (call env sc loc name kwargs (Some inner)) !out)
     ns;
   !out
 
 let render env ~file ns =
-  match nodes { env with file } { vars = Hashtbl.create 8; parent = None; html = true } ns with
+  match nodes { env with file } { vars = Strings.Tbl.create 8; parent = None; html = true } ns with
   | html -> Ok html
   | exception Fail f -> Error (finding_of file f)
 
 let json env ~file (parts : Structure.part list) =
-  let sc = { vars = Hashtbl.create 4; parent = None; html = true } in
+  let sc = { vars = Strings.Tbl.create 4; parent = None; html = true } in
   let value e =
     match V.to_json (eval env sc e) with
     | Some j -> j
@@ -655,7 +655,7 @@ let json env ~file (parts : Structure.part list) =
   | exception Fail f -> Error (finding_of file f)
 
 let raw env ~file ~(lang : Lit.lang) (parts : Structure.part list) =
-  let sc = { vars = Hashtbl.create 4; parent = None; html = true } in
+  let sc = { vars = Strings.Tbl.create 4; parent = None; html = true } in
   match
     String.concat ""
       (List.map
@@ -1305,8 +1305,8 @@ let%test
     "the accepted language agrees with MiniJinja [budget 1500ms: about 10,800 streamed \
      differential renders]" =
   Differential.run ~render:(fun ~file ~globals ~components ns ->
-      let site = List.assoc "site" globals in
+      let site = Strings.assoc "site" globals in
       let env = make_env ~globals ~components ~site () in
-      let sc = { vars = Hashtbl.create 8; parent = None; html = false } in
+      let sc = { vars = Strings.Tbl.create 8; parent = None; html = false } in
       try Ok (Html.to_string (nodes { env with file } sc ns))
       with Fail f -> Error (finding_of file f))

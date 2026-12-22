@@ -8,7 +8,7 @@ let named_role roles what =
   let d = Ctx.dom c in
   judge_each
     (List.filter
-       (fun i -> shown d i && List.mem (role c i) roles && explicit d i <> None)
+       (fun i -> shown d i && Strings.mem (role c i) roles && explicit d i <> None)
        (elements c))
     (fun i -> if name c i = "" then el i (Dom.label d i ^ " has no " ^ what) else None)
 
@@ -31,10 +31,10 @@ let value_ok c (a : Lighthouse_data.attr) v =
   let num s = float_of_string_opt s in
   match a.atype with
   | "boolean" -> Text.one_of (String.lowercase_ascii v) [ "true"; "false" ]
-  | "nmtoken" -> List.mem (String.lowercase_ascii v) a.values
+  | "nmtoken" -> Strings.mem (String.lowercase_ascii v) a.values
   | "nmtokens" ->
       let ts = String.split_on_char ' ' (String.lowercase_ascii v) |> List.filter (( <> ) "") in
-      (ts = [] && a.allow_empty) || (ts <> [] && List.for_all (fun t -> List.mem t a.values) ts)
+      (ts = [] && a.allow_empty) || (ts <> [] && List.for_all (fun t -> Strings.mem t a.values) ts)
   | "idref" -> (v = "" && a.allow_empty) || A11y.target c v <> None
   | "idrefs" ->
       let ids = String.split_on_char ' ' v |> List.filter (( <> ) "") in
@@ -71,7 +71,7 @@ let audits : audit list =
             List.find_map
               (fun (k, _) ->
                 match A11y.attr_spec k with
-                | Some x when (not x.global) && not (List.mem k allowed) ->
+                | Some x when (not x.global) && not (Strings.mem k allowed) ->
                     el i (Printf.sprintf "%s is not allowed on role %s" k (if r = "" then "none" else r))
                 | _ -> None)
               (aria_attrs c i)));
@@ -129,7 +129,7 @@ let audits : audit list =
             | Some r ->
                 List.find_map
                   (fun (k, v) ->
-                    if List.mem k r.prohibited_attrs && String.trim v <> "" then
+                    if Strings.mem k r.prohibited_attrs && String.trim v <> "" then
                       el i (Printf.sprintf "%s is prohibited on role %s" k r.name)
                     else None)
                   (aria_attrs c i)
@@ -158,8 +158,8 @@ let audits : audit list =
               if kids = [] then el i (Printf.sprintf "role %s owns none of %s" r.name (String.concat ", " r.required_owned))
               else
                 let fits k =
-                  List.mem (role c k) r.required_owned
-                  || (match A11y.role_spec (role c k) with Some x -> List.mem r.name x.required_context | None -> false)
+                  Strings.mem (role c k) r.required_owned
+                  || (match A11y.role_spec (role c k) with Some x -> Strings.mem r.name x.required_context | None -> false)
                 in
                 match List.find_opt (fun k -> not (fits k)) kids with
                 | Some k -> el k (Printf.sprintf "%s may not be inside role %s" (Dom.label d k) r.name)
@@ -178,7 +178,7 @@ let audits : audit list =
               else match role c p with "" | "generic" | "none" | "presentation" -> up (Dom.parent d p) | x -> Some x
             in
             match up (Dom.parent d i) with
-            | Some p when List.mem p r.required_context -> None
+            | Some p when Strings.mem p r.required_context -> None
             | _ -> el i (Printf.sprintf "role %s needs a parent with role %s" r.name (String.concat " or " r.required_context))));
     a "aria-roles" 10. "[role] values are valid" "Use a valid, non-abstract ARIA role." (fun c ->
         let d = Ctx.dom c in
@@ -435,11 +435,11 @@ let audits : audit list =
           in
           let ts = List.filter target (elements c) in
           (* A parent's text is measured once, however many links it holds. *)
-          let lengths = Hashtbl.create 16 in
+          let lengths = Ints.Tbl.create 16 in
           let text_length i =
-            match Hashtbl.find_opt lengths i with
+            match Ints.Tbl.find_opt lengths i with
             | Some n -> n
-            | None -> let n = String.length (String.trim (Dom.text d i)) in Hashtbl.replace lengths i n; n
+            | None -> let n = String.length (String.trim (Dom.text d i)) in Ints.Tbl.replace lengths i n; n
           in
           let inline_in_text i =
             Styles.get c v i Styles.Display = "inline"
@@ -458,7 +458,7 @@ let audits : audit list =
           (* The boxes by the 48 px cells they cover, so a target meets only its neighbours; a box
              over many cells is kept aside and met by every target. *)
           let cell = 48. in
-          let grid = Hashtbl.create 64 and wide = ref [] in
+          let grid = Ints.Tbl.create 64 and wide = ref [] in
           List.iter
             (fun ((_, (x, y, w, h)) as b) ->
               if w > 0. then
@@ -468,7 +468,7 @@ let audits : audit list =
                 else
                   for r = r0 to r1 do
                     for c = c0 to c1 do
-                      Hashtbl.replace grid (c, r) (b :: Option.value ~default:[] (Hashtbl.find_opt grid (c, r)))
+                      Ints.Tbl.replace grid (Ints.pair c r) (b :: Option.value ~default:[] (Ints.Tbl.find_opt grid (Ints.pair c r)))
                     done
                   done)
             boxes;
@@ -491,7 +491,7 @@ let audits : audit list =
                   let rec any r c =
                     if r > r1 then false
                     else if c > c1 then any (r + 1) c0
-                    else List.exists close (Option.value ~default:[] (Hashtbl.find_opt grid (c, r))) || any r (c + 1)
+                    else List.exists close (Option.value ~default:[] (Ints.Tbl.find_opt grid (Ints.pair c r))) || any r (c + 1)
                   in
                   any r0 c0
                 in
@@ -529,7 +529,7 @@ let audits : audit list =
         let d = Ctx.dom c in
         judge_each (List.filter (fun i -> field d i && has d i "autocomplete") (elements c)) (fun i ->
             let toks = String.split_on_char ' ' (lower (attr d i "autocomplete")) |> List.filter (( <> ) "") in
-            let ok t = List.mem t autocomplete_tokens || String.starts_with ~prefix:"section-" t in
+            let ok t = Strings.mem t autocomplete_tokens || String.starts_with ~prefix:"section-" t in
             if toks = [] || List.for_all ok toks then None else el i ("autocomplete=\"" ^ attr d i "autocomplete" ^ "\"")));
     a "presentation-role-conflict" 1. "Elements with role=\"presentation\" or role=\"none\" are not focusable and have no global ARIA attributes"
       "Drop the presentational role, or the focusability and ARIA attributes." (fun c ->

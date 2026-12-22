@@ -185,10 +185,10 @@ let named =
       "yuml";
     ]
   in
-  let t = Hashtbl.create 160 in
-  List.iteri (fun k name -> Hashtbl.replace t name (0xA0 + k)) latin1;
+  let t = Lfm_base.Strings.Tbl.create 160 in
+  List.iteri (fun k name -> Lfm_base.Strings.Tbl.replace t name (0xA0 + k)) latin1;
   List.iter
-    (fun (name, c) -> Hashtbl.replace t name c)
+    (fun (name, c) -> Lfm_base.Strings.Tbl.replace t name c)
     [
       ("amp", 0x26);
       ("lt", 0x3C);
@@ -260,39 +260,33 @@ let numeric e =
   in
   Option.map (fun c -> if c = 0 || not (Uchar.is_valid c) then 0xFFFD else c) code
 
+(* The character a reference (without its "&" and ";") stands for. *)
+let code e = match numeric e with Some c -> Some c | None -> Lfm_base.Strings.Tbl.find_opt named e
+
 (* Attribute values and text in the tree are escaped; [unescape] gives the plain text back. *)
 let unescape s =
-  if not (String.contains s '&') then s
-  else
-    let b = Buffer.create (String.length s) in
-    let n = String.length s in
-    let rec go i =
-      if i < n then
-        if s.[i] <> '&' then (
-          Buffer.add_char b s.[i];
-          go (i + 1))
+  match String.index_opt s '&' with
+  | None -> s
+  | Some first ->
+      let n = String.length s in
+      let b = Buffer.create n in
+      let next c i = Option.value (String.index_from_opt s i c) ~default:n in
+      (* [from]: what is not copied yet; [i]: the "&" in question; [semi]: the first ";" after it,
+         kept until passed, so text full of bare "&" stays linear. *)
+      let rec go from i semi =
+        let semi = if semi > i || i >= n then semi else next ';' (i + 1) in
+        if i >= n || semi >= n then Buffer.add_substring b s from (n - from)
         else
-          (* A reference is short: its ";" is looked for in the next 13 bytes only, so text full of
-             bare "&" stays linear. *)
-          let rec semi k =
-            if k >= n || k > i + 13 then None else if s.[k] = ';' then Some k else semi (k + 1)
-          in
-          match semi (i + 1) with
-          | Some j -> (
-              let e = String.sub s (i + 1) (j - i - 1) in
-              match match numeric e with Some c -> Some c | None -> Hashtbl.find_opt named e with
-              | Some c ->
-                  Buffer.add_utf_8_uchar b (Uchar.of_int c);
-                  go (j + 1)
-              | None ->
-                  Buffer.add_char b '&';
-                  go (i + 1))
-          | _ ->
-              Buffer.add_char b '&';
-              go (i + 1)
-    in
-    go 0;
-    Buffer.contents b
+          (* A reference is short: one that runs further is a bare "&". *)
+          match if semi > i + 13 then None else code (String.sub s (i + 1) (semi - i - 1)) with
+          | None -> go from (next '&' (i + 1)) semi
+          | Some c ->
+              Buffer.add_substring b s from (i - from);
+              Buffer.add_utf_8_uchar b (Uchar.of_int c);
+              go (semi + 1) (next '&' (semi + 1)) semi
+      in
+      go 0 first 0;
+      Buffer.contents b
 
 (* The text a reader sees, in one buffer however deep the tree. *)
 let held name nodes =
@@ -327,16 +321,16 @@ let text nodes =
 module Attr = struct
   type t = (string * string option) list
 
-  let get (attrs : t) k = Option.map unescape (Option.join (List.assoc_opt k attrs))
-  let mem (attrs : t) k = List.mem_assoc k attrs
+  let get (attrs : t) k = Option.map unescape (Option.join (Lfm_base.Strings.assoc_opt k attrs))
+  let mem (attrs : t) k = Lfm_base.Strings.mem_assoc k attrs
 
   let set k v (attrs : t) : t =
     let v = Some (escape_text v) in
-    if List.mem_assoc k attrs then
+    if Lfm_base.Strings.mem_assoc k attrs then
       List.map (fun (k', x) -> if k' = k then (k, v) else (k', x)) attrs
     else attrs @ [ (k, v) ]
 
-  let remove ks (attrs : t) : t = List.filter (fun (k, _) -> not (List.mem k ks)) attrs
+  let remove ks (attrs : t) : t = List.filter (fun (k, _) -> not (Lfm_base.Strings.mem k ks)) attrs
 
   let tokens (attrs : t) k =
     match get attrs k with
@@ -510,7 +504,7 @@ let%test "size is the serialised length" =
 let%test "attributes are read as plain text and written escaped" =
   let a = Attr.set "alt" "Tom & \"Jerry\"" [ ("rel", Some "Icon  apple-touch-icon") ] in
   Attr.get a "alt" = Some "Tom & \"Jerry\""
-  && List.assoc "alt" a = Some "Tom &amp; &#34;Jerry&#34;"
+  && Lfm_base.Strings.assoc "alt" a = Some "Tom &amp; &#34;Jerry&#34;"
   && Attr.tokens a "rel" = [ "icon"; "apple-touch-icon" ]
   && unescape "a&#47;b&#x2F;c&amp;d&bogus;" = "a/b/c&d&bogus;"
 
@@ -522,6 +516,21 @@ let%test "references: named ones authors type, strict numbers, U+FFFD for imposs
   && unescape "&nosuch;" = "&nosuch;"
   && Attr.tokens [ ("rel", Some "icon\napple-touch-icon\r\x0c x") ] "rel"
      = [ "icon"; "apple-touch-icon"; "x" ]
+
+let%test "a reference runs to 12 characters; anything else keeps its ampersand" =
+  List.for_all
+    (fun (escaped, plain) -> unescape escaped = plain)
+    [
+      ("&", "&");
+      ("a &", "a &");
+      ("&;", "&;");
+      ("&&amp;;&", "&&;&");
+      ("x&lt;y&gt;z", "x<y>z");
+      ("&amp;lt;", "&lt;");
+      ("&#00000000038;", "&");
+      ("&#000000000038;", "&#000000000038;");
+      ("a & b; c &lt d &gt;", "a & b; c &lt d >");
+    ]
 
 let%test "text full of bare ampersands unescapes in linear time [budget 50ms: 1 MB]" =
   let s = String.make 1_000_000 '&' ^ ";" in

@@ -41,7 +41,7 @@ let analyse c =
       signals = [];
       justified = Hashtbl.create 4;
       seen = Hashtbl.create 16;
-      colors = Hashtbl.create 64;
+      colors = Lfm_base.Strings.Tbl.create 64;
     }
   in
   List.iter

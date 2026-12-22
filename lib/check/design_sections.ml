@@ -331,7 +331,7 @@ let reveal_class c =
        ]
 
 let motion_check a =
-  let rows = Hashtbl.create 16 in
+  let rows = Ints.Tbl.create 16 in
   let reveal =
     List.filter
       (fun i ->
@@ -368,7 +368,7 @@ let motion_check a =
   | [] -> ()
 
 let proof_check a =
-  let urls = Hashtbl.create 16 and candidates = ref [] in
+  let urls = Ints.Tbl.create 16 and candidates = ref [] in
   for i = 0 to a.n - 1 do
     if not (Dom.in_template a.d i) then begin
       (* Stand-in images: placeholder services and stock hosts, in markup or a CSS background. *)

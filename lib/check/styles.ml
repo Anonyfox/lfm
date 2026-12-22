@@ -293,6 +293,17 @@ let get c v i p =
 
 let row c v i = match Ctx.styles c with Some d -> S.row d ~variant:(variant v) i | None -> -1
 
+let by_row c rows v i f =
+  let r = row c v i in
+  r >= 0
+  &&
+  match Lfm_base.Ints.Tbl.find_opt rows r with
+  | Some x -> x
+  | None ->
+      let x = f () in
+      Lfm_base.Ints.Tbl.add rows r x;
+      x
+
 let rendered c v i =
   match Ctx.styles c with Some d -> S.rendered d ~variant:(variant v) i | None -> true
 

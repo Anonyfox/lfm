@@ -31,23 +31,24 @@ type contrast = {
 (* The lowest ratio of each element's text on each screen, by element * 8 + the screen's index:
    every one with [all], else only those below the minimum (what the checks read, and all a build
    pays for). *)
-let measure ~all c : (int, contrast) Hashtbl.t =
-  let low = Hashtbl.create (if all then 256 else 8) in
+let measure ~all c : contrast Ints.Tbl.t =
+  let low = Ints.Tbl.create (if all then 256 else 8) in
   if not (Styles.available c) then low
   else begin
     let d = Ctx.dom c in
     let n = Dom.length d in
     (* Colours parsed once per distinct style: elements and screens alike share rows. *)
-    let parsed = Hashtbl.create 32 in
+    let parsed = Ints.Tbl.create 32 in
     let colour v i prop tag =
       let row = Styles.row c v i in
       if row < 0 then None
       else
-        match Hashtbl.find_opt parsed (row, tag) with
+        let key = (4 * row) + tag in
+        match Ints.Tbl.find_opt parsed key with
         | Some col -> col
         | None ->
             let col = match C.parse (Styles.get c v i prop) with x :: _ -> Some x | [] -> None in
-            Hashtbl.replace parsed (row, tag) col;
+            Ints.Tbl.add parsed key col;
             col
     in
     List.iter
@@ -95,15 +96,15 @@ let measure ~all c : (int, contrast) Hashtbl.t =
           |> List.sort (fun (a, _) (b, _) -> compare (Frames.paint m a, a) (Frames.paint m b, b))
         in
         (* An element's ink and the ratio its text needs, once however many runs it has. *)
-        let inks = Hashtbl.create 64 in
+        let inks = Ints.Tbl.create 64 in
         (* The colour filters show an element's ink in, where they change it. *)
-        let tints = Hashtbl.create 8 in
+        let tints = Ints.Tbl.create 8 in
         Array.iter
           (fun (t : Lfm_native.Style.text) ->
-            Array.iter (fun (el, c) -> Hashtbl.replace tints el c) t.inks)
+            Array.iter (fun (el, c) -> Ints.Tbl.replace tints el c) t.inks)
           (Styles.texts c v);
         let ink el =
-          match Hashtbl.find_opt inks el with
+          match Ints.Tbl.find_opt inks el with
           | Some x -> x
           | None ->
               let transparent_fill =
@@ -113,7 +114,7 @@ let measure ~all c : (int, contrast) Hashtbl.t =
               in
               let x =
                 let painted =
-                  match Hashtbl.find_opt tints el with
+                  match Ints.Tbl.find_opt tints el with
                   | Some (r, g, b, a) -> Some (C.of_srgb r g b a)
                   | None -> colour v el Styles.Color 0
                 in
@@ -125,7 +126,7 @@ let measure ~all c : (int, contrast) Hashtbl.t =
                       (fg, Contrast.need ~px:size ~bold:(weight (get el Styles.Font_weight) >= 700))
                 | _ -> None
               in
-              Hashtbl.replace inks el x;
+              Ints.Tbl.replace inks el x;
               x
         in
         Array.iter
@@ -174,9 +175,9 @@ let measure ~all c : (int, contrast) Hashtbl.t =
                           in
                           if all || ratio < need -. 0.005 then begin
                             let key = (el * 8) + Styles.variant_index v in
-                            match Hashtbl.find_opt low key with
+                            match Ints.Tbl.find_opt low key with
                             | Some x when x.ratio <= ratio -> ()
-                            | _ -> Hashtbl.replace low key { ratio; said; need; variant = v; flat }
+                            | _ -> Ints.Tbl.replace low key { ratio; said; need; variant = v; flat }
                           end
                       | _ -> ()))
               t.runs)
@@ -188,11 +189,11 @@ let measure ~all c : (int, contrast) Hashtbl.t =
 let contrasts = Ctx.Fact.v "layout.contrasts" (measure ~all:true)
 
 let contrast_of c i v =
-  Hashtbl.find_opt (Ctx.Fact.get c contrasts) ((i * 8) + Styles.variant_index v)
+  Ints.Tbl.find_opt (Ctx.Fact.get c contrasts) ((i * 8) + Styles.variant_index v)
 
 let low_contrast =
   Ctx.Fact.v "layout.low-contrast" (fun c ->
-      Hashtbl.fold (fun key x acc -> (key / 8, x) :: acc) (measure ~all:false c) []
+      Ints.Tbl.fold (fun key x acc -> (key / 8, x) :: acc) (measure ~all:false c) []
       |> List.sort (fun (i, a) (j, b) -> compare (a.ratio, i, a.variant) (b.ratio, j, b.variant)))
 
 let contrast_check =

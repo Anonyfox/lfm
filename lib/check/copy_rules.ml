@@ -174,7 +174,7 @@ let skip ~quotes d i =
     | _ -> false)
   || Readable.never_shown (Dom.name d i) (Dom.attrs d i)
   || Dom.has d i "inert"
-  || List.mem "img" (roles d i)
+  || Strings.mem "img" (roles d i)
 
 (* Furniture every page repeats, left out of the site rules and copy.machine: what a _shared
    component wrote, header, footer and navigation landmarks, and data-lfm-shared. *)
@@ -224,7 +224,7 @@ let segments ?(quotes = false) ?(tables = false) ?(furniture = true) ?(reasoned 
                       if Dom.name d c = "time" && Dom.has d c "datetime" && selected then
                         timed := true;
                       if
-                        List.mem (Dom.name d c) blocks
+                        Strings.mem (Dom.name d c) blocks
                         || selected <> included
                         || Dom.reasoned d c <> Dom.reasoned d i
                       then begin
@@ -304,7 +304,7 @@ let answered c = function
       []
 
 let engine_finding (h : Copy_engine.hit) =
-  match List.assoc_opt h.rule engine_rules with
+  match Strings.assoc_opt h.rule engine_rules with
   | Some (r, data) -> (r, Printf.sprintf "%s: %s." data.reason (Text.quote h.text), data.fix)
   | None -> (tells, h.text, "Say the concrete fact, capability or situation instead.")
 
@@ -312,7 +312,7 @@ let engine_finding (h : Copy_engine.hit) =
    or model disclaimer, which no reason excuses. *)
 let unexcused (h : Copy_engine.hit) =
   if h.rule = "copy.internal-leak" then
-    let r, data = List.assoc h.rule engine_rules in
+    let r, data = Strings.assoc h.rule engine_rules in
     Some
       ( r,
         Printf.sprintf "%s, and data-reason cannot excuse it: %s." data.reason (Text.quote h.text),

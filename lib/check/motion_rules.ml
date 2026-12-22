@@ -84,7 +84,7 @@ let moves c v i =
     let ds = durations Styles.Transition_duration in
     List.find_map
       (fun (k, p) ->
-        if List.mem p motion_props then
+        if Strings.mem p motion_props then
           match Option.bind (nth ds k) ms with
           | Some t when t >= 400. -> Some (Printf.sprintf "a %g ms %s transition" t p)
           | _ -> None
@@ -235,9 +235,9 @@ let%test "a heading that starts hidden is one finding: the first screen's missin
     =
   let ids s = List.map fst (Probe.found ~styled:true (checks @ Layout_rules.checks) s) in
   let hidden = ids "<style>h1{opacity:0}</style><h1>T</h1><a href=/x>x</a>" in
-  List.mem "ux.hidden-start" hidden
-  && (not (List.mem "layout.first-screen" hidden))
-  && List.mem "layout.first-screen"
+  Strings.mem "ux.hidden-start" hidden
+  && (not (Strings.mem "layout.first-screen" hidden))
+  && Strings.mem "layout.first-screen"
        (ids "<div style=\"height:2000px\"></div><h1>T</h1><a href=/x>x</a>")
 
 let%test "reduced motion: moving animations, slow transform transitions and smooth scrolling" =

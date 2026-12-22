@@ -53,7 +53,7 @@ type a = {
   mutable signals : signal list;  (** Newest first. *)
   justified : (string, unit) Hashtbl.t;  (** Kinds an exempt element would have shown. *)
   seen : (string, unit) Hashtbl.t;
-  colors : (string, Lfm_palette.Color.t list) Hashtbl.t;
+  colors : Lfm_palette.Color.t list Lfm_base.Strings.Tbl.t;
 }
 (** One page's analysis: the page, caches the signals share, and the signals found so far. *)
 
@@ -119,7 +119,7 @@ val codepoints : string -> int list
 
 val lower : string -> string
 
-val by_row : a -> (int, bool) Hashtbl.t -> Styles.variant -> int -> (unit -> bool) -> bool
+val by_row : a -> bool Lfm_base.Ints.Tbl.t -> Styles.variant -> int -> (unit -> bool) -> bool
 (** [f] for the element's style in [v], judged once per distinct style: [f] reads its values only.
 *)
 
