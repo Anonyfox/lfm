@@ -16,6 +16,11 @@ val run : ?domains:int -> (t -> 'a) -> 'a
 val limit : int -> unit
 (** Limit subsequent maps in this process to the number of cores granted to dev. *)
 
+val rest : t -> unit
+(** End the pool's worker domains; the next map that needs them starts them again. For a process
+    that waits: every collection stops all domains, so parked ones make it cost many times its work.
+*)
+
 val background : t -> (t -> 'a) -> 'a
 (** Run work nobody waits for at low priority, including its parallel jobs. *)
 

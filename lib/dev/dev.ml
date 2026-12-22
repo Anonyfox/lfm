@@ -268,7 +268,9 @@ let run ~ready ~par ~port ~open_ ~log root =
           let compiling = ref true in
           let send = ref ignore in
           let frames = Frames_view.start ~share ~sw ~compiling ~notify:(fun p -> !send p) in
-          let reclaim = Reclaim.start ~slots ~sw ~clock:(Eio.Stdenv.clock env) ~compiling frames in
+          let reclaim =
+            Reclaim.start ~slots ~sw ~clock:(Eio.Stdenv.clock env) ~compiling ~par frames
+          in
           let t =
             {
               share;

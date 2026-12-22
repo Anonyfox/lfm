@@ -21,7 +21,7 @@ let watch ~sw ~slots signal =
 
 (* Wake once after a burst. Pressure also drops the replaceable native
    memos, without waiting for the end of a long run. *)
-let start ~sw ~slots ~clock ~compiling frames =
+let start ~sw ~slots ~clock ~compiling ~par frames =
   let wake = Eio.Condition.create () and generation = ref 0 and pressure = ref false in
   let signal () =
     incr generation;
@@ -49,6 +49,7 @@ let start ~sw ~slots ~clock ~compiling frames =
             (fun () -> if now = !generation then Eio.Condition.await_no_mutex wake)
             (fun () -> Eio.Time.sleep clock 2.);
           if quiet () then (
+            Lfm_par.rest par;
             purge false;
             Prof.stage "idle major" Gc.major;
             Eio.Fiber.yield ();

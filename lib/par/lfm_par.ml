@@ -1,12 +1,13 @@
 (* Parallel work for a compile (section 10): a pool of domains, started the first time a map is
    worth it, beside the main domain, which takes part in every map. *)
 
-(* The pool: workers wait for jobs on one queue; [stop] ends them once the queue is empty. *)
+(* The pool: workers wait for jobs on one queue; [stop] ends those started with it once the queue is
+   empty. The lock holds for every field. *)
 type pool = {
   jobs : (unit -> unit) Queue.t;
   lock : Mutex.t;
   ready : Condition.t;
-  mutable stop : bool;
+  mutable stop : bool ref;
   mutable domains : unit Domain.t list;
 }
 
@@ -23,10 +24,10 @@ let sequential = Sequential
 (* A job from the queue, if any: the main domain helps with these while it waits. *)
 let take p = Mutex.protect p.lock (fun () -> Queue.take_opt p.jobs)
 
-let rec work p =
+let rec work p stop =
   let job =
     Mutex.protect p.lock (fun () ->
-        while Queue.is_empty p.jobs && not p.stop do
+        while Queue.is_empty p.jobs && not !stop do
           Condition.wait p.ready p.lock
         done;
         Queue.take_opt p.jobs)
@@ -34,20 +35,17 @@ let rec work p =
   match job with
   | Some j ->
       j ();
-      work p
+      work p stop
   | None -> ()
 
 let start () =
-  let p =
-    {
-      jobs = Queue.create ();
-      lock = Mutex.create ();
-      ready = Condition.create ();
-      stop = false;
-      domains = [];
-    }
-  in
-  p
+  {
+    jobs = Queue.create ();
+    lock = Mutex.create ();
+    ready = Condition.create ();
+    stop = ref false;
+    domains = [];
+  }
 
 (* A dev starting under contention need not create domains for cores
    another site holds. Add them only when a later map can use them. Each worker's minor heap is the
@@ -55,19 +53,32 @@ let start () =
    each time every domain stopped; that was a quarter of a 150-page site's CPU time (2026-12-21).
    Setting it costs one collection per worker, as it starts. *)
 let grow p workers =
+  Mutex.protect p.lock @@ fun () ->
+  let stop = p.stop in
   for _ = List.length p.domains + 1 to workers do
     p.domains <-
       Domain.spawn (fun () ->
           Gc.set { (Gc.get ()) with minor_heap_size = 1 lsl 20 };
-          work p)
+          work p stop)
       :: p.domains
   done
 
+(* Ends the workers there are. A map that comes meanwhile starts its own. *)
 let finish p =
-  Mutex.protect p.lock (fun () ->
-      p.stop <- true;
-      Condition.broadcast p.ready);
-  List.iter Domain.join p.domains
+  let ended =
+    Mutex.protect p.lock (fun () ->
+        let ended = p.domains in
+        p.stop := true;
+        p.stop <- ref false;
+        p.domains <- [];
+        Condition.broadcast p.ready;
+        ended)
+  in
+  List.iter Domain.join ended
+
+let rest = function
+  | Pool { pool; _ } when Lazy.is_val pool -> finish (Lazy.force pool)
+  | Pool _ | Sequential -> ()
 
 let run ?domains f =
   (* LFM_DOMAINS caps the domains, for measuring and for checking that output never depends on
@@ -282,3 +293,39 @@ let%test "both: an exception in either is raised once both are done [budget 300m
       with
       | _ -> false
       | exception Failure m -> m = "first" && Atomic.get finished)
+
+let%test "a pool that rested works again, as before [budget 300ms: pool start]" =
+  run ~domains:4 (fun p ->
+      let l = List.init 1000 Fun.id in
+      let running () =
+        match p with Pool { pool; _ } -> List.length (Lazy.force pool).domains | Sequential -> 0
+      in
+      let round () = map p succ l = List.map succ l && running () = 3 in
+      rest sequential;
+      rest p;
+      round ()
+      && (rest p;
+          running () = 0)
+      && round ()
+      &&
+      (rest p;
+       rest p;
+       round ()))
+
+let%test "maps that come while the pool goes to rest finish [budget 300ms: pool start]" =
+  run ~domains:3 (fun p ->
+      let l = List.init 64 Fun.id in
+      let ended = Atomic.make false in
+      let sleeper =
+        Thread.create
+          (fun () ->
+            while not (Atomic.get ended) do
+              rest p;
+              Thread.yield ()
+            done)
+          ()
+      in
+      let right = List.for_all (fun _ -> map p succ l = List.map succ l) (List.init 40 Fun.id) in
+      Atomic.set ended true;
+      Thread.join sleeper;
+      right)
