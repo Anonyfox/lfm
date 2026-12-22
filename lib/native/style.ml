@@ -413,11 +413,7 @@ let compute ?(par = Lfm_par.sequential) ?(files = []) ?(paths = []) ?(sizes = []
     let viewports, variants =
       match print with Some p -> ([ p ], 3) | None -> (viewports, variants)
     in
-    let size =
-      List.fold_left (fun n (_, d) -> n + String.length d.html) 0 docs
-      + List.fold_left (fun n f -> n + String.length f.data) 0 files
-    in
-    let w = Frame.writer ~size () in
+    let w = Frame.writer () in
     let request =
       Frame.encode w
         (`Assoc
@@ -540,7 +536,7 @@ let compute ?(par = Lfm_par.sequential) ?(files = []) ?(paths = []) ?(sizes = []
                         Error ("the style engine answered malformed styles: " ^ what)) )))
 
 let longhands props =
-  let w = Frame.writer ~size:0 () in
+  let w = Frame.writer () in
   let request =
     Frame.encode w
       (`Assoc

@@ -6,7 +6,7 @@ let level = 6
 let compress ?(level = level) inputs =
   if inputs = [] then Ok []
   else
-    let w = Frame.writer ~size:(List.fold_left (fun n d -> n + String.length d) 0 inputs) () in
+    let w = Frame.writer () in
     let request =
       Frame.encode w
         (`Assoc [ ("level", `Int level); ("inputs", `List (List.map (Frame.blob w) inputs)) ])

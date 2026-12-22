@@ -1,67 +1,32 @@
-(* Knuth–Morris–Pratt: how far a partial match of [sub] falls back on a mismatch, so a search never
-   steps back in [s] and takes O(|s| + |sub|) whatever the text ("aaa…ab" in "aaa…a" included). *)
-let fallback sub =
-  let m = String.length sub in
-  let f = Array.make m 0 in
-  let k = ref 0 in
-  for i = 1 to m - 1 do
-    while !k > 0 && sub.[i] <> sub.[!k] do
-      k := f.(!k - 1)
-    done;
-    if sub.[i] = sub.[!k] then incr k;
-    f.(i) <- !k
-  done;
-  f
-
-(* Every non-overlapping match of a non-empty [sub] from [from] on, left to right: [on j] for each
-   start [j]; stops when [on] answers false. Between partial matches it skips straight to the next
-   occurrence of [sub]'s first byte, so ordinary text costs a byte comparison per byte; nothing is
-   allocated per byte. *)
-let scan ~from s sub on =
-  let n = String.length s and m = String.length sub in
-  let f = fallback sub in
-  let first = String.unsafe_get sub 0 in
-  let i = ref (max 0 from) and k = ref 0 and go = ref true in
-  while !go && !i < n do
-    if !k = 0 then
-      while !i < n && String.unsafe_get s !i <> first do
-        incr i
-      done;
-    if !i < n then begin
-      let c = String.unsafe_get s !i in
-      while !k > 0 && c <> String.unsafe_get sub !k do
-        k := Array.unsafe_get f (!k - 1)
-      done;
-      if c = String.unsafe_get sub !k then incr k;
-      if !k = m then if on (!i - m + 1) then k := 0 else go := false;
-      incr i
-    end
-  done
+(* Where the first [sub] (not empty) starts at or after [from], which lies in [s]; -1 when there is
+   none (lfm_text_stubs.c). *)
+external search : string -> (int[@untagged]) -> string -> (int[@untagged])
+  = "lfm_text_find_byte" "lfm_text_find"
+[@@noalloc]
 
 let find ?(from = 0) s sub =
-  let from = max 0 from in
-  let n = String.length s in
+  let from = max 0 from and n = String.length s in
   if sub = "" then Some (min from n)
-  else
-    let found = ref None in
-    scan ~from s sub (fun j ->
-        found := Some j;
-        false);
-    !found
+  else if from > n then None
+  else match search s from sub with -1 -> None | j -> Some j
 
 let replace_all s ~sub ~by =
   if sub = "" then invalid_arg "Text.replace_all: empty pattern";
-  let b = Buffer.create (String.length s) in
-  let last = ref 0 in
-  scan ~from:0 s sub (fun j ->
-      Buffer.add_substring b s !last (j - !last);
-      Buffer.add_string b by;
-      last := j + String.length sub;
-      true);
-  Buffer.add_substring b s !last (String.length s - !last);
-  Buffer.contents b
+  match search s 0 sub with
+  | -1 -> s
+  | first ->
+      let b = Buffer.create (String.length s) in
+      let rec go last j =
+        Buffer.add_substring b s last ((if j < 0 then String.length s else j) - last);
+        if j >= 0 then (
+          Buffer.add_string b by;
+          let last = j + String.length sub in
+          go last (search s last sub))
+      in
+      go 0 first;
+      Buffer.contents b
 
-let contains s sub = find s sub <> None
+let contains s sub = sub = "" || search s 0 sub >= 0
 
 (* For messages: OCaml's %S escapes every non-ASCII byte (größe would print as gr\195\182…). *)
 let quote s =
@@ -172,10 +137,10 @@ let%test "find" =
   && equal_ci "" ""
   && drop_prefix ~prefix:"--" "-j" = None
 
-(* Over "a" and "b" only, so matches, near misses and overlaps are common: every fallback of the
-   search is reached, and replace_all is checked against a naive left-to-right replace. *)
+(* Over "a" and "b" only, so matches, near misses and overlaps are common, on texts of several
+   vectors and a rest; replace_all is checked against a naive left-to-right replace. *)
 let%prop "find and replace_all agree with naive versions [budget 200ms: 300 pairs over a, b]" =
-  let ab = Fennec_hunt_prop.Gen.(string_size ~gen:(oneof_list [ 'a'; 'b' ]) (int_range 0 30)) in
+  let ab = Fennec_hunt_prop.Gen.(string_size ~gen:(oneof_list [ 'a'; 'b' ]) (int_range 0 80)) in
   Fennec_hunt_prop.forall ~count:300
     Fennec_hunt_prop.Gen.(pair ab (string_size ~gen:(oneof_list [ 'a'; 'b' ]) (int_range 1 4)))
     (fun (s, sub) ->

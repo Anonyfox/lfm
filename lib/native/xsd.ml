@@ -23,7 +23,7 @@ let prepare format =
 let validate format parts =
   if parts = [] then Ok []
   else
-    let w = Frame.writer ~size:(List.fold_left (fun n (_, b) -> n + String.length b) 0 parts) () in
+    let w = Frame.writer () in
     let request =
       Frame.encode w
         (`Assoc

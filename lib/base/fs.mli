@@ -88,6 +88,11 @@ val relative : base:string -> string -> string
 val read_exn : string -> string
 (** Read the whole file, raising [Sys_error] when it cannot be read. *)
 
+val digest : ?stamp:stamp -> string -> Digest.t
+(** The MD5 of a file's content, read in pieces, unobserved; [stamp] when the caller knows it. Kept
+    for the process under a settled stamp, so later callers do not read the file again. Raises
+    [Sys_error] when it cannot be read. *)
+
 val identity : string -> (int * int) option
 (** The device and inode of the target, or [None] if the lookup failed. *)
 

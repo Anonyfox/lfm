@@ -93,7 +93,7 @@ let entry v : entry =
   }
 
 let request source text extra =
-  let w = Frame.writer ~size:(String.length text) () in
+  let w = Frame.writer () in
   Frame.encode w
     (`Assoc ([ ("kind", `String (source_name source)); ("text_blob", Frame.blob w text) ] @ extra))
 

@@ -151,6 +151,11 @@ static double mean(const struct px *t, long x0, long y0, long w, long h, int k) 
   return (double)s / (double)(w * h);
 }
 
+/* [n] pixels from [p] on are one colour: each byte equals the one a pixel later. */
+static inline int one_colour(const unsigned char *p, long n) {
+  return n < 2 || memcmp(p, p + 3, (size_t)(n - 1) * 3) == 0;
+}
+
 /* out: flat, ramps, blobs, empty_rows. */
 static void surface(const struct px *t, long b, double ground, double out[4]) {
   long bw = t->w / b, bh = t->h / b;
@@ -183,6 +188,17 @@ static void surface(const struct px *t, long b, double ground, double out[4]) {
             if (skipped(t, x, y)) touched = 1;
       if (touched) continue;
       counted++;
+      /* A block of one colour, most of a page: its corners agree and nothing strays, so it is flat
+         without the arithmetic below. */
+      const unsigned char *top = t->rgb + (y0 * t->w + x0) * 3;
+      if (one_colour(top, b)) {
+        long y = 1;
+        while (y < b && memcmp(top, top + y * t->w * 3, (size_t)b * 3) == 0) y++;
+        if (y == b) {
+          flat++;
+          continue;
+        }
+      }
       /* Each corner's channel sums in one pass over its pixels: integer sums, in any order. */
       for (int n = 0; n < 4; n++) {
         long cx = x0 + (n & 1) * (b - q), cy = y0 + (n >> 1) * (b - q);
@@ -234,6 +250,10 @@ static void surface(const struct px *t, long b, double ground, double out[4]) {
   free(at);
   long empty = 0;
   for (long y = 0; y < t->h; y++) {
+    if (t->mask == NULL && one_colour(t->rgb + y * t->w * 3, t->w)) {
+      empty++;
+      continue;
+    }
     int r0 = get(t, 0, y, 0), g0 = get(t, 0, y, 1), b0 = get(t, 0, y, 2);
     int same = 1;
     long x = 1;

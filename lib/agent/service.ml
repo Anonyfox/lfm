@@ -48,14 +48,14 @@ let summary ~digest ~ms (s : C.summary) =
         s.scored;
   }
 
-let record project ~digest ~ms s =
+let record ?par project ~digest ~ms s =
   let v = summary ~digest ~ms s in
   let root = State.root project in
   (try
      if
        whole project
        && (not (environmental s))
-       && Lfm_base.Prof.stage "digest again" (fun () -> Sources.digest project) = digest
+       && Lfm_base.Prof.stage "digest again" (fun () -> Sources.digest ?par project) = digest
      then (
        Verdict.store root v;
        Verdict.append root v)
@@ -63,17 +63,17 @@ let record project ~digest ~ms s =
   v
 
 (* A compile wrapped for lfm compile: a partial run can never supply a site verdict. *)
-let around project run =
+let around ~par project run =
   if not (whole project) then run ()
   else
     let digest =
-      try Lfm_base.Prof.stage "digest" (fun () -> Sources.digest project)
+      try Lfm_base.Prof.stage "digest" (fun () -> Sources.digest ~par project)
       with Sys_error _ | Unix.Unix_error _ -> ""
     in
     let t0 = Unix.gettimeofday () in
     let s = run () in
     if digest <> "" then
-      ignore (record project ~digest ~ms:((Unix.gettimeofday () -. t0) *. 1000.) s);
+      ignore (record ~par project ~digest ~ms:((Unix.gettimeofday () -. t0) *. 1000.) s);
     s
 
 (* A different terminal build lent us its slot, or the site cannot hold
@@ -88,7 +88,7 @@ let unpublished ~par ~digest project =
    taken again and a verdict it stored is reused, so parallel hooks of one edit compile once. *)
 let verdict ?(par = Lfm_par.sequential) ?(on_wait = ignore) ?(wait = 60.) project =
   let root = State.root project in
-  let digest = Sources.snapshot project in
+  let digest = Sources.snapshot ~par project in
   match Verdict.find root digest with
   | Some v -> Ok (v, `Stored)
   | None -> (
@@ -98,13 +98,13 @@ let verdict ?(par = Lfm_par.sequential) ?(on_wait = ignore) ?(wait = 60.) projec
         on_wait ()
       in
       let locked () =
-        let digest = if !waited then Sources.snapshot project else digest in
+        let digest = if !waited then Sources.snapshot ~par project else digest in
         match if !waited then Verdict.find root digest else None with
         | Some v -> (v, `Stored)
         | None ->
             let t0 = Unix.gettimeofday () in
             let s = C.held ~par project in
-            (record project ~digest ~ms:((Unix.gettimeofday () -. t0) *. 1000.) s, `Compiled)
+            (record ~par project ~digest ~ms:((Unix.gettimeofday () -. t0) *. 1000.) s, `Compiled)
       in
       match Lfm_compile.Lock.with_lock ~root:(C.root_of project) ~on_wait ~timeout:wait locked with
       | Ok r -> Ok r
@@ -128,7 +128,7 @@ let judge ?(par = Lfm_par.sequential) ?on_wait ?wait ?(borrowed = false) root =
       Ok (None, summary ~digest ~ms:0. { C.no_work with findings }, `Compiled)
   | Ok project ->
       let result =
-        if borrowed then Ok (unpublished ~par ~digest:(Sources.snapshot project) project)
+        if borrowed then Ok (unpublished ~par ~digest:(Sources.snapshot ~par project) project)
         else verdict ~par ?on_wait ?wait project
       in
       Result.map (fun (v, how) -> (Some project, v, how)) result
@@ -210,7 +210,10 @@ let%test "a lock held past the wait: an error, and no verdict stored for the sou
 
 let%test "a compile that could not take the lock is not the verdict of the sources" =
   site @@ fun project ->
-  let s = around project (fun () -> C.locked_out (Lfm_compile.Lock.Busy "Another compile.")) in
+  let s =
+    around ~par:Lfm_par.sequential project (fun () ->
+        C.locked_out (Lfm_compile.Lock.Busy "Another compile."))
+  in
   s.findings <> [] && Verdict.latest (State.root project) = None
 
 let%test
@@ -227,7 +230,8 @@ let%test
           Domain.cpu_relax ()
         done;
         (* This compile stores the verdict while the other hook waits for the lock. *)
-        (around project (fun () -> C.held ~par:Lfm_par.sequential project), other))
+        ( around ~par:Lfm_par.sequential project (fun () -> C.held ~par:Lfm_par.sequential project),
+          other ))
   in
   match held with
   | Ok (s, other) -> (
@@ -335,12 +339,12 @@ let%test
   let stamps = State.file root "sources" and stale = "gone\tstamp\thash\n" in
   Fs.write_atomic stamps stale;
   let scanned () = Fs.read stamps <> Some stale in
-  let partial = C.targets ~around [ index; index ] in
+  let partial = C.targets ~around:(around ~par:Lfm_par.sequential) [ index; index ] in
   partial.pages = 1
   && (not (scanned ()))
   && Verdict.latest root = None
   &&
-  let all = C.targets ~around [ about; index; about ] in
+  let all = C.targets ~around:(around ~par:Lfm_par.sequential) [ about; index; about ] in
   all.pages = 2 && scanned () && Option.is_some (Verdict.latest root)
 
 let%test
@@ -348,7 +352,7 @@ let%test
   site @@ fun project ->
   let root = State.root project in
   let result =
-    around project (fun () ->
+    around ~par:Lfm_par.sequential project (fun () ->
         let s = C.held ~par:Lfm_par.sequential project in
         Testsite.write root "index/page.html" "changed";
         s)

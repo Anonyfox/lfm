@@ -116,16 +116,16 @@ let%test "every engine answers a malformed request with an error frame, never a 
       bib_format;
     ]
   in
-  let answer engine req =
-    let a = engine req in
+  let answer engine header =
+    let a = engine (Frame.encode (Frame.writer ()) header) in
     Fun.protect ~finally:(fun () -> answer_release a) (fun () -> Frame.decode (Frame.of_answer a))
   in
   let is_error = function Ok (v, _) -> opt_str "error" v <> None | Error _ -> false in
   List.for_all
     (fun req -> List.for_all (fun e -> is_error (answer e req)) engines)
-    [ ""; "abc"; "\xff\xff\xff\xff\xff\xff\xff\x7f{}"; "\x02\x00\x00\x00\x00\x00\x00\x00[]" ]
+    [ `String "abc"; `List [] ]
   (* {} is a request with nothing in it: some engines answer it empty, all with a readable frame. *)
-  && List.for_all (fun e -> Result.is_ok (answer e "\x02\x00\x00\x00\x00\x00\x00\x00{}")) engines
+  && List.for_all (fun e -> Result.is_ok (answer e (`Assoc []))) engines
 
 (* Exercise the engine boundary inside a real memo, without a caller
    predicting its dependencies. Check both the hit and the edited result. *)

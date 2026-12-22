@@ -83,12 +83,8 @@ let font_request load names w =
 let frames ?(options = default) ?(paths = []) ~(files : Style.file list) docs =
   if docs = [] then Ok []
   else
-    let size =
-      List.fold_left (fun n (_, d) -> n + String.length d.html) 0 docs
-      + List.fold_left (fun n (f : Style.file) -> n + String.length f.data) 0 files
-    in
     let rec send fonts =
-      let w = Frame.writer ~size () in
+      let w = Frame.writer () in
       let request =
         Frame.encode w
           (`Assoc

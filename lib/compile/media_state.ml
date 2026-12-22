@@ -146,7 +146,7 @@ let digest t (s : source) =
         | Some { digest = Some d; _ } -> d
         | _ ->
             Atomic.incr t.read;
-            Digest.to_hex (Digest.file s.abs)
+            Digest.to_hex (Fs.digest ?stamp:s.stamp s.abs)
       in
       locked t (fun () -> s.digest <- Some d);
       d

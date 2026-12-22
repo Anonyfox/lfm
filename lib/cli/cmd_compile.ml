@@ -53,7 +53,8 @@ let compile ?profile ~par ~manifest ~on_wait targets =
          with
         | Some s -> s
         | None ->
-            C.targets ~par ~manifest ?profile ~on_wait ~around:A.Service.around (List.rev !group)))
+            C.targets ~par ~manifest ?profile ~on_wait ~around:(A.Service.around ~par)
+              (List.rev !group)))
     C.no_work entries
 
 (* lfm compile [target…]: every page under the targets, rendered in memory; published only when clean. *)

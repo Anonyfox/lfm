@@ -119,11 +119,7 @@ type printed = {
 let pdf ?(preview_scale = 2.) ~(files : Style.file list) ~paper docs =
   if docs = [] then Ok []
   else
-    let size =
-      List.fold_left (fun n (_, d) -> n + String.length d.html) 0 docs
-      + List.fold_left (fun n (f : Style.file) -> n + String.length f.data) 0 files
-    in
-    let w = Frame.writer ~size () in
+    let w = Frame.writer () in
     let pw, ph = paper.px and tw, th = paper.pt in
     let request =
       Frame.encode w
@@ -196,7 +192,7 @@ let pdf ?(preview_scale = 2.) ~(files : Style.file list) ~paper docs =
 type page = { width : int; height : int; image : string }
 
 let pages ?(scale = 1.) ?(sheets = false) ~format pdf =
-  let w = Frame.writer ~size:(String.length pdf) () in
+  let w = Frame.writer () in
   let request =
     Frame.encode w
       (`Assoc

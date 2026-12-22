@@ -8,33 +8,36 @@ external rs_version : unit -> string = "lfm_native_rs_version"
 external go_version : unit -> string = "lfm_native_go_version"
 (** Go's version and esbuild's, on two lines. *)
 
+type request
+(** Made by {!Frame.encode}. *)
+
 type answer
 (** An engine's answer, still in its memory: read through {!Frame.of_answer}, given back with
     [answer_release] or, failing that, by the GC. *)
 
-external css_bundle : string -> answer = "lfm_native_css_bundle"
-external js_bundle : string -> answer = "lfm_native_js_bundle"
-external image_probe : string -> answer = "lfm_native_image_probe"
-external image_encode : string -> answer = "lfm_native_image_encode"
-external html5_parse : string -> answer = "lfm_native_html5_parse"
-external style_compute : string -> answer = "lfm_native_style_compute"
-external frames_render : string -> answer = "lfm_native_frames_render"
-external pdf_print : string -> answer = "lfm_native_pdf_print"
-external pdf_pages : string -> answer = "lfm_native_pdf_pages"
-external script_settle : string -> answer = "lfm_native_script_settle"
-external regex_scan : string -> answer = "lfm_native_regex_scan"
-external predict_measure : string -> answer = "lfm_native_predict_measure"
-external recalc_run : string -> answer = "lfm_native_recalc_run"
-external xsd_check : string -> answer = "lfm_native_xsd_check"
-external xsd_prepare : string -> answer = "lfm_native_xsd_prepare"
-external fetch_get : string -> answer = "lfm_native_fetch_get"
-external math_render : string -> answer = "lfm_native_math_render"
-external bib_parse : string -> answer = "lfm_native_bib_parse"
-external bib_format : string -> answer = "lfm_native_bib_format"
-external deflate_compress : string -> answer = "lfm_native_deflate_compress"
-external watch_start : string -> answer = "lfm_native_watch_start"
-external watch_next : string -> answer = "lfm_native_watch_next"
-external watch_stop : string -> answer = "lfm_native_watch_stop"
+external css_bundle : request -> answer = "lfm_native_css_bundle"
+external js_bundle : request -> answer = "lfm_native_js_bundle"
+external image_probe : request -> answer = "lfm_native_image_probe"
+external image_encode : request -> answer = "lfm_native_image_encode"
+external html5_parse : request -> answer = "lfm_native_html5_parse"
+external style_compute : request -> answer = "lfm_native_style_compute"
+external frames_render : request -> answer = "lfm_native_frames_render"
+external pdf_print : request -> answer = "lfm_native_pdf_print"
+external pdf_pages : request -> answer = "lfm_native_pdf_pages"
+external script_settle : request -> answer = "lfm_native_script_settle"
+external regex_scan : request -> answer = "lfm_native_regex_scan"
+external predict_measure : request -> answer = "lfm_native_predict_measure"
+external recalc_run : request -> answer = "lfm_native_recalc_run"
+external xsd_check : request -> answer = "lfm_native_xsd_check"
+external xsd_prepare : request -> answer = "lfm_native_xsd_prepare"
+external fetch_get : request -> answer = "lfm_native_fetch_get"
+external math_render : request -> answer = "lfm_native_math_render"
+external bib_parse : request -> answer = "lfm_native_bib_parse"
+external bib_format : request -> answer = "lfm_native_bib_format"
+external deflate_compress : request -> answer = "lfm_native_deflate_compress"
+external watch_start : request -> answer = "lfm_native_watch_start"
+external watch_next : request -> answer = "lfm_native_watch_next"
+external watch_stop : request -> answer = "lfm_native_watch_stop"
 
 external answer_release : answer -> unit = "lfm_native_answer_release"
 [@@noalloc]
@@ -67,14 +70,16 @@ val problems : string -> Lfm_base.Json.t -> problem list
     then a blob area. Code travels as raw bytes in the blob area, named in the header as
     [[offset, length]] in fields ending in [_blob]; it is never escaped into JSON. *)
 module Frame : sig
-  val writer : ?size:int -> unit -> Buffer.t
-  (** [size]: the blob bytes to come, when known, so the buffer is filled without growing. *)
+  type writer
+  (** The blobs of a request in the making. *)
 
-  val blob : Buffer.t -> string -> Lfm_base.Json.t
+  val writer : unit -> writer
+
+  val blob : writer -> string -> Lfm_base.Json.t
   (** Places a blob in the writer and answers its [[offset, length]]. *)
 
-  val encode : Buffer.t -> Lfm_base.Json.t -> string
-  (** The request: header and blobs, copied once. *)
+  val encode : writer -> Lfm_base.Json.t -> request
+  (** The request: header and blobs, copied once, into the engine's memory, when it is called. *)
 
   type src = { length : int; sub : int -> int -> string }
   (** Bytes a frame is read from. *)
@@ -88,8 +93,8 @@ end
 
 val call :
   string ->
-  (string -> answer) ->
-  string ->
+  (request -> answer) ->
+  request ->
   (Lfm_base.Json.t -> (Lfm_base.Json.t -> string -> string) -> 'a) ->
   ('a, string) Stdlib.result
 (** One engine call; its answer is given back as soon as it is decoded. *)

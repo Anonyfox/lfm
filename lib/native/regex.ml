@@ -4,7 +4,7 @@ open Engine
 let scan ?(ascii = false) patterns texts =
   if patterns = [] then Ok [||]
   else
-    let w = Frame.writer ~size:(List.fold_left (fun n t -> n + String.length t) 0 texts) () in
+    let w = Frame.writer () in
     let request =
       Frame.encode w
         (`Assoc

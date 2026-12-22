@@ -3,8 +3,8 @@
     whose size, modification time or inode changed are hashed again; their stamps live in the state
     directory. *)
 
-val digest : Lfm_site.Discover.project -> string
+val digest : ?par:Lfm_par.t -> Lfm_site.Discover.project -> string
 (** The digest of the project’s sources and ambient inputs, for stored verdicts. *)
 
-val snapshot : Lfm_site.Discover.project -> string
+val snapshot : ?par:Lfm_par.t -> Lfm_site.Discover.project -> string
 (** The digest, keeping the walk for this run’s validation. *)

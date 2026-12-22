@@ -32,7 +32,7 @@ let workbook v =
 let run ?(now = 0) workbooks =
   if workbooks = [] then Ok []
   else
-    let w = Frame.writer ~size:(List.fold_left (fun n b -> n + String.length b) 0 workbooks) () in
+    let w = Frame.writer () in
     let request =
       Frame.encode w
         (`Assoc [ ("workbooks", `List (List.map (Frame.blob w) workbooks)); ("now", `Int now) ])

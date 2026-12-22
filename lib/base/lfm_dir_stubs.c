@@ -16,11 +16,10 @@
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
-#include <math.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/stat.h>
 #include <unistd.h>
+#include "lfm_stamp.h"
 #if defined(__APPLE__)
 #include <sys/attr.h>
 #include <sys/vnode.h>
@@ -33,23 +32,6 @@ struct entry {
   double mtime, ctime;
   long long ino, dev;
 };
-
-/* The Unix library's caml_unix_stat_timestamp: seconds plus nanoseconds as a double, never
-   rounded up to the next second. */
-static double timestamp(time_t sec, long nsec) {
-  double s = (double)sec;
-  double t = s + (double)nsec / 1e9;
-  if (t == s + 1.0) t = nextafter(t, s);
-  return t;
-}
-
-#if defined(__APPLE__)
-#define MTIME_NSEC(st) ((st).st_mtimespec.tv_nsec)
-#define CTIME_NSEC(st) ((st).st_ctimespec.tv_nsec)
-#else
-#define MTIME_NSEC(st) ((st).st_mtim.tv_nsec)
-#define CTIME_NSEC(st) ((st).st_ctim.tv_nsec)
-#endif
 
 struct list {
   struct entry *es;

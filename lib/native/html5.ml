@@ -102,8 +102,7 @@ let quirks_of = function
 (* The engine call: every document in one request, each answer's stream copied out with its header
    fields; no tree is read yet. *)
 let answers docs =
-  let size = List.fold_left (fun n (_, d) -> n + String.length d.bytes) 0 docs in
-  let w = Frame.writer ~size () in
+  let w = Frame.writer () in
   let request =
     Frame.encode w
       (`Assoc

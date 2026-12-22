@@ -9,29 +9,33 @@ external go_version : unit -> string = "lfm_native_go_version"
 
 type answer
 
-external css_bundle : string -> answer = "lfm_native_css_bundle"
-external js_bundle : string -> answer = "lfm_native_js_bundle"
-external image_probe : string -> answer = "lfm_native_image_probe"
-external image_encode : string -> answer = "lfm_native_image_encode"
-external html5_parse : string -> answer = "lfm_native_html5_parse"
-external style_compute : string -> answer = "lfm_native_style_compute"
-external frames_render : string -> answer = "lfm_native_frames_render"
-external pdf_print : string -> answer = "lfm_native_pdf_print"
-external pdf_pages : string -> answer = "lfm_native_pdf_pages"
-external script_settle : string -> answer = "lfm_native_script_settle"
-external regex_scan : string -> answer = "lfm_native_regex_scan"
-external predict_measure : string -> answer = "lfm_native_predict_measure"
-external recalc_run : string -> answer = "lfm_native_recalc_run"
-external xsd_check : string -> answer = "lfm_native_xsd_check"
-external xsd_prepare : string -> answer = "lfm_native_xsd_prepare"
-external fetch_get : string -> answer = "lfm_native_fetch_get"
-external math_render : string -> answer = "lfm_native_math_render"
-external bib_parse : string -> answer = "lfm_native_bib_parse"
-external bib_format : string -> answer = "lfm_native_bib_format"
-external deflate_compress : string -> answer = "lfm_native_deflate_compress"
-external watch_start : string -> answer = "lfm_native_watch_start"
-external watch_next : string -> answer = "lfm_native_watch_next"
-external watch_stop : string -> answer = "lfm_native_watch_stop"
+(* A request: its header, then the blobs the header names. The stub lays them out as one frame in the
+   engine's memory, so each is copied once. *)
+type request = string array
+
+external css_bundle : request -> answer = "lfm_native_css_bundle"
+external js_bundle : request -> answer = "lfm_native_js_bundle"
+external image_probe : request -> answer = "lfm_native_image_probe"
+external image_encode : request -> answer = "lfm_native_image_encode"
+external html5_parse : request -> answer = "lfm_native_html5_parse"
+external style_compute : request -> answer = "lfm_native_style_compute"
+external frames_render : request -> answer = "lfm_native_frames_render"
+external pdf_print : request -> answer = "lfm_native_pdf_print"
+external pdf_pages : request -> answer = "lfm_native_pdf_pages"
+external script_settle : request -> answer = "lfm_native_script_settle"
+external regex_scan : request -> answer = "lfm_native_regex_scan"
+external predict_measure : request -> answer = "lfm_native_predict_measure"
+external recalc_run : request -> answer = "lfm_native_recalc_run"
+external xsd_check : request -> answer = "lfm_native_xsd_check"
+external xsd_prepare : request -> answer = "lfm_native_xsd_prepare"
+external fetch_get : request -> answer = "lfm_native_fetch_get"
+external math_render : request -> answer = "lfm_native_math_render"
+external bib_parse : request -> answer = "lfm_native_bib_parse"
+external bib_format : request -> answer = "lfm_native_bib_format"
+external deflate_compress : request -> answer = "lfm_native_deflate_compress"
+external watch_start : request -> answer = "lfm_native_watch_start"
+external watch_next : request -> answer = "lfm_native_watch_next"
+external watch_stop : request -> answer = "lfm_native_watch_stop"
 external answer_length : answer -> int = "lfm_native_answer_length" [@@noalloc]
 external answer_sub : answer -> int -> int -> string = "lfm_native_answer_sub"
 external answer_release : answer -> unit = "lfm_native_answer_release" [@@noalloc]
@@ -77,23 +81,18 @@ let problems k v =
    [offset, length] in fields ending in _blob; it is never escaped into JSON. ── *)
 
 module Frame = struct
-  (* [size]: the blob bytes to come, when known, so the buffer never grows by copying. *)
-  let writer ?(size = 4096) () : Buffer.t = Buffer.create (max 64 size)
+  (* The blobs of a request in the making, newest first, and their length together. *)
+  type writer = { mutable length : int; mutable blobs : string list }
+
+  let writer () = { length = 0; blobs = [] }
 
   let blob w s : Json.t =
-    let off = Buffer.length w in
-    Buffer.add_string w s;
+    let off = w.length in
+    w.length <- off + String.length s;
+    w.blobs <- s :: w.blobs;
     `List [ `Int off; `Int (String.length s) ]
 
-  (* Assembled in place: the blobs are copied once, from the writer into the request. *)
-  let encode w (header : Json.t) =
-    let h = Json.to_string header in
-    let hn = String.length h in
-    let b = Bytes.create (8 + hn + Buffer.length w) in
-    Bytes.set_int64_le b 0 (Int64.of_int hn);
-    Bytes.blit_string h 0 b 8 hn;
-    Buffer.blit w 0 b (8 + hn) (Buffer.length w);
-    Bytes.unsafe_to_string b
+  let encode w header : request = Array.of_list (Json.to_string header :: List.rev w.blobs)
 
   (* Bytes a frame is read from: an engine's answer, or (in tests) a string. Each region read is
      copied out once. *)
@@ -156,7 +155,12 @@ let paired what requests answers =
 (* ── Tests ── *)
 
 let%test "a malformed answer is an error, never an empty default" =
-  let framed j = Frame.of_string (Frame.encode (Frame.writer ()) j) in
+  let framed j =
+    let h = Json.to_string j in
+    let b = Bytes.create 8 in
+    Bytes.set_int64_le b 0 (Int64.of_int (String.length h));
+    Frame.of_string (Bytes.to_string b ^ h)
+  in
   Result.is_error
     (answered "test"
        (framed (`Assoc [ ("sheets", `List [ `Assoc [] ]) ]))
@@ -170,7 +174,7 @@ let%test "a malformed answer is an error, never an empty default" =
        (answered "test" (Frame.of_string "\255\255\255\255\255\255\255\127{}") (fun _ _ -> ()))
 
 let%test "an answer is read only inside its bounds, and not at all once given back" =
-  let a = image_probe "\x02\x00\x00\x00\x00\x00\x00\x00{}" in
+  let a = image_probe [| "{}" |] in
   let n = answer_length a in
   let refused f = match f () with _ -> false | exception Invalid_argument _ -> true in
   n > 8
@@ -184,7 +188,7 @@ let%test "an answer is read only inside its bounds, and not at all once given ba
    answer_length a = 0 && refused (fun () -> answer_sub a 0 1))
 
 let%test "answers nobody released are given back by the GC, from either runtime" =
-  let req = "\x02\x00\x00\x00\x00\x00\x00\x00{}" in
+  let req = [| "{}" |] in
   for _ = 1 to 50 do
     ignore (Sys.opaque_identity (image_probe req));
     ignore (Sys.opaque_identity (js_bundle req))

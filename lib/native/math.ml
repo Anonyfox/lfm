@@ -16,9 +16,7 @@ let num k v =
 let layout_all ~size formulas =
   if formulas = [] then Ok []
   else
-    let w =
-      Frame.writer ~size:(List.fold_left (fun n (_, t) -> n + String.length t) 0 formulas) ()
-    in
+    let w = Frame.writer () in
     let request =
       Frame.encode w
         (`Assoc

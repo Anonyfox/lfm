@@ -108,6 +108,9 @@ let realpath f =
 let stamp f =
   match stat f with st -> Some (stamp_of_stats st) | exception Unix.Unix_error _ -> None
 
+(* The bytes with the stamp of the very file they were read from (lfm_files_stubs.c). *)
+external disk_read : string -> string * stamp = "lfm_fs_read"
+
 let read_exn f =
   match Thread_local.get backend with
   | Some tree -> (
@@ -119,22 +122,42 @@ let read_exn f =
           observe f (Lookup None);
           raise exn)
   | None -> (
-      match observing () with
-      | None -> In_channel.with_open_bin f In_channel.input_all
-      | Some record -> (
-          (* Stamp the open file: a rename between lookup and open must never pair one file's
-       stamp with another's bytes. The recorder hashes recent bytes before discarding them. *)
-          try
-            In_channel.with_open_bin f (fun ic ->
-                let st = Unix.fstat (Unix.descr_of_in_channel ic) in
-                let bytes = In_channel.input_all ic in
-                record f (Contents (stamp_of_stats st, bytes));
-                bytes)
-          with Sys_error _ as exn ->
-            (* When open raced creation, an absent read must be retried even if the file
-           is already there again. *)
-            record f (Lookup None);
-            raise exn))
+      match (disk_read f, observing ()) with
+      | (bytes, _), None -> bytes
+      | (bytes, stamp), Some record ->
+          (* The recorder hashes recent bytes before discarding them. *)
+          record f (Contents (stamp, bytes));
+          bytes
+      | exception (Sys_error _ as exn) ->
+          (* When open raced creation, an absent read must be retried even if the file is already
+             there again. *)
+          observe f (Lookup None);
+          raise exn)
+
+let settled ~now s = s.mtime < now -. 2. && s.ctime < now -. 2.
+
+(* A settled file's stamp names its content, so its digest is taken once per process however many
+   stages ask (the source digest, then the media cache). A file changed in the last seconds is
+   hashed every time: it may change again under the same stamp. *)
+let digests : (stamp, Digest.t) Hashtbl.t = Hashtbl.create 256
+let digests_guard = Mutex.create ()
+
+let digest ?stamp:known f =
+  match Thread_local.get backend with
+  | Some _ -> Digest.string (read_exn f)
+  | None -> (
+      let known = match known with None -> stamp f | known -> known in
+      let find s = Mutex.protect digests_guard (fun () -> Hashtbl.find_opt digests s) in
+      match Option.bind known find with
+      | Some d -> d
+      | None ->
+          let now = Unix.gettimeofday () in
+          let d = Digest.file f in
+          (match known with
+          | Some s when settled ~now s && stamp f = known ->
+              Mutex.protect digests_guard (fun () -> Hashtbl.replace digests s d)
+          | _ -> ());
+          d)
 
 let read f = try Some (read_exn f) with Sys_error _ -> None
 
@@ -160,8 +183,6 @@ let stamp_of_text t =
       | _ -> None)
   | _ -> None
 
-let settled ~now s = s.mtime < now -. 2. && s.ctime < now -. 2.
-
 let read_age ~now =
   (* The wall clock can give the last write and the start of the run the
      same tick. Only the memory backend has a precise replacement order. *)
@@ -184,12 +205,15 @@ let%test "a stamp round-trips as text; a file changed just now is not settled" =
 
 (* A component that exists as a file is an error here, where it is, not a confusing one later. *)
 let rec disk_mkdir d =
-  if d <> "" && d <> "." && d <> "/" && Sys.file_exists d && not (Sys.is_directory d) then
-    raise (Sys_error (d ^ ": exists and is not a folder"))
-  else if d <> "" && d <> "." && d <> "/" && not (Sys.file_exists d) then (
-    disk_mkdir (Filename.dirname d);
-    (* Another domain or process may have made it meanwhile. *)
-    try Sys.mkdir d 0o755 with Sys_error _ when Sys.file_exists d && Sys.is_directory d -> ())
+  if d <> "" then
+    match (Unix.stat d).st_kind with
+    | S_DIR -> ()
+    | _ -> raise (Sys_error (d ^ ": exists and is not a folder"))
+    | exception Unix.Unix_error _ -> (
+        let up = Filename.dirname d in
+        if up <> d then disk_mkdir up;
+        (* Another domain or process may have made it meanwhile. *)
+        try Sys.mkdir d 0o755 with Sys_error _ when Sys.file_exists d && Sys.is_directory d -> ())
 
 let mkdir_p d =
   match Thread_local.get backend with
@@ -409,6 +433,34 @@ let%test "memory trees isolate missing reads, worker edits and exceptions" =
   in
   rm_rf "testdata";
   ok && (not (exists file)) && list "testdata" = None
+
+let%test "a file is read whole with its stamp at every size, and a missing one or a folder raises" =
+  Lfm_testkit.with_temp_dir "lfm-fs" @@ fun dir ->
+  let f = Filename.concat dir "f" in
+  let raises ?(names = f) path =
+    match read_exn path with
+    | _ -> false
+    | exception Sys_error m -> String.starts_with ~prefix:(names ^ ": ") m
+  in
+  List.for_all
+    (fun n ->
+      let data = String.init n (fun i -> Char.chr (i * 7 land 255)) in
+      write_atomic f data;
+      disk_read f = (data, Option.get (stamp f)) && digest f = Digest.string data)
+    [ 0; 1; 32767; 32768; 32769; 200_000 ]
+  && raises ~names:(f ^ "g") (f ^ "g")
+  && raises (f ^ "\000x")
+  && raises ~names:dir dir
+
+let%test "a settled file is hashed once per process, a changed one again" =
+  Lfm_testkit.with_temp_dir "lfm-fs" @@ fun dir ->
+  let f = Filename.concat dir "f" in
+  write_atomic f "one";
+  let s = Option.get (stamp f) in
+  let first = digest f in
+  let fresh = not (Hashtbl.mem digests s) in
+  write_atomic f "two";
+  fresh && first = Digest.string "one" && digest f = Digest.string "two"
 
 let%test "absolute" =
   absolute ~cwd:"/a/b" "." = "/a/b"

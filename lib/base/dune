@@ -7,7 +7,7 @@
   (language c)
   (flags
    (:standard -O2))
-  (names lfm_dir_stubs lfm_files_stubs))
+  (names lfm_dir_stubs lfm_files_stubs lfm_text_stubs))
  (inline_tests
   (backend fennec_hunt_runner))
  (preprocess

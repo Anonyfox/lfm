@@ -4,11 +4,7 @@ open Engine
 let settle ?(paths = []) ~(files : Style.file list) ~after docs =
   if docs = [] then Ok []
   else
-    let size =
-      List.fold_left (fun n (_, (d : Paint.input)) -> n + String.length d.html) 0 docs
-      + List.fold_left (fun n (f : Style.file) -> n + String.length f.data) 0 files
-    in
-    let w = Frame.writer ~size () in
+    let w = Frame.writer () in
     let request =
       Frame.encode w
         (`Assoc

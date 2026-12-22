@@ -6,12 +6,7 @@ type window = { paragraphs : string list; lang : string option }
 let measure windows =
   if windows = [] then Ok []
   else
-    let size =
-      List.fold_left
-        (fun n w -> List.fold_left (fun n p -> n + String.length p) n w.paragraphs)
-        0 windows
-    in
-    let w = Frame.writer ~size () in
+    let w = Frame.writer () in
     let request =
       Frame.encode w
         (`Assoc

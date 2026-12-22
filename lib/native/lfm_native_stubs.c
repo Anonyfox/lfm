@@ -1,6 +1,8 @@
-/* The only C between OCaml and lfm's native archives. A request is copied out of the OCaml heap with
-   its length (the GC may move the OCaml string once the runtime lock is released), and the engine
-   works while other domains keep running. Its answer stays where the engine put it, in a custom
+/* The only C between OCaml and lfm's native archives. A request is an array of strings: a JSON
+   header, then the blobs it names. They are gathered into one frame (native/rust/src/util.rs: the
+   header's length in 8 little-endian bytes, the header, the blobs) outside the OCaml heap, since the
+   GC may move the strings once the runtime lock is released, and the engine works while other
+   domains keep running. Its answer stays where the engine put it, in a custom
    block that remembers how to give it back: OCaml copies out the header and each blob once, then
    releases it (the finaliser is the backstop). No NUL terminators, no strlen: any byte may cross. */
 #include <caml/alloc.h>
@@ -9,6 +11,7 @@
 #include <caml/memory.h>
 #include <caml/mlvalues.h>
 #include <caml/threads.h>
+#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -114,14 +117,22 @@ static struct custom_operations answer_ops = {
 static value call(value req, engine_fn engine, release_fn release) {
   CAMLparam1(req);
   CAMLlocal1(out);
-  size_t n = caml_string_length(req), m = 0;
+  size_t n = 8, m = 0;
+  for (mlsize_t i = 0; i < Wosize_val(req); i++) n += caml_string_length(Field(req, i));
   /* Allocated before the engine runs, so a failed allocation cannot strand its answer; filled in
      after, through [out], which the GC keeps current if it moved the block meanwhile. */
   out = caml_alloc_custom_mem(&answer_ops, sizeof(struct answer), 0);
   *Answer_val(out) = (struct answer){NULL, 0, release};
-  byte *c = malloc(n == 0 ? 1 : n);
+  byte *c = malloc(n);
   if (c == NULL) caml_raise_out_of_memory();
-  memcpy(c, String_val(req), n);
+  uint64_t header = Wosize_val(req) == 0 ? 0 : caml_string_length(Field(req, 0));
+  for (int i = 0; i < 8; i++) c[i] = (byte)(header >> (8 * i));
+  byte *at = c + 8;
+  for (mlsize_t i = 0; i < Wosize_val(req); i++) {
+    size_t len = caml_string_length(Field(req, i));
+    memcpy(at, String_val(Field(req, i)), len);
+    at += len;
+  }
   caml_release_runtime_system();
   byte *r = engine(c, n, &m);
   caml_acquire_runtime_system();

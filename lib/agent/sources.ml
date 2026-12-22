@@ -104,8 +104,11 @@ let decode data =
   done;
   table
 
+(* Hashing this many bytes takes longer (about 6 ms) than starting the pool's domains. *)
+let worth_domains = 4 lsl 20
+
 (* Relative paths and content hashes in path order. *)
-let scan ?visit project =
+let scan ?visit ?(par = Lfm_par.sequential) project =
   (* Empty folders matter too: a new component without a template is a finding. *)
   let dirs = ref [] in
   let visit path entries =
@@ -124,28 +127,44 @@ let scan ?visit project =
   let kept = Hashtbl.create (Hashtbl.length old)
   and changed = ref (saved = None && Fs.exists file) in
   let now = Unix.gettimeofday () in
-  (* Each file with its hash, and whether the hash may be remembered: a file changed in the last
-     seconds may change again under the same stamp, so it is hashed again next time. The walk
-     states each file once; its stamp is the one the stamps file compares. *)
-  let stamps =
+  (* The walk states each file once; its stamp is the one the stamps file compares. *)
+  let files =
     List.filter_map
       (fun (rel, (e : Fs.entry)) ->
         if e.kind <> Fs.File || not (include_file rel) then None
-        else
-          let stamp = e.stamp in
-          match Hashtbl.find_opt old stamp with
-          | Some hash ->
-              Hashtbl.replace kept stamp hash;
-              Some (rel, hash)
-          | None -> (
-              match Digest.file (Filename.concat root rel) with
-              | hash ->
-                  if Fs.settled ~now stamp then (
-                    changed := true;
-                    Hashtbl.replace kept stamp hash);
-                  Some (rel, hash)
-              | exception Sys_error _ -> None))
+        else Some (rel, e.stamp, Hashtbl.find_opt old e.stamp))
       (Fs.walk ~visit ~follow:true ~enter root)
+  in
+  let unread =
+    List.fold_left
+      (fun n (_, (s : Fs.stamp), hash) -> if hash = None then n + s.size else n)
+      0 files
+  in
+  let hashed =
+    Lfm_par.map par ~light:(unread < worth_domains)
+      (fun (rel, stamp, hash) ->
+        match hash with
+        | Some _ -> (rel, stamp, hash)
+        | None -> (
+            match Fs.digest ~stamp (Filename.concat root rel) with
+            | hash -> (rel, stamp, Some hash)
+            | exception Sys_error _ -> (rel, stamp, None)))
+      files
+  in
+  let stamps =
+    List.filter_map
+      (fun (rel, stamp, hash) ->
+        Option.map
+          (fun hash ->
+            (* A file changed in the last seconds may change again under the same stamp: its hash is
+               used, and taken again next time. *)
+            if Hashtbl.mem old stamp then Hashtbl.replace kept stamp hash
+            else if Fs.settled ~now stamp then (
+              changed := true;
+              Hashtbl.replace kept stamp hash);
+            (rel, hash))
+          hash)
+      hashed
   in
   if !changed || Hashtbl.length kept <> Hashtbl.length old then
     State.save root file version (encode kept);
@@ -155,11 +174,11 @@ let scan ?visit project =
   List.iter (fun (rel, s) -> Printf.bprintf b "%s\000%s\n" rel (Digest.to_hex s)) stamps;
   (Digest.to_hex (Digest.string (Buffer.contents b)), stamps)
 
-let digest project = fst (scan project)
+let digest ?par project = fst (scan ?par project)
 
-let snapshot project =
+let snapshot ?par project =
   let t = Snapshot.create (State.root project) in
-  let digest = fst (scan ~visit:(Snapshot.visit t) project) in
+  let digest = fst (scan ~visit:(Snapshot.visit t) ?par project) in
   Stage.snapshot t;
   digest
 
