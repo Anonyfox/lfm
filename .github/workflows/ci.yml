@@ -165,6 +165,8 @@ jobs:
       # is an error there too, so a value only tests use (a fixture outside let%fixture) fails it.
       - name: Release build
         run: opam exec -- dune build --profile release --build-dir "$PWD/_build-release" bin/main.exe && sync
+      # GitHub picks the machine. On its slower processors, named in bench/budgets.ml, a time over its
+      # limit is reported and does not fail the job.
       - name: Budgets
         run: opam exec -- dune build --profile release --build-dir "$PWD/_build-release" @bench
       # test/e2e (in dune test) covers install.sh as a user; this is what needs root.
