@@ -2,7 +2,28 @@ cff-version: 1.2.0
 message: If you use lfm in your work, please cite it as below.
 type: software
 title: "lfm: landing pages your coding agent researches, builds and ships checked"
-abstract: "Agent-first compiler for landing pages, sites and the digital products they sell: one binary plus skills that make coding agents research real buyers and ship checked, fast static pages."
+abstract: "Agent-first compiler for landing pages, sites and the digital products they sell: one binary plus skills that make coding agents (Claude Code, Codex, Cursor) research real buyers and ship checked, fast static pages."
+keywords:
+  - landing-page
+  - landing-page-generator
+  - static-site-generator
+  - digital-products
+  - coding-agents
+  - ai-agents
+  - agent-skills
+  - agents-md
+  - claude-code
+  - codex
+  - cursor
+  - cli
+  - compiler
+  - ocaml
+  - rust
+  - seo
+  - accessibility
+  - web-performance
+  - lighthouse
+  - stripe
 authors:
   - family-names: Stroh
     given-names: Maximilian

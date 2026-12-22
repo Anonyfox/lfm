@@ -1,0 +1,12 @@
+# Once a month, one pull request with the workflows' newer actions. Crates, Go modules and OCaml
+# packages are upgraded by hand: several are patched copies (native/rust/vendor), and every upgrade
+# rebuilds the engines. Security alerts cover them.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ["*"]

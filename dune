@@ -1,6 +1,6 @@
 ; lfm (spec/design.md).
 
-(dirs :standard \ scripts spike node_modules)
+(dirs :standard \ scripts node_modules)
 
 (data_only_dirs docs)
 

@@ -1,5 +1,5 @@
 # Release binaries for a v* tag. The gate holds the tag to the source (lib/cli/version.ml, a CHANGELOG
-# section, CITATION.cff) and to a fully green CI run on exactly this commit. Each platform's archive
+# section, CITATION.cff), GitHub's description and topics to CITATION.cff, and the tag to a fully green CI run on exactly this commit. Each platform's archive
 # is built and verified by release/build.sh (Linux: fully static, run on a plain Debian and Alpine;
 # macOS: linking only the system, for macOS 13 and later) in a job that can only read. One job with
 # write access then attests the archives and uploads them with checksums.txt to a draft release, its
@@ -57,6 +57,10 @@ jobs:
             || { echo "::error::CITATION.cff does not say $v"; exit 1; }
         env:
           TAG: ${{ steps.tag.outputs.tag }}
+      - name: GitHub's description and topics are CITATION.cff's
+        run: sh scripts/repo-meta.sh --check
+        env:
+          GH_TOKEN: ${{ github.token }}
       - name: CI passed on this commit
         run: |
           sha="$(git rev-parse HEAD)"

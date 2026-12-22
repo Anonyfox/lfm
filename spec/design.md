@@ -1670,7 +1670,7 @@ this section on that basis.
 #### Spike results
 
 Measured on an M5 (10 cores), 2026-12-06, Blitz 0.3.0-beta.6 with `floats` and `complex-scripts`, in
-`spike/blitz-probe`. Corpus: anonyfox.com `_index` (1,606 nodes, 90 KB CSS, 17 images), `cv` (1,584
+`spike/blitz-probe` (the spike's code is in the history, last at tag `v0.3.0`). Corpus: anonyfox.com `_index` (1,606 nodes, 90 KB CSS, 17 images), `cv` (1,584
 nodes), `datenschutz` (569 nodes) and horizon `hochzeit` (959 nodes, 7 photos). lfm.cash's source is not
 on this machine; these four stand in.
 

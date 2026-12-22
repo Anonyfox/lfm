@@ -14,4 +14,3 @@ _output.old/
 _build/
 _build-*/
 *.install
-spike/html-parse/lexbor_bench

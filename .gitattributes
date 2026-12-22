@@ -1,0 +1,7 @@
+# What GitHub counts as lfm's own code, and what it folds in diffs.
+docs/config.md linguist-generated
+docs/rules.md linguist-generated
+THIRD_PARTY_NOTICES.txt linguist-generated
+lib/check/lighthouse_data.ml linguist-generated
+native/rust/assets/** linguist-vendored
+test/tmpl/go-lfm/** linguist-vendored

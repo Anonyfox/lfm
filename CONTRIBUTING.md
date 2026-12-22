@@ -32,9 +32,11 @@ same steps on Linux.
 ## Releasing
 
 1. Set the version in `lib/cli/version.ml` and `CITATION.cff` (with `date-released`), and turn the
-   changelog's top section into `## X.Y.Z (YYYY-MM-DD)`.
+   changelog's top section into `## X.Y.Z (YYYY-MM-DD)`. GitHub's description, website and topics
+   come from `CITATION.cff` too: after changing them there, run `sh scripts/repo-meta.sh`.
 2. Push to `main` and wait for CI to pass on that commit.
-3. Tag it `vX.Y.Z` and push the tag. The Release workflow checks the three files and CI's result,
+3. Tag it `vX.Y.Z` and push the tag; a pushed release tag can be neither moved nor deleted. The
+   Release workflow checks the three files, GitHub's description and topics and CI's result,
    builds and verifies `lfm_<os>_<arch>.tar.gz` on macOS and Linux (`release/build.sh`, which also
    runs locally), attests them and uploads them with `checksums.txt` to a draft release whose notes
    are the changelog section.
@@ -53,6 +55,7 @@ stay quiet.
 - `docs/config.md` and `docs/rules.md`: `LFM_UPDATE_DOCS=1 dune test lib/cli`.
 - `THIRD_PARTY_NOTICES.txt`: `dune exec release/notices/notices.exe` after a dependency or bundled data
   changes; a test fails while it is stale.
+- `docs/media/demo.webp`: `sh scripts/demo.sh <lfm binary>`, when the report's look changes.
 - `lib/check/lighthouse_data.ml`: `scripts/lighthouse-data.mjs`, when Lighthouse is upgraded.
 
 ## Dependencies

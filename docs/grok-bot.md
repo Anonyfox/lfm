@@ -1,8 +1,8 @@
 # Handoff: the lfm.cash Grok Bot
 
 For a Grok Bot that sets this up. Every decision is made; execute in order, ask the owner only where a
-step says so. Facts here were checked on 2026-10-18 against docs.x.ai/grok-bot and the public
-marketplace templates.
+step says so. Facts about Grok Bot were checked on 2026-10-18 against docs.x.ai/grok-bot and
+the public marketplace templates; the lfm commands on 2026-12-22 with lfm 0.3.0.
 
 ## What you are building
 
@@ -159,7 +159,7 @@ The marketplace reviews plugin submissions at https://x.ai/bot/marketplace/submi
 Cursor). A plugin is a public GitHub repository with a manifest and skills. For lfm that means adding to
 the lfm repository:
 
-- `plugin.json` at the root (Agent Plugins format): `{"name": "lfm", "description": "Sales pages that sell before you build: buyer research, a cited concept and one checked static page, with the lfm CLI.", "version": "0.0.2", "author": {"name": "Anonyfox"}, "homepage": "https://lfm.cash", "repository": "https://github.com/Anonyfox/lfm", "license": "MIT", "keywords": ["landing-page", "sales-page", "validation", "static-site"]}`
+- `plugin.json` at the root (Agent Plugins format): `{"name": "lfm", "description": "Sales pages that sell before you build: buyer research, a cited concept and one checked static page, with the lfm CLI.", "version": "<the current release>", "author": {"name": "Anonyfox"}, "homepage": "https://lfm.cash", "repository": "https://github.com/Anonyfox/lfm", "license": "MIT", "keywords": ["landing-page", "sales-page", "validation", "static-site"]}`
 - `skills/lfm/SKILL.md`: a copy of the repository's SKILL.md.
 
 The form itself asks for the owner's name, work email, organization handle and a logo URL and must be
