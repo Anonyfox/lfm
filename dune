@@ -1,9 +1,8 @@
-; lfm, the OCaml rewrite (spec/design.md). The Go implementation still lives beside it until the
-; cut-over. The template oracle reads legacy fixtures as data only.
+; lfm (spec/design.md).
 
-(dirs :standard \ cmd scripts spike node_modules)
+(dirs :standard \ scripts spike node_modules)
 
-(data_only_dirs docs internal testdata)
+(data_only_dirs docs)
 
 (vendored_dirs vendor)
 

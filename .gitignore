@@ -5,17 +5,12 @@
 .DS_Store
 output/
 output.next-*/
-# The OCaml rewrite publishes beside the output folder under these names.
+# lfm publishes beside the output folder under these names.
 output.next/
 output.old/
 _output.next/
 _output.old/
 
-# .NET build output of the Open XML validator
-internal/ooxml/validator/bin/
-internal/ooxml/validator/obj/
-
-# OCaml rewrite
 _build/
 _build-*/
 *.install

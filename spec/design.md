@@ -18,7 +18,7 @@ Reference code on this machine (read-only for us):
 - `~/projects/github.com/Anonyfox/ocaml-light`: the earlier buildkit (`BUILD_AND_DEPENDENCY_STRATEGY.md`).
 - `~/projects/github.com/Anonyfox/lfm-engines` (branch `experiment/native-engines`): measured replacements for Chrome prints, pictures
   and Lighthouse (`experiments/engines/README.md`).
-- The Go lfm on `main`: the behaviour and the rule catalogue we keep, unless a note here says otherwise.
+- The Go lfm, last at tag `v0.2.12`: the behaviour and the rule catalogue we keep, unless a note here says otherwise.
 - Production sites: `~/projects/QuantumPylonLabs/anonyfox.com/pages` (135 pages),
   `~/projects/github.com/Anonyfox/gastrorocket-horizon` (22), `~/projects/github.com/Anonyfox/gastrorocket-shop`.
 
@@ -3491,7 +3491,8 @@ These are what make immersive affordable: rich, and still fast, cool and accessi
    **Done (2026-12-06):**
    - Layout: `bin/` (the `lfm` executable), `lib/{base,tty,native,cli}`, `native/` (one Rust crate, one
      Go module, `ensure.sh`, `emit_flags.sh`), `vendor/fennec-hunt/`, `bench/`. The Go implementation
-     stays beside it until the cut-over; the root `dune` excludes its folders.
+     stayed beside it until the cut-over (2026-12-22, version 0.3.0), which deleted it: tag `v0.2.12`
+     keeps it.
    - The command line of section 7 is complete as data (`lib/cli/spec.ml`); the parser, every
      `--help`, the guide and every usage error come from it. Usage errors are `lfm.usage` findings
      with a did-you-mean fix and exit 2; `build`, `serve`, `doctor` and `help` point at their
