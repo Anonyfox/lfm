@@ -1,6 +1,10 @@
 Notable changes per release. Older releases: https://github.com/Anonyfox/lfm/releases.
 
-## Unreleased (OCaml rewrite)
+## 0.3.0 (2026-12-22)
+
+lfm is rewritten from the ground up, in OCaml with Rust engines. Layout, painting, scripts, printing and Lighthouse's scoring now run inside one binary: no browser, no LibreOffice and no release mode, so every compile runs every check.
+
+**Upgrading from 0.2:** projects need moving to the new format once. Update lfm, commit your project, and run `lfm migrate`: it shows the plan and proves every page against its old output, and `lfm migrate --write` applies it. `lfm skills migrate` guides an agent through the rest, and `lfm rules <old-id>` says where a rule went. To stay on 0.2 for now, install with `LFM_VERSION=0.2.12`.
 
 - Installing: `install.sh` also hooks the coding agents on the machine (`lfm agent attach`; `LFM_NO_ATTACH=1` skips it) and accepts `LFM_VERSION=0.3.0` with or without the `v`. It no longer falls back to `go install`, since lfm is no longer a Go program. Release archives keep their names (`lfm_<os>_<arch>.tar.gz`, with `checksums.txt`), so links to `releases/latest/download/` keep working; each now holds `lfm`, `LICENSE` and `THIRD_PARTY_NOTICES.txt` and has a build attestation (`gh attestation verify lfm_linux_amd64.tar.gz -R Anonyfox/lfm`). `brew install anonyfox/tap/lfm` installs on macOS and Linux.
 
