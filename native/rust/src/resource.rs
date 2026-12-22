@@ -41,6 +41,8 @@ impl Resources {
             }
         }
     }
+    /// Whether a file was asked for that the caller has to provide.
+    pub fn waiting(&self) -> bool { !lock(&self.need).is_empty() }
     pub fn pending(&self) -> Option<serde_json::Value> {
         let files = lock(&self.need);
         (!files.is_empty()).then(|| serde_json::json!({"need": *files}))

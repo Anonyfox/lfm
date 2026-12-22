@@ -1,14 +1,15 @@
 //! CSS through Lightning CSS: every stylesheet of a compile in one call. Entries are served from memory
 //! (they are rendered templates); `@import`s are requested by URL relative to the importing file. Every
 //! problem comes back with its file, line and column, so findings point at the author's source.
-use lightningcss::bundler::{Bundler, ResolveResult, SourceProvider};
 use lightningcss::dependencies::{Dependency, DependencyOptions};
-use lightningcss::stylesheet::{MinifyOptions, ParserOptions, PrinterOptions};
+use lightningcss::stylesheet::{MinifyOptions, PrinterOptions};
 use lightningcss::targets::{Browsers, Targets};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use crate::util::{lock, par_map, Blob, Frame, Writer};
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::Mutex;
+
+mod bundle;
 
 #[derive(Deserialize)]
 pub struct SheetIn { path: String, code_blob: Blob }
@@ -16,7 +17,7 @@ pub struct Sheet<'a> { path: String, code: &'a str }
 #[derive(Deserialize)]
 pub struct Request { resources: crate::resource::Inputs, sheets: Vec<SheetIn>, minify: bool, root: String }
 
-#[derive(Serialize)]
+#[derive(Serialize, Clone, Debug, PartialEq)]
 pub struct Problem { message: String, file: String, line: u32, column: u32 }
 /// A `url()` in the output: `placeholder` stands in the code where the final URL goes, and `url` is
 /// what the author wrote in `file`, relative to that file's folder.
@@ -29,6 +30,9 @@ pub struct Response { sheets: Vec<Out> }
 
 /// The entry and its imported stylesheets borrow the request's resources.
 struct Provider<'c> { entry: PathBuf, code: &'c str, root: PathBuf, files: &'c crate::resource::Resources, inputs: Mutex<Vec<PathBuf>> }
+
+/// What an `@import` names: a stylesheet of another site, left as it is, or a file.
+enum Target { External(String), File(PathBuf) }
 
 /// `.` dropped and `..` resolved by the path alone: `a/./b.css` and `a/b.css` are one file to the
 /// bundler, so it is bundled once.
@@ -44,30 +48,27 @@ fn normalize(p: &Path) -> PathBuf {
     }
     out
 }
-impl<'c> SourceProvider for Provider<'c> {
-    type Error = std::io::Error;
-    fn read<'a>(&'a self, file: &Path) -> Result<&'a str, Self::Error> {
+impl<'c> Provider<'c> {
+    fn read(&self, file: &Path) -> Result<&'c str, String> {
         if file == self.entry { return Ok(self.code); }
-        let data = self.files.get(file).ok_or_else(|| std::io::Error::from_raw_os_error(libc::ENOENT))?;
-        std::str::from_utf8(data).map_err(|_| std::io::Error::new(std::io::ErrorKind::InvalidData, "stream did not contain valid UTF-8"))
+        let data = self.files.get(file).ok_or_else(|| std::io::Error::from_raw_os_error(libc::ENOENT).to_string())?;
+        std::str::from_utf8(data).map_err(|_| "stream did not contain valid UTF-8".to_string())
     }
-    fn resolve(&self, spec: &str, from: &Path) -> Result<ResolveResult, Self::Error> {
+    fn resolve(&self, spec: &str, from: &Path) -> Result<Target, String> {
         if spec.starts_with("http://") || spec.starts_with("https://") || spec.starts_with("//") {
-            return Ok(ResolveResult::External(spec.to_string()));
+            return Ok(Target::External(spec.to_string()));
         }
         if spec.starts_with('/') {
-            return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput,
-                format!("@import \"{spec}\" starts at the filesystem root; write it relative to this file")));
+            return Err(format!("@import \"{spec}\" starts at the filesystem root; write it relative to this file"));
         }
         let p = normalize(&from.with_file_name(spec));
         // A missing import or a link that currently leads outside can be replaced.
         if p.starts_with(&self.root) { lock(&self.inputs).push(p.clone()); }
         // Inside the site, by its path and, for a file that exists, by where its symlinks lead.
         if !p.starts_with(&self.root) || self.files.outside(&p) {
-            return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput,
-                format!("@import \"{spec}\" leads outside the site; keep stylesheets inside it")));
+            return Err(format!("@import \"{spec}\" leads outside the site; keep stylesheets inside it"));
         }
-        Ok(p.into())
+        Ok(Target::File(p))
     }
 }
 
@@ -85,16 +86,15 @@ fn problem<T: std::fmt::Display>(e: &lightningcss::error::Error<T>, fallback: &s
     }
 }
 
-fn one(s: &Sheet<'_>, minify: bool, root: &Path, files: &crate::resource::Resources) -> Out {
+fn one<'c>(s: &Sheet<'c>, minify: bool, root: &Path, files: &'c crate::resource::Resources, parses: &bundle::Parses<'c>) -> Out {
     let entry = normalize(Path::new(&s.path));
     let provider = Provider { entry: entry.clone(), code: s.code, root: normalize(root), files, inputs: Mutex::new(vec![]) };
-    // Invalid declarations are dropped by CSS; lfm reports each one instead of losing it silently.
-    let warns = Arc::new(RwLock::new(Vec::new()));
-    let opts = ParserOptions { filename: s.path.clone(), error_recovery: true, warnings: Some(warns.clone()), ..Default::default() };
-    let mut bundler = Bundler::new(&provider, None, opts);
-    let mut out = Out { code: String::new(), code_blob: [0, 0], errors: vec![], warnings: vec![], urls: vec![], inputs: vec![] };
-    match bundler.bundle(&entry) {
-        Err(e) => out.errors.push(problem(&e, &s.path)),
+    let (sheet, warnings) = bundle::bundle(&entry, &provider, parses);
+    let mut out = Out { code: String::new(), code_blob: [0, 0], errors: vec![], warnings, urls: vec![], inputs: vec![] };
+    match sheet {
+        Err(e) => out.errors.push(e),
+        // Once a file is missing the answer only asks for it, and every sheet is bundled again.
+        Ok(_) if files.waiting() => {}
         Ok(mut sheet) => {
             if let Err(e) = sheet.minify(MinifyOptions { targets: targets(), ..Default::default() }) {
                 out.errors.push(problem(&e, &s.path));
@@ -114,7 +114,6 @@ fn one(s: &Sheet<'_>, minify: bool, root: &Path, files: &crate::resource::Resour
         }
     }
     out.inputs = std::mem::take(&mut *lock(&provider.inputs));
-    out.warnings = warns.read().unwrap_or_else(|e| e.into_inner()).iter().map(|w| problem(w, &s.path)).collect();
     out
 }
 
@@ -127,7 +126,8 @@ pub fn bundle(frame: &Frame) -> Result<Vec<u8>, String> {
         .map(|s| Ok(Sheet { code: frame.text(s.code_blob)?, path: s.path }))
         .collect::<Result<Vec<_>, String>>()?;
     // Sheets are independent: as many at once as the machine has cores, answers in request order.
-    let mut sheets = par_map(&sheets, |s| one(s, minify, &root, &files), |s, m| Out {
+    let parses = bundle::Parses::default();
+    let mut sheets = par_map(&sheets, |s| one(s, minify, &root, &files, &parses), |s, m| Out {
         code: String::new(), code_blob: [0, 0],
         errors: vec![Problem { message: format!("Lightning CSS failed on this sheet: {m}"), file: s.path.clone(), line: 1, column: 1 }],
         warnings: vec![], urls: vec![], inputs: vec![],
