@@ -45,7 +45,10 @@ fn theirs(files: &Resources, entry: &str) -> (String, Vec<Problem>, Vec<Problem>
     let warns = Arc::new(RwLock::new(Vec::new()));
     let options = ParserOptions { filename: entry.into(), error_recovery: true, warnings: Some(warns.clone()), ..Default::default() };
     let mut bundler = Bundler::new(&provider, None, options);
-    let (code, errors) = match bundler.bundle(Path::new(entry)) {
+    // It follows a file's imports in parallel: of two that cannot stand together it blames the one
+    // that comes second in time. On one thread that is the second one written, which lfm blames.
+    let alone = rayon::ThreadPoolBuilder::new().num_threads(1).build().unwrap();
+    let (code, errors) = match alone.install(|| bundler.bundle(Path::new(entry))) {
         Err(e) => (String::new(), vec![problem(&e, entry)]),
         Ok(mut sheet) => {
             sheet.minify(MinifyOptions { targets: targets(), ..Default::default() }).unwrap();
