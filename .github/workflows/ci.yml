@@ -30,16 +30,16 @@ jobs:
     env:
       DUNE_CACHE: enabled
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
       # The toolchains the archive key names: pinned in native/rust/rust-toolchain.toml and
       # native/go/go.mod.
-      - uses: actions-rust-lang/setup-rust-toolchain@166cdcfd11aee3cb47222f9ddb555ce30ddb9659 # v1.17.0
+      - uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410 # v2.0.2
         with:
           rust-src-dir: native/rust
           cache: false
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         with:
           go-version-file: native/go/go.mod
           cache: false
@@ -51,7 +51,7 @@ jobs:
       # any package is installed, so it would compile them on every run. A change to lfm.opam
       # restores the newest older switch and installs the difference.
       - id: opam
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: |
             ~/.opam
@@ -66,7 +66,7 @@ jobs:
       # Dune's cache, kept here rather than by setup-ocaml, which saves it only when the whole job
       # passed: a red test would otherwise cost the next run the full build. Saved at the end of
       # every run (trimmed), restored from the newest.
-      - uses: actions/cache/restore@v4
+      - uses: actions/cache/restore@v6
         with:
           path: ~/.cache/dune
           key: dune-${{ runner.os }}-${{ runner.arch }}-5.4.1-${{ github.run_id }}
@@ -76,7 +76,7 @@ jobs:
           opam install . --deps-only --with-test --yes
           opam install ocamlformat.0.29.0 --yes
       - if: steps.opam.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: |
             ~/.opam
@@ -95,7 +95,7 @@ jobs:
         run: echo "key=$(bash native/ensure.sh --key)" >> "$GITHUB_OUTPUT"
       - name: Native archives (once per version key)
         id: native
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: |
             native/_prebuilt/*-linux-*
@@ -117,7 +117,7 @@ jobs:
           fi
       - if: steps.archives.outputs.ready != 'true'
         id: cargo
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: |
             ~/.cargo/registry
@@ -130,14 +130,14 @@ jobs:
           CARGO_INCREMENTAL: "0"
       # Saved now, not when the job ends: a later failure keeps what this build took.
       - if: steps.native.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: |
             native/_prebuilt/*-linux-*
             !native/_prebuilt/cargo-target-*
           key: native-${{ runner.os }}-${{ steps.key.outputs.key }}
       - if: steps.archives.outputs.ready != 'true' && steps.cargo.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: |
             ~/.cargo/registry
@@ -173,7 +173,7 @@ jobs:
       - if: always()
         run: opam exec -- dune cache trim --size=2GB
       - if: always()
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: ~/.cache/dune
           key: dune-${{ runner.os }}-${{ runner.arch }}-5.4.1-${{ github.run_id }}
@@ -186,15 +186,15 @@ jobs:
     env:
       CARGO_TARGET_DIR: ${{ github.workspace }}/native/rust/target
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions-rust-lang/setup-rust-toolchain@166cdcfd11aee3cb47222f9ddb555ce30ddb9659 # v1.17.0
+      - uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410 # v2.0.2
         with:
           rust-src-dir: native/rust
           cache-workspaces: native/rust -> target
           components: clippy
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         with:
           go-version-file: native/go/go.mod
           cache-dependency-path: native/go/go.sum
@@ -219,7 +219,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - name: shellcheck
@@ -250,14 +250,14 @@ jobs:
       id-token: write # the build attestation
       attestations: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions-rust-lang/setup-rust-toolchain@166cdcfd11aee3cb47222f9ddb555ce30ddb9659 # v1.17.0
+      - uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410 # v2.0.2
         with:
           rust-src-dir: native/rust
           cache: false
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         with:
           go-version-file: native/go/go.mod
           cache: false
@@ -281,7 +281,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
       - if: steps.key.outputs.published != 'true'
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: |
             native/_prebuilt/*-linux-*
@@ -292,7 +292,7 @@ jobs:
       - if: steps.key.outputs.published != 'true'
         run: release/publish.sh native-pack "$RUNNER_TEMP/native"
       - if: steps.key.outputs.published != 'true'
-        uses: actions/attest-build-provenance@v2
+        uses: actions/attest-build-provenance@v4
         with:
           subject-path: ${{ runner.temp }}/native/*.tar.gz
       - if: steps.key.outputs.published != 'true'

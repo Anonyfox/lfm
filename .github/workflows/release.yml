@@ -42,7 +42,7 @@ jobs:
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
         env:
           TAG: ${{ inputs.tag || github.ref_name }}
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ steps.tag.outputs.tag }}
           persist-credentials: false
@@ -81,14 +81,14 @@ jobs:
     # 5.4 GB at most on an M-series Mac under load, measured 2026-12-20).
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ needs.gate.outputs.tag }}
           persist-credentials: false
       # The native archives' inputs and the image that pins the toolchains: the same hash, the same
       # archive key inside the container (release/build.sh copies them in and back out).
       - id: native
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: ${{ runner.temp }}/native
           key: native-release-linux-${{ matrix.arch }}-${{ hashFiles('native/ensure.sh', 'lib/base/lfm_fs_platform.c', 'native/rust/**', 'native/go/**', 'release/linux.Dockerfile') }}
@@ -102,11 +102,11 @@ jobs:
         if: always() && steps.native.outputs.cache-hit != 'true'
         run: if [ -n "$(ls -A "$RUNNER_TEMP/native" 2>/dev/null)" ]; then echo "save=true" >> "$GITHUB_OUTPUT"; fi
       - if: always() && steps.built.outputs.save == 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: ${{ runner.temp }}/native
           key: native-release-linux-${{ matrix.arch }}-${{ hashFiles('native/ensure.sh', 'lib/base/lfm_fs_platform.c', 'native/rust/**', 'native/go/**', 'release/linux.Dockerfile') }}
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: dist-linux-${{ matrix.arch }}
           path: dist/lfm_*.tar.gz
@@ -136,7 +136,7 @@ jobs:
       MACOSX_DEPLOYMENT_TARGET: "13.0"
       CPU: ${{ matrix.cpu }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ needs.gate.outputs.tag }}
           persist-credentials: false
@@ -152,7 +152,7 @@ jobs:
           echo "CARGO_BUILD_TARGET=x86_64-apple-darwin" >> "$GITHUB_ENV"
           mkdir -p native/_prebuilt/cargo-target-darwin-amd64/release
           ln -s ../x86_64-apple-darwin/release/liblfm_native.a native/_prebuilt/cargo-target-darwin-amd64/release/
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         with:
           go-version-file: native/go/go.mod
           architecture: ${{ matrix.go }}
@@ -170,7 +170,7 @@ jobs:
       # A switch of its own, built for macOS 13 (a switch built without the target would not do), with
       # lfm's dependencies. A change to lfm.opam builds a new one.
       - id: opam
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: |
             ~/.opam
@@ -181,7 +181,7 @@ jobs:
           arch "-$CPU" opam init --bare --no-setup --disable-sandboxing --yes
           arch "-$CPU" opam switch create . ocaml-base-compiler.5.4.1 --deps-only --yes
       - if: steps.opam.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: |
             ~/.opam
@@ -197,7 +197,7 @@ jobs:
         env:
           LFM_NATIVE_PROFILE: release
       - id: archives
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: |
             native/_prebuilt/*-darwin-*
@@ -206,13 +206,13 @@ jobs:
       - run: arch "-$CPU" bash release/build.sh darwin
       # Saved whether or not the binary's checks passed, so a rerun skips the native build.
       - if: always() && steps.archives.outputs.cache-hit != 'true' && hashFiles('native/_prebuilt/*-darwin-*/liblfm_rs.a') != ''
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: |
             native/_prebuilt/*-darwin-*
             !native/_prebuilt/cargo-target-*
           key: native-release-darwin-${{ matrix.cpu }}-${{ steps.native.outputs.key }}
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: dist-macos-${{ matrix.cpu }}
           path: dist/lfm_*.tar.gz
@@ -227,11 +227,11 @@ jobs:
       id-token: write # the build attestation
       attestations: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ needs.gate.outputs.tag }}
           persist-credentials: false
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           pattern: dist-*
           path: dist
@@ -246,7 +246,7 @@ jobs:
               || { echo "::error::$a holds $(tar -tzf "$a" | tr '\n' ' ')"; exit 1; }
           done
           sh scripts/archive-owner.sh dist/*.tar.gz
-      - uses: actions/attest-build-provenance@v2
+      - uses: actions/attest-build-provenance@v4
         with:
           subject-path: dist/lfm_*.tar.gz
       # The tag reaches the shell as data, never as script text.
