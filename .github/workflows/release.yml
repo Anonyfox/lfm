@@ -108,20 +108,20 @@ jobs:
           path: dist/lfm_*.tar.gz
           if-no-files-found: error
 
-  # Both on Apple silicon, the only kind of Mac used here: the Intel binary is built by Intel
-  # toolchains under Rosetta (`arch -x86_64`, which every script and compiler below inherits).
-  # GitHub's own Intel Macs took over 45 minutes for what these do in 8.
+  # Both on Apple silicon, the only kind of Mac used here. For the Intel binary, OCaml and the
+  # scripts run under Rosetta (`arch -x86_64`, which what they start inherits), since OCaml does not
+  # cross-compile; Rust does, so the engines' whole-program optimisation, most of the work, runs
+  # natively (under Rosetta it took over an hour). GitHub's own Intel Macs are no way out: Homebrew
+  # has no packages for them any more and builds setup-ocaml's from source, 45 minutes of it.
   macos:
     needs: gate
     strategy:
       matrix:
         include:
           - cpu: arm64
-            rust: aarch64
             go: arm64
             opam: 3e7f67bda3ba0bf72f597917b17dc337ed5a1bd48224df8b747bb35ce05c569e
           - cpu: x86_64
-            rust: x86_64
             go: x64
             opam: c5bb19c813ae9a4317b5ff2845ba52a51c96648c08faa0ecc14900fb61b198c7
     name: macos (${{ matrix.cpu }})
@@ -136,15 +136,18 @@ jobs:
         with:
           ref: ${{ needs.gate.outputs.tag }}
           persist-credentials: false
-      # The pinned toolchain, for this processor: its default target is then the binary's.
+      # The pinned toolchain (native/rust/rust-toolchain.toml).
       - name: Rust
+        run: cd native/rust && rustup toolchain install
+      # Cargo puts what it cross-compiles in a folder named after the target; native/ensure.sh, which
+      # builds for the machine it runs on, takes the archive from where such a build leaves it.
+      - name: Rust for Intel
+        if: matrix.cpu == 'x86_64'
         run: |
-          channel="$(sed -n 's/^channel = "\(.*\)"$/\1/p' native/rust/rust-toolchain.toml)"
-          toolchain="$channel-$RUST-apple-darwin"
-          rustup toolchain install "$toolchain" --profile minimal --component clippy --force-non-host
-          echo "RUSTUP_TOOLCHAIN=$toolchain" >> "$GITHUB_ENV"
-        env:
-          RUST: ${{ matrix.rust }}
+          (cd native/rust && rustup target add x86_64-apple-darwin)
+          echo "CARGO_BUILD_TARGET=x86_64-apple-darwin" >> "$GITHUB_ENV"
+          mkdir -p native/_prebuilt/cargo-target-darwin-amd64/release
+          ln -s ../x86_64-apple-darwin/release/liblfm_native.a native/_prebuilt/cargo-target-darwin-amd64/release/
       - uses: actions/setup-go@v5
         with:
           go-version-file: native/go/go.mod
