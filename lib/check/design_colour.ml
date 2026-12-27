@@ -202,6 +202,18 @@ let tailwind_shadow value =
       && List.exists (fun c -> Color.chroma c < 0.01 && c.Color.l < 0.1 && c.alpha > 0.) s.colors)
     (Value.shadows value)
 
+(* A copy of the box pushed out from under it: offset both ways, no blur, no spread. *)
+let hard_shadow value =
+  List.exists
+    (fun (s : Value.shadow) ->
+      (not s.inset)
+      && (match s.lengths with
+        | x :: y :: rest ->
+            Float.abs x >= 3. && Float.abs y >= 3. && List.for_all (fun l -> l = 0.) rest
+        | _ -> false)
+      && List.exists (fun c -> c.Color.alpha > 0.) s.colors)
+    (Value.shadows value)
+
 let surfaces_check a =
   let _, hits = most a "stock shadow" (fun v i -> tailwind_shadow (get a v i Styles.Box_shadow)) in
   (match hits with
@@ -214,6 +226,20 @@ let surfaces_check a =
         ~fix:"Vary shape and elevation by role; shadows only for layers that float."
   | first :: _ -> add a ~el:first surfaces "stock shadow"
   | [] -> ());
+  let weak kind test prop =
+    match
+      most a kind
+        ~extra:(fun v i ->
+          List.exists (fun k -> test (Styles.pseudo_get a.c v i k prop)) (pseudos a v i))
+        (fun v i -> test (get a v i prop))
+    with
+    | _, first :: _ -> add a ~el:first surfaces kind
+    | _, [] -> ()
+  in
+  weak "hard offset shadow" hard_shadow Styles.Box_shadow;
+  weak "repeating stripes"
+    (fun v -> Text.contains v "repeating-linear-gradient")
+    Styles.Background_image;
   (* Weak: one radius and shadow on many boxes, pills everywhere, a dot-grid backdrop. *)
   let same = Hashtbl.create 16 and pills = ref 0 in
   List.iter

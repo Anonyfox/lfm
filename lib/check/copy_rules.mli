@@ -33,9 +33,11 @@ val answered : Ctx.t -> ('a list, string) result -> 'a list
 val engine_finding : Copy_engine.hit -> Lfm_base.Rule.t * string * string
 (** A hit of the shared copy engine as a finding: its rule, message and fix. *)
 
-val placeholders : string array -> (int * string) list
+val placeholders : ?photos:bool -> string array -> (int * string) list
 (** Each text's first placeholder (lorem ipsum, TODO, "your headline here"), by index; one already
-    found in an earlier text is not told again. File names are not read as placeholders. *)
+    found in an earlier text is not told again. File names are not read as placeholders. [photos]
+    (the default) also reads the label of a picture still to come; a printed form or a text file,
+    which may offer room for a photo, turns it off. *)
 
 val ban_rule : Page.ban -> Lfm_base.Rule.t
 (** The rule a [copyBans] entry reports under: [copy.banned] for an error, [copy.avoided] else. *)

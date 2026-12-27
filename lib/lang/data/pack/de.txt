@@ -528,3 +528,14 @@ hof|bauernhof|markt|galerie|hotel|salon
 schule|krankenhaus|straße|stadt|dorf
   + Eine Straße in Leipzig
   - Schulung
+
+[photo-to-come]
+(?:produkt)?(?:bild|foto|video)[- ]?platzhalter(?: für .+)?
+  + Bildplatzhalter: Ein Laib auf Leinen
+  - Der Bildplatzhalter
+platzhalter (?:für )?(?:ein |das |dein |ihr |euer )?(?:produkt|team|hero-?)?(?:bild|foto|video)
+  + Platzhalter für Produktfoto
+  - Platzhalter für den Namen
+(?:bild|foto|video) (?:folgt|kommt noch|hier einfügen)
+  + Foto folgt
+  - Fotos vom Hof

@@ -463,3 +463,15 @@ albergo|hotel|ambulatorio|clinica|salone|mercato|galleria|scuola|ospedale
 via|strada|piazza|città|paese|borgo
   + Una via di Roma
   - viaggio
+
+[photo-to-come]
+segnaposto (?:per )?(?:la |una )?(?:foto|immagine|illustrazione|video)(?: (?:del )?prodotto)?
+  + Segnaposto foto prodotto
+  + Segnaposto foto: uno spazzacamino
+  - Segnaposto per matrimonio
+spazio (?:riservato )?(?:per|alla) (?:la |una )?(?:foto(?:grafia)?|immagine|illustrazione)
+  + Spazio per la foto
+  - Spazio per tutti
+(?:foto|immagine|illustrazione) (?:prevista|in arrivo|provvisoria)
+  + Foto prevista: Ottavia aperta
+  - Foto del laboratorio

@@ -1,5 +1,14 @@
 Notable changes per release. Older releases: https://github.com/Anonyfox/lfm/releases.
 
+## Unreleased
+
+- `copy.placeholder` finds pictures nobody has put in yet: a frame labelled "Photo placeholder: …", "Bildplatzhalter", "Photo à venir" or "Miejsce na zdjęcie", in 8 languages, in text or as an image's name.
+- New rule `design.numbering` (error): three to nine sections, features or questions numbered 01, 02, 03 with a leading zero, in the text or through a CSS counter. Lists that reach 10, tables, dates and forms are left alone.
+- New rule `copy.cadence` (warning): two or more headings of a page built only of short full-stop sentences ("Good beer. No hurry.").
+- `copy.internal-leak` also reports what chat assistants leave in pasted text and links: `oaicite`, `turn0search1`, `[cite: 12]`, `sandbox:/mnt/data/…`, `utm_source=chatgpt.com`.
+- Hard offset shadows and repeating stripes count towards `design.defaults`.
+- Fixed: `lfm check` ran for minutes on a page whose section holds content parked far off screen (`left: -9999px` and the like, in the millions of pixels). It now takes no longer than any other page.
+
 ## 0.3.2 (2026-12-22)
 
 - `rules` in the config now reaches what the build itself says of a page: `links.*`, `seo.updated`, `images.sizes`, feeds and language versions follow `off`, `warn` and `error`, where every link finding stayed an error before. The `links.unknown` fix also names `mounts`, which declares the paths of a host lfm does not build.

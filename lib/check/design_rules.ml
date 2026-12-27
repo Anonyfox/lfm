@@ -56,6 +56,7 @@ let analyse c =
       ("emoji_check", Design_type.emoji_check);
       ("hero_check", Design_sections.hero_check);
       ("grids_check", Design_sections.grids_check);
+      ("numbering_check", Design_sections.numbering_check);
       ("stripes_check", Design_colour.stripes_check);
       ("glass_check", Design_colour.glass_check);
       ("surfaces_check", Design_colour.surfaces_check);
@@ -411,3 +412,43 @@ let%test "a heading that reads as a badge or a 'most popular' label is no sectio
   quiet "<html lang=de><body><h2>Neu im Team?</h2></body></html>" "design.sections"
   && quiet "<html lang=en><body><h2>New on the team?</h2><h3>Most popular</h3></body></html>"
        "design.sections"
+
+let%test
+    "decorative 01, 02, 03: in text, in counters; a list to 10, dates, steps and tables are none" =
+  let row l =
+    String.concat "" (List.map (fun t -> "<div><span>" ^ t ^ "</span><p>x</p></div>") l)
+  in
+  says (row [ "01"; "02"; "03" ]) "design.numbering" "3 labels count up"
+  && says "<h3>01 / Plan</h3><h3>02 / Bake</h3><h3>03 / Eat</h3><h3>04 / Rest</h3>"
+       "design.numbering" "4 labels"
+  && says
+       "<style>li{counter-increment:s}li::before{content:counter(s,decimal-leading-zero)}</style><ol><li>a<li>b<li>c</ol>"
+       "design.numbering" "3 labels"
+  && quiet (row [ "01"; "02" ]) "design.numbering"
+  && quiet (row [ "01"; "02"; "03"; "04"; "05"; "06"; "07"; "08"; "09"; "10" ]) "design.numbering"
+  && quiet (row [ "1"; "2"; "3" ]) "design.numbering"
+  && quiet (row [ "01.02.2026"; "02:30"; "03 44 55" ]) "design.numbering"
+  && quiet "<table><tr><td>01<td>02<td>03</table>" "design.numbering"
+  && quiet
+       ("<section data-reason=\"R3: plate numbers\">" ^ row [ "01"; "02"; "03" ] ^ "</section>")
+       "design.numbering"
+
+let%test "hard offset shadows and striped fills count towards the defaults, never alone" =
+  let page css =
+    "<style>" ^ css ^ "</style>"
+    ^ "<div class=s>x</div><h3>01</h3><h3>02</h3><h3>03</h3><a href=/a>A →</a><a href=/b>B →</a><a \
+       href=/c>C</a><a href=/d>D</a><a href=/e>E</a><a href=/f>F</a><p data-aos>x</p>"
+  in
+  says
+    (page
+       ".s{box-shadow:8px 8px 0 #111;background:repeating-linear-gradient(45deg,#fff 0 4px,#eee \
+        4px 8px)}")
+    "design.defaults" "hard offset shadow"
+  && says
+       (page
+          ".s{box-shadow:8px 8px 0 \
+           #111}.s::before{content:'';display:block;height:9px;background:repeating-linear-gradient(45deg,#fff \
+           0 4px,#eee 4px 8px)}")
+       "design.defaults" "repeating stripes"
+  && (not (says (page ".s{box-shadow:0 1px 0 #111}") "design.defaults" "hard offset shadow"))
+  && quiet "<style>.s{box-shadow:8px 8px 0 #111}</style><div class=s>x</div>" "design.surfaces"

@@ -1,5 +1,5 @@
 (* The design family's section patterns: the hero formula, repeated grids (icon cards, stat
-   strips, numbered cards), scroll reveals, proof furniture, stock landing-page sections, and a
+   strips), decorative numbering, scroll reveals, proof furniture, stock landing-page sections, and a
    page without imagery. *)
 open Lfm_base
 module Stock = Lfm_palette.Stock
@@ -165,7 +165,7 @@ let hero_check a =
              needs."
       else if centered then add a ~el:h1 hero "centred hero"
 
-(* ── Repeated grids: icon cards, stat strips, numbered cards ── *)
+(* ── Repeated grids: icon cards, stat strips ── *)
 
 let leading_icon a i =
   match kids a i with
@@ -297,18 +297,82 @@ let grids_check a =
                            source."
                     else add a ~el:p stats "number strip"
                   end
-                | _ ->
-                    if
-                      List.for_all2
-                        (fun k j ->
-                          String.starts_with ~prefix:(Printf.sprintf "0%d" (j + 1)) (text a k))
-                        g (List.init size Fun.id)
-                    then add a ~el:p cards "01, 02, 03 markers"
-                    else if card_like a g then add a ~el:p cards "equal card grid")
+                | _ -> if card_like a g then add a ~el:p cards "equal card grid")
           (List.rev !order)
       end
     end
   done
+
+(* ── Decorative numbering ── *)
+
+(* The number a label opens with, when it is zero-padded or 10: "01", "02 / Research", "(03)", "10".
+   No date, time, price or phone number: what follows the number is no digit. *)
+let padded t =
+  let n = String.length t in
+  let digit i = i < n && t.[i] >= '0' && t.[i] <= '9' in
+  let i = if n > 0 && String.contains "([#/." t.[0] then 1 else 0 in
+  if not (digit i && digit (i + 1)) then None
+  else
+    let v = int_of_string (String.sub t i 2) in
+    let rec skip j = if j < n && String.contains " ./|:)]-" t.[j] then skip (j + 1) else j in
+    let j = skip (i + 2) in
+    if v < 1 || v > 10 || (j < n && (j = i + 2 || digit j)) then None else Some v
+
+(* The first run of 01, 02, 03 in document order that ends before 10; other labels between its
+   members, a repeat of one (a menu shown twice) included, do not break it. *)
+let numbered labels =
+  let whole (first, last) = if last >= 3 && last <= 9 then Some (first, last) else None in
+  let rec go run = function
+    | [] -> Option.bind run whole
+    | (i, v) :: rest -> (
+        match run with
+        | Some (first, last) when v = last + 1 -> go (Some (first, v)) rest
+        | Some r when v = 1 -> (
+            match whole r with Some r -> Some r | None -> go (Some (i, 1)) rest)
+        | None when v = 1 -> go (Some (i, 1)) rest
+        | _ -> go run rest)
+  in
+  go None labels
+
+let numbering_check a =
+  let report el n =
+    add a ~el ~strong:true numbering "01, 02, 03 numbering"
+      ~message:
+        (Printf.sprintf "%d labels count up from %s: ornament that claims an order." n
+           (Text.quote "01"))
+      ~fix:"Drop the numbers; where the order matters, use an ordered list with its own 1, 2, 3."
+  in
+  let labels =
+    List.filter_map
+      (fun i ->
+        if a.shown.(i) && Dom.first_child a.d i < 0 && not (Dom.foreign a.d i) then
+          match padded (text a i) with
+          | Some v
+            when not
+                   (inside a i [ "table"; "time"; "form"; "pre"; "code"; "select"; "samp"; "kbd" ])
+            ->
+              Some (i, v)
+          | _ -> None
+        else None)
+      (range a.n)
+  in
+  match numbered labels with
+  | Some (first, n) -> report first n
+  | None -> (
+      let _, counted =
+        most a "01, 02, 03 numbering"
+          ~extra:(fun v i ->
+            List.exists
+              (fun k ->
+                Text.contains (Styles.pseudo_get a.c v i k Styles.Content) "decimal-leading-zero")
+              (pseudos a v i))
+          (fun _ _ -> false)
+      in
+      match counted with
+      | first :: _
+        when List.compare_length_with counted 3 >= 0 && List.compare_length_with counted 9 <= 0 ->
+          report first (List.length counted)
+      | _ -> ())
 
 (* ── Motion: scroll reveals ── *)
 

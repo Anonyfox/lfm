@@ -29,6 +29,9 @@
 # [people]          what says an image shows a person (images.generated)
 # [product]         what says an image shows the product (images.generated)
 # [places]          what says an image shows a place (images.generated)
+# [photo-to-come]   the label of a picture nobody has put in yet, matched at the start of a text
+#                   (copy.placeholder); what may follow it is the rule's to judge, so a phrase that
+#                   goes on in lowercase ("for a watercolour of ...") is matched to the text's end
 
 [reveal]
 (?:it'?s|this is|that'?s) not [^.!?;:]{1,60}[.,;—–]\s*(?:it'?s|this is|that'?s)
@@ -579,3 +582,15 @@ farms?|market|venue|hotel|salon|clinic|hospital|school
 street|town|city|village
   + A street in Lisbon
   - streetwear drop
+
+[photo-to-come]
+(?:product |hero )?(?:photo|image|picture|video|illustration|portrait) placeholder(?: (?:for|of|showing) .+)?
+  + Photo placeholder: runners on a ridge
+  + Image placeholder for a portrait of the baker
+  - The photo placeholder
+placeholder (?:for (?:a |an |the )?)?(?:product |hero )?(?:photo|image|picture|video|illustration)
+  + Placeholder for product photo
+  - A placeholder for the photo
+(?:photo|image|picture|video) (?:coming soon|to come|goes here)
+  + Photo coming soon
+  - Photos of what is coming soon

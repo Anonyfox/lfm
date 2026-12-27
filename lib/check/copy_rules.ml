@@ -85,10 +85,22 @@ let placeholder =
   Rule.define "copy.placeholder" ~severity:Severity.Warning
     "No template filler is left in the page."
     ~help:
-      "Warns for lorem ipsum, TODO, TBD and FIXME markers, \"your headline here\" and [insert …] \
-       filler in visible text, alternative text, the title and the description metadata. Filler \
-       that ships reads as an unfinished or generated page, and search and share previews show it \
-       first. Replace each with the real content; code and file names are left alone."
+      "Warns for lorem ipsum, TODO, TBD and FIXME markers, \"your headline here\", [insert …] \
+       filler and labels of a picture still to come (\"Photo placeholder: …\", \"Foto folgt\", in \
+       8 languages) in visible text, alternative text, the title and the description metadata. \
+       Filler that ships reads as an unfinished or generated page, and search and share previews \
+       show it first. Replace each with the real content, or remove the empty frame; code and file \
+       names are left alone."
+
+let cadence =
+  Rule.define "copy.cadence" ~severity:Severity.Warning
+    "Headings do not repeat the \"Two words. Two more.\" beat."
+    ~help:
+      "Warns when two or more different headings of a page are built only of short sentences with \
+       full stops: two or more sentences of at most six words each. One such heading can be a \
+       decision; repeated, it is the slogan rhythm generated pages share, and it says little about \
+       the offer. Say in one sentence what the section holds, and keep the beat for the one line \
+       that earns it. Mark a deliberate one with data-reason."
 
 let actions =
   Rule.define "copy.actions" ~severity:Severity.Warning
@@ -102,7 +114,7 @@ let actions =
 
 let rules =
   (config :: tells :: List.map (fun (_, (r, _)) -> r) engine_rules)
-  @ [ banned; avoided; required; wanted; placeholder; actions ]
+  @ [ banned; avoided; required; wanted; placeholder; cadence; actions ]
 
 (* ── Segments: the page's copy, block by block ── *)
 
@@ -291,6 +303,7 @@ let times = function
 
 (* HTML elements by interned tag: an integer compare, and a misspelt name fails at start-up. *)
 let t_title = Tag.v "title"
+let t_a = Tag.v "a"
 let page_language = Head.lang
 
 (* A hit of the shared engine as a finding: its rule, message and fix. *)
@@ -321,7 +334,7 @@ let unexcused (h : Copy_engine.hit) =
 
 let engine_check =
   Check.page "copy" ~media:Check.Both
-    (rules |> List.filter (fun r -> r != placeholder && r != actions && r != config))
+    (rules |> List.filter (fun r -> r != placeholder && r != cadence && r != actions && r != config))
     (fun c ->
       let d = Ctx.dom c in
       let copy = (Ctx.page c).copy in
@@ -491,10 +504,26 @@ let placeholder_patterns =
     {|\b|} ^ any (phrases ~names:true) ^ {|\b|};
     {|\b|} ^ any unfinished ^ {|\b|};
     {|\[|} ^ any bracketed ^ {|\b[^\]]{0,40}\]|};
+    Lfm_lang.Pack.(pattern "photo-to-come" (entries ~lang:"" "photo-to-come"));
   ]
 
 let folded_placeholders = Lfm_lang.Fold.once placeholder_patterns
 let marker = 1
+let photo = 3
+
+(* What follows the label of a picture still to come: nothing, a mark, or the description it labels
+   ("Photo placeholder A line of runners"), which markup may join to it without a space. More words
+   of the same phrase are something else: "Image placeholders", "Image placeholder generator". *)
+let labels_a_photo text stop =
+  let n = String.length text in
+  let rec skip i = if i < n && text.[i] = ' ' then skip (i + 1) else i in
+  let i = skip stop in
+  i = n
+  ||
+  let cp = Utf8.code text i in
+  (not (Utf8.word cp))
+  || (cp >= 0x30 && cp <= 0x39)
+  || (Utf8.lower_cp cp <> cp && List.length (Lfm_lang.Split.words (String.sub text i (n - i))) >= 3)
 
 let placeholder_fix =
   "Replace it with the real content; filler reads as an unfinished page, and search and share \
@@ -502,7 +531,7 @@ let placeholder_fix =
 
 (* Each text's first placeholder, by index; a placeholder already found in an earlier text is not
    told again. *)
-let placeholders (texts : string array) =
+let placeholders ?(photos = true) (texts : string array) =
   let texts = Array.map without_file_names texts in
   match Lfm_lang.Fold.scan (folded_placeholders ()) (Array.to_list texts) with
   | Error _ -> []
@@ -510,14 +539,13 @@ let placeholders (texts : string array) =
       let found =
         Array.mapi
           (fun i r ->
-            if i <> marker then r
-            else
-              Result.map
-                (Array.mapi (fun k ->
-                     List.filter (fun (a, b) ->
-                         let m = String.sub texts.(k) a (b - a) in
-                         String.uppercase_ascii m = m)))
-                r)
+            let only keep = Result.map (Array.mapi (fun k -> List.filter (keep texts.(k)))) r in
+            if i = marker then
+              only (fun text (a, b) ->
+                  let m = String.sub text a (b - a) in
+                  String.uppercase_ascii m = m)
+            else if i = photo then only (fun text (_, b) -> photos && labels_a_photo text b)
+            else r)
           found
       in
       let seen = Hashtbl.create 4 in
@@ -555,6 +583,8 @@ let placeholder_check =
                   when Text.equal_ci (Option.value ~default:"" (Dom.attr d i "type")) "image" ->
                     Option.map (fun a -> (i, "alternative text", a)) (Dom.attr d i "alt")
                 | "title" -> Some (i, "title", Dom.text d i)
+                | _ when Strings.mem "img" (roles d i) ->
+                    Option.map (fun a -> (i, "alternative text", a)) (Dom.attr d i "aria-label")
                 | "meta" ->
                     let k =
                       String.lowercase_ascii
@@ -578,7 +608,68 @@ let placeholder_check =
           Ctx.report c placeholder ~el
             (Printf.sprintf "Placeholder %s left in the page: %s." what (Text.quote m))
             ~fix:placeholder_fix)
-        (placeholders (Array.map (fun (_, _, t) -> t) places)))
+        (* A printed form or album leaves room for the buyer's own photo, and says so. *)
+        (placeholders ~photos:(Ctx.paper c = None) (Array.map (fun (_, _, t) -> t) places)))
+
+(* ── copy.cadence ── *)
+
+let heading_name n = String.length n = 2 && n.[0] = 'h' && n.[1] >= '1' && n.[1] <= '6'
+
+(* "Good beer. No hurry.": two or more sentences, each of at most six words and a full stop. *)
+let beat ~lang text =
+  match Lfm_lang.Split.sentence_texts ~lang text with
+  | [] | [ _ ] -> false
+  | l ->
+      List.for_all
+        (fun s ->
+          let n = List.length (Lfm_lang.Split.words s) in
+          n >= 1 && n <= 6 && String.ends_with ~suffix:"." s
+          && not (String.ends_with ~suffix:".." s))
+        l
+
+let cadence_check =
+  Check.page "copy.cadence" ~media:Check.Both [ cadence ] (fun c ->
+      let d = Ctx.dom c and lang = page_language c in
+      let seen = Hashtbl.create 4 in
+      let hits =
+        List.filter
+          (fun s ->
+            (not (Dom.foreign d s.el))
+            && heading_name (Dom.name d s.el)
+            && beat ~lang s.text
+            && (not (Hashtbl.mem seen s.text))
+            &&
+            (Hashtbl.replace seen s.text ();
+             true))
+          (Ctx.Fact.get c page_segments)
+      in
+      match hits with
+      | first :: second :: _ ->
+          Ctx.report c cadence ~el:first.el
+            (Printf.sprintf "%d headings are built of short sentences with full stops: %s, %s%s."
+               (List.length hits) (Text.quote first.text) (Text.quote second.text)
+               (if List.compare_length_with hits 2 > 0 then ", …" else ""))
+            ~fix:"Say in one sentence what each section holds; keep this beat for one line at most."
+      | _ -> ())
+
+(* ── Links pasted from a chat assistant ── *)
+
+(* The leak rule's other half: its markers in text are the engine's, in addresses these. *)
+let pasted_links_check =
+  let leak, data = Strings.assoc "copy.internal-leak" engine_rules in
+  Check.page "copy.pasted-links" ~media:Check.Both [ leak ] (fun c ->
+      let d = Ctx.dom c in
+      let seen = Hashtbl.create 4 in
+      for i = 0 to Dom.length d - 1 do
+        if Dom.is d i t_a && not (Dom.in_template d i) then
+          match Option.bind (Dom.attr d i "href") Lfm_lang.Residue.in_link with
+          | Some found when not (Hashtbl.mem seen found) ->
+              Hashtbl.replace seen found ();
+              Ctx.report c leak ~el:i
+                (Printf.sprintf "%s: a link holds %s." data.reason (Text.quote found))
+                ~fix:"Link the page's own address, without what the assistant added."
+          | _ -> ()
+      done)
 
 (* ── copy.actions ── *)
 
@@ -683,7 +774,7 @@ let actions_check =
       in
       { visit; finish })
 
-let checks = [ engine_check; placeholder_check; actions_check ]
+let checks = [ engine_check; placeholder_check; cadence_check; pasted_links_check; actions_check ]
 
 (* ── Tests ── *)
 
@@ -839,3 +930,58 @@ let%test "data-reason excuses copy, but never a leak; an image's content is no c
        (found {|<body><p>Made with <span role=img aria-label=love>♥</span> in Kiel.</p></body>|})
        "copy.emoji"
   && has (found {|<body><p>Made with ♥ in Kiel.</p></body>|}) "copy.emoji" "♥"
+
+let%test
+    "a picture still to come, by its label in any of the 8 languages; a page about them is none" =
+  List.for_all
+    (fun html -> has (found ("<body>" ^ html ^ "</body>")) "copy.placeholder" "")
+    [
+      "<figure><figcaption>Photo placeholder: runners on a ridge.</figcaption></figure>";
+      "<p><span>Photo placeholder</span>A black-and-white photograph of the market.</p>";
+      "<div>Bildplatzhalter</div>";
+      "<div role=img aria-label=\"Plaatshouder voor een aquarel van een rivier\"></div>";
+      "<p>Miejsce na zdj\u{0119}cie: kominiarz na dachu.</p>";
+      "<p>Photo \u{00E0} venir : le masque.</p>";
+    ]
+  && List.for_all
+       (fun html -> none (found ("<body>" ^ html ^ "</body>")) "copy.placeholder")
+       [
+         "<p>Image placeholders keep the layout still.</p>";
+         "<h1>Image Placeholder Generator</h1><p>Image placeholder generator for designers.</p>";
+         "<p>Photo: the workshop in Kiel.</p>";
+         "<p>Espacio para fotograf\u{00ED}a de producto en Madrid.</p>";
+         "<input placeholder=\"Photo placeholder\">";
+       ]
+
+let%test "a printed form or album may leave room for a photo" =
+  let form = [| "Miejsce na zdj\u{0119}cie"; "TODO" |] in
+  placeholders ~photos:false form = [ (1, "TODO") ] && List.length (placeholders form) = 2
+
+let%test "two headings of short full-stop sentences are a beat; one, or whole sentences, are not" =
+  has
+    (found "<body><h1>Good beer. No hurry.</h1><h2>Preheat. Slide. Slice.</h2></body>")
+    "copy.cadence" "2 headings"
+  && List.for_all
+       (fun html -> none (found ("<body>" ^ html ^ "</body>")) "copy.cadence")
+       [
+         "<h1>Good beer. No hurry.</h1><h2>What a ticket includes</h2>";
+         "<h1>Good beer. No hurry.</h1><h2>Good beer. No hurry.</h2>";
+         "<h2>We open at nine.</h2><h2>Dr. Meyer answers.</h2>";
+         "<p>Good beer. No hurry.</p><p>Preheat. Slide.</p>";
+         "<h1 data-reason=\"R4: the founder's line\">Good beer. No hurry.</h1><h2>Slide. \
+          Slice.</h2>";
+       ]
+
+let%test "what a chat assistant leaves in links and text is a leak" =
+  has
+    (found
+       "<body><p><a href='https://example.org/a?utm_source=chatgpt.com'>the survey</a></p></body>")
+    "copy.internal-leak" "utm_source=chatgpt.com"
+  && has
+       (found "<body><p>Sales rose. \u{E200}cite\u{E202}turn0search1\u{E201}</p></body>")
+       "copy.internal-leak" "turn0search1"
+  && none
+       (found
+          "<body><p>It is your turn. <a \
+           href='https://example.org/?utm_source=mail'>Search</a></p></body>")
+       "copy.internal-leak"

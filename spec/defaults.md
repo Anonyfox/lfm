@@ -40,6 +40,7 @@ are: copy.machine's features read them, and a change to them means a refit). One
 | `[actions]` | `copy.actions`: labels that say nothing on their own |
 | `[sections]` | `design.sections`: the stock section headings (how it works, testimonials, FAQ, …) |
 | `[proof]`, `[proof-nouns]` | `design.proof`, proof furniture: "trusted by", "as seen in", and who |
+| `[photo-to-come]` | `copy.placeholder`: the label of a picture nobody has put in yet, at the start of a text |
 | `[hedges]` | copy.machine's hedge habit and the deliverables' hedge checks, where they read lists now |
 
 Each entry may carry `  + text it matches` and `  - text it must not` lines under it; every section

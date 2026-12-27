@@ -452,3 +452,14 @@ boerderij|praktijk|kliniek|ziekenhuis|hotel|salon|markt|galerie|school
 straat|stad|dorp
   + Een straat in Gent
   - stadion
+
+[photo-to-come]
+(?:foto|beeld|afbeelding)?-?(?:plaatshouder|placeholder)(?: voor .+)?
+  + Plaatshouder voor een aquarel van een rivier
+  - De plaatshouder
+(?:foto|afbeelding|beeld|video) (?:volgt|komt hier|komt nog)
+  + Foto volgt
+  - Foto's van de werkplaats
+(?:plaats|ruimte) voor (?:een |de )?(?:product)?(?:foto|afbeelding|illustratie)
+  + Ruimte voor een foto
+  - Ruimte voor je fiets

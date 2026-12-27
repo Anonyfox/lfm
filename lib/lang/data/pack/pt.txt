@@ -461,3 +461,11 @@ consultório|salão|clínica|hotel|mercado|galeria|escola
 rua|cidade|aldeia|vila
   + Uma rua de Lisboa
   - cidadão
+
+[photo-to-come]
+espaço (?:reservado )?para (?:a |uma |o |um )?(?:foto(?:grafia)?|imagem|ilustração|vídeo)(?: d[oe] produto)?
+  + Espaço para foto: mecânica na garagem
+  - Espaço para estacionar
+(?:foto|imagem|ilustração|vídeo) (?:em breve|provisóri[ao]|a inserir)
+  + Foto em breve
+  - Fotos da oficina

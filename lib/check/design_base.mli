@@ -13,6 +13,7 @@ val emoji : Lfm_base.Rule.t
 val hero : Lfm_base.Rule.t
 val cards : Lfm_base.Rule.t
 val stats : Lfm_base.Rule.t
+val numbering : Lfm_base.Rule.t
 val stripes : Lfm_base.Rule.t
 val glass : Lfm_base.Rule.t
 val surfaces : Lfm_base.Rule.t

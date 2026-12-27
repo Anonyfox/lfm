@@ -3245,6 +3245,20 @@ depend on the 6.5 spike.
   with their thresholds, `copyBans`, `copyRequires` and `copyAllow`.
 - **Checker copy rules**: `copy.machine` (the AI-text estimate, redesigned and refit: see "copy.machine"
   below), `copy.placeholder`, `copy.actions`, `copy.triplets`, `copy.cross-page`.
+- **Added after a survey of about 40 public slop checkers** (2026-12-27), each measured on 127 generated
+  and 539 human pages before it was kept; none fires on a human page:
+  - `copy.placeholder` reads the label of a picture still to come in 8 languages (32 % of the generated
+    pages), on pages only: a printed form may leave room for a photo.
+  - `design.numbering` (error): three to nine labels counting 01, 02, 03 (36 %). A list that reaches 10
+    is left alone: there the zero lines the figures up. It was a weak signal inside card grids before.
+  - `copy.cadence` (warning): two or more headings built only of short full-stop sentences (6 %; one such
+    heading, on 28 %, is a decision).
+  - Hard offset shadows and repeating stripes are weak signals of `design.surfaces` (13 % each).
+  - `copy.internal-leak` knows what chat assistants leave in pasted text and links (`Lfm_lang.Residue`);
+    none in the corpora, but nobody writes these tokens.
+  - Tried and left out, because human text shows as much of it or modern sites share it: em-dash bans and
+    single-word lists ("delve"), staccato and short closing sentences, tight tracking, very large
+    headlines, line length.
 - **All 22 design rules** with every stock list: 25 stock accents, the violet gradient, 28 shadcn
   tokens, 15 stock sans, 9 display faces, 21 mono families, traffic-light dots, eyebrows, icon-card grids,
   stat strips, stripes, glass, glow, surfaces, scroll reveal, arrows, chrome, proof furniture, stock

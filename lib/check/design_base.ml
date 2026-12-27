@@ -74,6 +74,14 @@ let stats =
      outside forms and tables. Unsourced vanity numbers read as filler and erode trust. Show a \
      specific, sourced number next to the claim it proves, or remove the strip."
 
+let numbering =
+  define "design.numbering" "No decorative 01, 02, 03 numbering."
+    "Errors when three to nine labels in a row count 01, 02, 03 with a leading zero, in the text \
+     or through a decimal-leading-zero counter; tables, times, forms and code are excluded, and so \
+     is a list that reaches 10, where the zero lines the figures up. Below that the zero is pure \
+     ornament, and sections, features and benefits numbered this way claim an order they do not \
+     have. Drop the numbers; where the order matters, use an ordered list with its own 1, 2, 3."
+
 let stripes =
   define "design.stripes" "No coloured left-border accent stripes on cards."
     "Errors when a 2 to 8 px left border is the only border on two or more boxes with a surface \
@@ -168,6 +176,7 @@ let rules =
     hero;
     cards;
     stats;
+    numbering;
     stripes;
     glass;
     surfaces;

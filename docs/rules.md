@@ -1,6 +1,6 @@
 # Rule reference
 
-Written from the rule catalogue by `LFM_UPDATE_DOCS=1 dune test lib/cli`; edit the rule's definition, not this file. `lfm rules` lists the same 412 rules, `lfm rules <id>` explains one, and `lfm rules <former-id>` says where a rule of Go lfm went.
+Written from the rule catalogue by `LFM_UPDATE_DOCS=1 dune test lib/cli`; edit the rule's definition, not this file. `lfm rules` lists the same 414 rules, `lfm rules <id>` explains one, and `lfm rules <former-id>` says where a rule of Go lfm went.
 
 An error stops the output from being written; a warning is reported, and a page is done with none (`--strict-warnings` exits 1 on them). `rules` in `lfm.json` sets a rule's level by ID.
 
@@ -442,6 +442,12 @@ Copy avoids the wording the project bans.
 
 Errors for copy that matches a copyBans entry in lfm.json with severity error: a phrase (whole words) or a regex, optionally only inside a CSS selector. The project decided it never wants this wording. Replace it, using the entry's hint, or change copyBans.
 
+### `copy.cadence` (warn)
+
+Headings do not repeat the "Two words. Two more." beat.
+
+Warns when two or more different headings of a page are built only of short sentences with full stops: two or more sentences of at most six words each. One such heading can be a decision; repeated, it is the slogan rhythm generated pages share, and it says little about the offer. Say in one sentence what the section holds, and keep the beat for the one line that earns it. Mark a deliberate one with data-reason.
+
 ### `copy.comma-chain` (warn)
 
 Three chained subordinate clauses obscure the claim.
@@ -498,9 +504,9 @@ Warns when copy shows this: A hype claim needs a concrete comparison. Give the m
 
 ### `copy.internal-leak` (error)
 
-Generation instructions or workspace paths leaked into copy.
+Generation instructions, workspace paths or a chat assistant's markers leaked into copy.
 
-Errors when copy shows this: Generation instructions or workspace paths leaked into copy. Remove the internal instruction or path before publishing.
+Errors when copy shows this: Generation instructions, workspace paths or a chat assistant's markers leaked into copy. Remove it before publishing; cite a source with a link of your own.
 
 ### `copy.machine` (error)
 
@@ -518,7 +524,7 @@ Warns when copy shows this: Repeated negatives create a stock sales rhythm. Name
 
 No template filler is left in the page.
 
-Warns for lorem ipsum, TODO, TBD and FIXME markers, "your headline here" and [insert …] filler in visible text, alternative text, the title and the description metadata. Filler that ships reads as an unfinished or generated page, and search and share previews show it first. Replace each with the real content; code and file names are left alone.
+Warns for lorem ipsum, TODO, TBD and FIXME markers, "your headline here", [insert …] filler and labels of a picture still to come ("Photo placeholder: …", "Foto folgt", in 8 languages) in visible text, alternative text, the title and the description metadata. Filler that ships reads as an unfinished or generated page, and search and share previews show it first. Replace each with the real content, or remove the empty frame; code and file names are left alone.
 
 ### `copy.required` (error)
 
@@ -803,6 +809,12 @@ Errors when a monospace face sets eight or more labels or captions that are not 
 No scroll-reveal animation on four or more blocks.
 
 Errors for four or more blocks with a scroll-reveal hook (data-aos, data-reveal, reveal or fade-up classes) or an animation whose first frame is invisible. Uniform fade-and-rise on every section delays content and signals a template. Spend motion on one moment tied to the concept and on feedback for interaction. Deliberate? Keep it and add data-reason="why this subject needs it" on the element.
+
+### `design.numbering` (error)
+
+No decorative 01, 02, 03 numbering.
+
+Errors when three to nine labels in a row count 01, 02, 03 with a leading zero, in the text or through a decimal-leading-zero counter; tables, times, forms and code are excluded, and so is a list that reaches 10, where the zero lines the figures up. Below that the zero is pure ornament, and sections, features and benefits numbered this way claim an order they do not have. Drop the numbers; where the order matters, use an ordered list with its own 1, 2, 3. Deliberate? Keep it and add data-reason="why this subject needs it" on the element.
 
 ### `design.palette` (error)
 

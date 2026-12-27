@@ -28,6 +28,7 @@ let sections =
     "people";
     "product";
     "places";
+    "photo-to-come";
   ]
 
 type example = { entry : string; matches : string list; misses : string list }

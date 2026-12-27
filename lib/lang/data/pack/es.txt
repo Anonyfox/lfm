@@ -467,3 +467,15 @@ taller|estudio|oficina|granja|almacén|fábrica|mercado|galería|consultorio|cl�
 escuela|calle|ciudad|pueblo
   + Una calle de Sevilla
   - callejero
+
+[photo-to-come]
+espacio (?:reservado )?para (?:la |una |el |un )?(?:foto(?:grafía)?|imagen|ilustración|acuarela|vídeo|video)(?: del? producto)?
+  + Espacio para fotografía: corredores
+  + Espacio para la foto del producto
+  - Espacio para aparcar
+marcador de posición(?: (?:de|para) .+)?
+  + Marcador de posición para la foto
+  - El marcador de posición
+(?:foto|imagen|ilustración|vídeo) (?:próximamente|pendiente|provisional)
+  + Foto próximamente
+  - Fotos del taller

@@ -487,3 +487,13 @@ hôtel|clinique|salon|galerie|marché|école|hôpital
 rue|ville|village
   + Une rue de Lyon
   - la ruée vers l'or
+
+[photo-to-come]
+(?:emplacement(?: réservé)?|espace réservé)(?: (?:pour|à|de))?(?: (?:la|une|votre))? ?(?:photo(?:graphie)?|image|illustration|vidéo)
+  + Emplacement photo : un poêle en fonte
+  + Espace réservé à la photo
+  - Emplacement de parking
+  - Espace photo
+(?:photo|image|illustration|vidéo) (?:à venir|à insérer|provisoire)
+  + Photo à venir : le masque
+  - Photos de l'atelier

@@ -458,3 +458,12 @@ gospodarstw\p{L}*|rynek|rynku|targ|szkoł\p{L}*|szkole|szpital\p{L}*
 ulic\p{L}*|miast\p{L}*|wieś|wsi
   + Ulica w Gdańsku
   - zamiast
+
+[photo-to-come]
+miejsce na (?:zdjęcie|fotografię|ilustrację|obraz|grafikę|film)(?: produktu)?
+  + Miejsce na zdjęcie produktu
+  + Miejsce na zdjęcie: kominiarz na dachu
+  - Miejsce na trawie
+(?:zdjęcie|obraz|grafika) (?:zastępcz[ey]|zastępcza|wkrótce)
+  + Zdjęcie zastępcze
+  - Zdjęcia z warsztatu

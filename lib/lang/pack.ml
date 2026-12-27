@@ -34,6 +34,7 @@ let pattern section alternatives =
   let any = String.concat "|" alternatives in
   match section with
   | "actions" | "popular" -> {|^(?:|} ^ any ^ {|)$|}
+  | "photo-to-come" -> {|^[(\[]?(?:|} ^ any ^ ")"
   | "badge" -> words [ "^(?:" ^ any ^ ")" ]
   | "adjective" -> {|\b\p{L}+(?:|} ^ any ^ {|)\b|}
   | _ -> words alternatives

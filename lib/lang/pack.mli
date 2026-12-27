@@ -10,7 +10,7 @@ val sections : string list
     [hype], [food], [benefit], [adjective], [conjunction], [subordinator], [population], [percent],
     [sources], [actions], [sections/how-it-works], [sections/testimonials], [sections/pricing],
     [sections/faq], [proof], [proof-nouns], [badge], [popular], [hedges], [people], [product],
-    [places]. *)
+    [places], [photo-to-come]. *)
 
 val languages : string list
 (** The languages with a pack, by primary subtag. *)
@@ -28,8 +28,9 @@ val words : string list -> string
 
 val pattern : string -> string list -> string
 (** The entries of a section as one pattern, as the section is matched on its own: [actions] and
-    [popular] as a whole label, [badge] at the start of a text, [adjective] as the end of a word,
-    every other section as whole words or phrases. *)
+    [popular] as a whole label, [badge] and [photo-to-come] at the start of a text (the latter
+    without a boundary at its end), [adjective] as the end of a word, every other section as whole
+    words or phrases. *)
 
 type example = { entry : string; matches : string list; misses : string list }
 

@@ -47,7 +47,7 @@ let check_blocks ?lang ?(copy = Page.no_copy) (blocks : (string * Diagnostic.loc
       add Copy_rules.placeholder k
         (Printf.sprintf "Placeholder text left in the file: %s." (Text.quote m))
         ~fix:Copy_rules.placeholder_fix)
-    (Copy_rules.placeholders texts);
+    (Copy_rules.placeholders ~photos:false texts);
   (* Triplet endings past ten, as for one page. *)
   (let sentences =
      List.concat
