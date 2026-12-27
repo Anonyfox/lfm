@@ -22,32 +22,87 @@ let union a b =
   let x1 = Float.max (a.x +. a.w) (b.x +. b.w) and y1 = Float.max (a.y +. a.h) (b.y +. b.h) in
   { x = x0; y = y0; w = x1 -. x0; h = y1 -. y0 }
 
-(* The share of [frame] that [rects] cover, each place counted once: on a grid of 8 px cells. *)
+(* The share of [frame] that [rects] cover, each place counted once: on a grid of 8 px cells, counted
+   from the rectangles' edges and never drawn, so a frame that content parked far off screen
+   stretches to millions of pixels costs no more than any other. *)
+let cell = 8.
+
+(* Columns [c0, c1) and rows [r0, r1) of the cells a rectangle touches, in a frame. *)
+let cells frame ~cols ~rows r =
+  Option.map
+    (fun r ->
+      let floor o x = int_of_float ((x -. o) /. cell)
+      and ceil o x = int_of_float (Float.ceil ((x -. o) /. cell)) in
+      ( floor frame.y r.y,
+        min rows (ceil frame.y (r.y +. r.h)),
+        floor frame.x r.x,
+        min cols (ceil frame.x (r.x +. r.w)) ))
+    (inter frame r)
+
+(* How many columns the spans cover together, the spans by their start. *)
+let width spans =
+  let rec go upto n = function
+    | [] -> n
+    | (c0, c1) :: rest -> go (max upto c1) (n + max 0 (c1 - max upto c0)) rest
+  in
+  go 0 0 (List.sort compare spans)
+
 let coverage frame rects =
-  let cell = 8. in
   let cols = int_of_float (Float.ceil (frame.w /. cell))
   and rows = int_of_float (Float.ceil (frame.h /. cell)) in
   if cols <= 0 || rows <= 0 then 0.
   else
-    let grid = Bytes.make (cols * rows) '\000' in
+    let boxes = List.sort compare (List.filter_map (cells frame ~cols ~rows) rects) in
+    let edges = List.sort_uniq compare (List.concat_map (fun (r0, r1, _, _) -> [ r0; r1 ]) boxes) in
+    (* From one edge down to the next the same boxes are open. *)
+    let rec down open_ waiting n = function
+      | y :: (next :: _ as rest) ->
+          let rec take open_ = function
+            | ((r0, _, _, _) as b) :: more when r0 <= y -> take (b :: open_) more
+            | waiting -> (open_, waiting)
+          in
+          let open_, waiting = take (List.filter (fun (_, r1, _, _) -> r1 > y) open_) waiting in
+          let spans = List.map (fun (_, _, c0, c1) -> (c0, c1)) open_ in
+          down open_ waiting (n + ((next - y) * width spans)) rest
+      | _ -> n
+    in
+    float_of_int (down [] boxes 0 edges) /. float_of_int (cols * rows)
+
+let%test "coverage counts each cell once, as a drawn grid would, on 300 random layouts" =
+  let drawn frame rects =
+    let cols = int_of_float (Float.ceil (frame.w /. cell))
+    and rows = int_of_float (Float.ceil (frame.h /. cell)) in
+    let grid = Bytes.make (cols * rows) ' ' in
     List.iter
       (fun r ->
-        match inter frame r with
-        | None -> ()
-        | Some r ->
-            let c0 = int_of_float ((r.x -. frame.x) /. cell)
-            and r0 = int_of_float ((r.y -. frame.y) /. cell) in
-            let c1 = min cols (int_of_float (Float.ceil ((r.x +. r.w -. frame.x) /. cell)))
-            and r1 = min rows (int_of_float (Float.ceil ((r.y +. r.h -. frame.y) /. cell))) in
+        Option.iter
+          (fun (r0, r1, c0, c1) ->
             for j = r0 to r1 - 1 do
               for i = c0 to c1 - 1 do
-                Bytes.unsafe_set grid ((j * cols) + i) '\001'
+                Bytes.set grid ((j * cols) + i) 'x'
               done
             done)
+          (cells frame ~cols ~rows r))
       rects;
-    let n = ref 0 in
-    Bytes.iter (fun c -> if c = '\001' then incr n) grid;
-    float_of_int !n /. float_of_int (cols * rows)
+    float_of_int (Bytes.fold_left (fun n c -> if c = 'x' then n + 1 else n) 0 grid)
+    /. float_of_int (cols * rows)
+  in
+  let st = Random.State.make [| 7 |] in
+  let f lo hi = lo +. Random.State.float st (hi -. lo) in
+  List.for_all
+    (fun _ ->
+      let frame = { x = f (-50.) 50.; y = f (-50.) 50.; w = f 1. 400.; h = f 1. 400. } in
+      let rects =
+        List.init (Random.State.int st 9) (fun _ ->
+            { x = f (-100.) 400.; y = f (-100.) 400.; w = f 0. 300.; h = f 0. 300. })
+      in
+      coverage frame rects = drawn frame rects)
+    (List.init 300 Fun.id)
+
+let%test "a section stretched by content parked far off screen is measured at once" =
+  let frame = { x = -20_000_000.; y = 0.; w = 20_001_440.; h = 900_000. } in
+  let c = coverage frame [ { x = 0.; y = 0.; w = 1440.; h = 900. }; frame ] in
+  c = 1.
 
 let media_tags = [ "img"; "video"; "canvas"; "iframe"; "object"; "embed" ]
 
